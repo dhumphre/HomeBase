@@ -3,7 +3,7 @@
 
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js';
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js';
-import { initializeFirestore, getFirestore, persistentLocalCache, collection, doc, getDoc, setDoc, updateDoc, deleteField, deleteDoc, onSnapshot, writeBatch } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
+import { initializeFirestore, getFirestore, persistentLocalCache, collection, doc, getDoc, getDocFromServer, setDoc, updateDoc, deleteField, deleteDoc, onSnapshot, writeBatch } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
 import { getStorage, ref as storageRef, uploadBytesResumable, getDownloadURL, deleteObject } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-storage.js';
 
 const FIREBASE_CONFIG = {
@@ -263,9 +263,22 @@ onAuthStateChanged(auth, async user => {
       if (snap.exists()) {
         const a = snap.data();
         // An invite to a separate logbook: claim it on first sign-in, so this account owns its own, empty one.
+        // The claim needs the server: the invite is read there (a cached copy may be out of date), and both steps give up after
+        // 15 s, since offline a queued write would keep the sign-in waiting with no word.
         if (a.invite && !a.owner) {
-          try { await updateDoc(ref, { owner: user.uid, invite: deleteField() }); owner = user.uid; }
-          catch (e) { await signOut(auth); const msg = $('#landing-msg'); msg.textContent = `Couldn't set up your logbook (${e && e.code || e && e.message || 'offline'}). Try again in a moment.`; msg.hidden = false; return; }
+          const within = p => Promise.race([p, new Promise((_, no) => setTimeout(() => no(Object.assign(new Error('timed out'), { code: 'timeout' })), 15000))]);
+          try {
+            const live = await within(getDocFromServer(ref)), b = live.exists() ? live.data() : null;
+            if (b && b.owner) owner = b.owner;
+            else if (b && b.invite) { await within(updateDoc(ref, { owner: user.uid, invite: deleteField() })); owner = user.uid; }
+          }
+          catch (e) {
+            await signOut(auth); const msg = $('#landing-msg'), code = e && e.code || '';
+            msg.textContent = code === 'permission-denied' ? 'Your invite could not be set up: the site does not allow it yet. Ask whoever invited you.'
+              : code === 'timeout' || code === 'unavailable' ? 'Couldn\u2019t set up your logbook: no connection. Try again once you\u2019re online.'
+              : `Couldn't set up your logbook (${code || e && e.message || 'offline'}). Try again in a moment.`;
+            msg.hidden = false; return;
+          }
         }
         else owner = a.owner;
       }

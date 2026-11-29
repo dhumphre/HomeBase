@@ -13,7 +13,7 @@ rules_version = '2';
 service firebase.storage {
   match /b/{bucket}/o {
     function household(uid) {
-      return request.auth != null && request.auth.token.email != null
+      return request.auth != null && request.auth.token.email != null && request.auth.token.email_verified == true
         && firestore.get(/databases/(default)/documents/access/$(request.auth.token.email.lower())).data.owner == uid;
     }
     // Keep in step with FILE_MAX and FILE_OK in app.js: up to 25 MB; photos, PDF, plain text and office documents. Not SVG,

@@ -279,27 +279,30 @@ export class HomeBase {
 
   // Household access list: access/{email} -> { owner } lets that Google account open the owner's data (the rules check it).
   // An invite, access/{email} -> { invite: true, invitedBy }, gives that account a separate, empty logbook of its own:
-  // it claims the invite (owner = its own uid) the first time it signs in to the site. Same logic as ../tools/lib.mjs.
-  private async takenBy(e: string) {
+  // it claims the invite (owner = its own uid) the first time it signs in to the site. Same logic as ../tools/lib.mjs:
+  // an entry belongs to its owner once it has one (a member, or a claimed invite), and to the household that sent it while it is
+  // a pending invite; no household can change another's entries. An invited household is one whose own entry still carries
+  // invitedBy after the claim (share() keeps that mark); only the others hand out new logbooks.
+  private async entry(e: string) {
     const d = await this.db.get(`access/${e}`);
-    if (d && d.owner !== this.owner && d.invitedBy !== this.owner) throw new Error(`${e} is on another household's list; that household has to remove it.`);
+    if (d && (d.owner || d.invitedBy || null) !== this.owner) throw new Error(`${e} is on another household's list; that household has to remove it.`);
     return d;
   }
-  async share(email: string) { const e = String(email).trim().toLowerCase(); await this.takenBy(e); await this.db.set(`access/${e}`, { owner: this.owner, email: e, added: Date.now() }); return e; }
-  /** Only the original household (the first owner on the list) may hand out new logbooks. */
+  async share(email: string) {
+    const e = String(email).trim().toLowerCase(); const d = await this.entry(e);
+    const keep = d && d.owner === this.owner ? { added: d.added || Date.now(), ...(d.invitedBy ? { invitedBy: d.invitedBy } : {}) } : { added: Date.now() };
+    await this.db.set(`access/${e}`, { owner: this.owner, email: e, ...keep }); return e;
+  }
   async invite(email: string) {
     const e = String(email).trim().toLowerCase();
-    const first = (await this.db.list('access')).filter(a => a.owner).sort((a, b) => Number(a.added || 0) - Number(b.added || 0))[0];
-    if (!first || first.owner !== this.owner) throw new Error('Only the original household can invite someone to a logbook of their own.');
-    if (await this.takenBy(e)) throw new Error(`${e} is already on this household's list; remove it first to give it a logbook of its own.`);
+    if ((await this.db.list('access')).some(a => a.owner === this.owner && a.invitedBy)) throw new Error('Only the original household can invite someone to a logbook of their own.');
+    const d = await this.entry(e); if (d && !d.owner) return e; // already invited, not signed in yet
+    if (d) throw new Error(`${e} is already a member of this household; remove it first to give it a logbook of its own.`);
     await this.db.set(`access/${e}`, { invite: true, invitedBy: this.owner, email: e, added: Date.now() });
     return e;
   }
-  async unshare(email: string) {
-    const e = String(email).trim().toLowerCase(); const d = await this.takenBy(e);
-    if (d && d.owner && d.owner !== this.owner) throw new Error(`${e} has claimed its own logbook; only that account's household can remove it.`);
-    await this.db.delete(`access/${e}`); return e;
-  }
+  /** Removes a member, or cancels a pending invite. */
+  async unshare(email: string) { const e = String(email).trim().toLowerCase(); await this.entry(e); await this.db.delete(`access/${e}`); return e; }
   /** This household's members and its pending invites (other households' entries are theirs). */
   async shares() { return (await this.db.list('access')).filter(a => a.owner === this.owner || (!a.owner && a.invitedBy === this.owner)); }
 }

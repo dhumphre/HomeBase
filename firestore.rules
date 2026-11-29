@@ -5,15 +5,18 @@ rules_version = '2';
 // The access list is written with the admin tool (tools/hb.mjs share/invite <email>) or the household MCP tool.
 // The one write the site makes: an invited account claims its invite, turning { invite: true } into { owner: its own uid },
 // which gives it a separate, empty logbook under its own /users/{uid}. It can't point itself at anyone else's data.
+// Only verified addresses count (Google's always are): if a provider with unverified emails were ever turned on in this shared
+// project, an account made with someone else's address must not open their logbook or claim their invite.
 service cloud.firestore {
   match /databases/{database}/documents {
     function household(uid) {
-      return request.auth != null && request.auth.token.email != null
+      return request.auth != null && request.auth.token.email != null && request.auth.token.email_verified == true
         && get(/databases/$(database)/documents/access/$(request.auth.token.email.lower())).data.owner == uid;
     }
     match /access/{email} {
       allow read: if request.auth != null && request.auth.token.email != null && request.auth.token.email.lower() == email;
-      allow update: if request.auth != null && request.auth.token.email != null && request.auth.token.email.lower() == email
+      allow update: if request.auth != null && request.auth.token.email != null && request.auth.token.email_verified == true
+        && request.auth.token.email.lower() == email
         && resource.data.get('invite', false) == true && !('owner' in resource.data)
         && request.resource.data.get('owner', '') == request.auth.uid && !('invite' in request.resource.data)
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['owner', 'invite']);
