@@ -444,7 +444,7 @@ function settleRoute(view, id) {
 // The tab says where you are: a record's own name on its page ("Furnace · Home Base"), a list's name on a list.
 function pageTitle(view, id) {
   const s = SCHEMA[view]; if (view === 'home') return 'Home Base';
-  let name = s ? s.many : view[0].toUpperCase() + view.slice(1);
+  let name = view === 'help' && id === 'connect' ? 'Connect your AI agent' : s ? s.many : view[0].toUpperCase() + view.slice(1);
   if (id && s) { const d = view === 'pages' ? pageBySlug(id) : store[view][id]; name = d ? String(d[s.title] || '').trim() || s.one : view === 'pages' ? id.replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase()) : state.ready ? 'Not found' : name; } // a wiki link to a page not yet written is named as its page is
   return `${name} · Home Base`;
 }
@@ -475,7 +475,7 @@ scrollMemo.pending = scrollMemo.at[scrollMemo.key] ?? null; // a reload: back wh
 
 const NAV = [
   ['home', 'Home', '⌂'], ['map', 'Map', 'M'], ['log', 'Log', 'L'], ['schedule', 'Schedule', 'S'], ['todos', 'To-dos', 'T'],
-  ['assets', 'Assets', 'A'], ['spices', 'Spices', 'I'], ['projects', 'Projects', 'P'], ['pages', 'Pages', 'W'], ['settings', 'Settings', '⚙']
+  ['assets', 'Assets', 'A'], ['spices', 'Spices', 'I'], ['projects', 'Projects', 'P'], ['pages', 'Pages', 'W'], ['settings', 'Settings', '⚙'], ['help', 'Help', 'E']
 ];
 
 // ---------------------------------------------------------------- render
@@ -486,9 +486,9 @@ function render() {
   appEl.dataset.state = 'in'; $('#landing').hidden = true; $('#shell').hidden = false;
   renderNav();
   const { view, id } = state.route;
-  const views = { home, map, log, costs, schedule, todos, assets, spices, projects, pages, settings };
+  const views = { home, map, log, costs, schedule, todos, assets, spices, projects, pages, settings, help };
   const fn = views[view] || home;
-  const main = $('#main'), html = state.ready ? fn(id) : skeleton(view, id), kept = keepState(main); // a live update must not wipe what is being typed
+  const main = $('#main'), html = state.ready || view === 'help' ? fn(id) : skeleton(view, id), kept = keepState(main); // a live update must not wipe what is being typed
   keep.swapping = true; main.innerHTML = html; keep.swapping = false; main.classList.toggle('wide', view === 'map');
   restoreState(main, kept);
   if (view === 'map') bindMap();
@@ -569,7 +569,7 @@ function restoreState(main, kept) {
 
 // On a phone (760 px and below) the sidebar's links give way to a tab bar for the four places used most, and More opens a sheet
 // with the rest. Line icons, drawn in currentColor so they follow the theme.
-const TABS = ['home', 'map', 'schedule', 'todos'], MORE = ['log', 'costs', 'assets', 'spices', 'projects', 'pages', 'settings']; // costs: not in the sidebar, where the Log's header links to it
+const TABS = ['home', 'map', 'schedule', 'todos'], MORE = ['log', 'costs', 'assets', 'spices', 'projects', 'pages', 'settings', 'help']; // costs: not in the sidebar, where the Log's header links to it
 const NAV_ICO = {
   home: '<path d="M4 10.5 12 4l8 6.5V20h-5.5v-5.5h-5V20H4z"/>',
   map: '<path d="M9 4.5 3.5 6.8v12.7L9 17.2l6 2.3 5.5-2.3V4.5L15 6.8zM9 4.5v12.7M15 6.8v12.7"/>',
@@ -582,6 +582,7 @@ const NAV_ICO = {
   spices: '<path d="M8.5 3.5h7v3h-7zM7.5 6.5h9l1.5 3.5v8.5a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V10zM9.5 14h5"/>', // a jar with its label
   projects: '<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>',
   pages: '<path d="M7 3.5h7l4.5 4.5v11a1.5 1.5 0 0 1-1.5 1.5H7A1.5 1.5 0 0 1 5.5 19V5A1.5 1.5 0 0 1 7 3.5zM14 3.5V8h4.5"/>',
+  help: '<circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.6a2.5 2.5 0 1 1 3.7 2.2c-.8.5-1.3 1-1.3 2M12 16.8v.2"/>',
   settings: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>'
 };
 const navIco = k => `<svg class="ni" viewBox="0 0 24 24" aria-hidden="true">${NAV_ICO[k]}</svg>`;
@@ -1661,6 +1662,7 @@ function settings() {
       <section class="card"><header><h2>What's stored</h2></header><ul class="rows">${counts}</ul></section>
       <section class="card"><header><h2>Starter content</h2></header><div style="padding:14px 16px;display:grid;gap:10px"><p style="margin:0;color:var(--ink-2);font-size:14px">Adds a typical house schedule and a how-to page. Skips anything with the same name that already exists.</p><div class="row">${btn('Add starter content', 'seed')}</div></div></section>
       <section class="card keys-card"><header><h2>Keyboard</h2></header><div style="padding:14px 16px;display:grid;gap:10px"><p style="margin:0;color:var(--ink-2);font-size:14px">Search, add and go to any section from the keyboard. Press <kbd>?</kbd> anywhere for the list.</p><div class="row">${btn('Keyboard shortcuts', 'keys', 'aria-haspopup="dialog"')}</div></div></section>
+      <section class="card"><header><h2>Help</h2></header><div style="padding:14px 16px;display:grid;gap:10px"><p style="margin:0;color:var(--ink-2);font-size:14px">How Home Base works, and how to <a href="#/help/connect">connect your AI agent</a>.</p><div class="row"><a class="btn small" href="#/help">Open help</a></div></div></section>
       ${accountCard()}
     </div>`;
 }
@@ -1673,6 +1675,84 @@ function accountCard() {
     <div class="row">${btn('Sign out', 'signout')}</div></div></section>`;
 }
 document.addEventListener('click', e => { if (!e.target.closest('[data-action="signout"]')) return; history.replaceState(null, '', location.pathname + location.search); state.route = parseHash(); document.title = 'Home Base'; signOut(auth); }); // the sign-in page is no Settings page, and the next sign-in starts at Home
+
+// ----- help
+// #/help is the guide; #/help/connect, connecting an AI agent, has an address of its own so it can be sent to someone. Neither needs
+// the data, so render() shows them without waiting for it. The tools and the sign-in described here are remote/src (tools.ts, index.ts).
+const MCP_URL = 'https://homebase-mcp.dhumphre.workers.dev/mcp';
+const copyBlock = (id, what, text) => `<div class="help-copy"><pre><code id="help-${id}">${esc(text)}</code></pre>${btn('Copy', 'copy', `data-copy="help-${id}" data-what="${what}" aria-label="Copy ${what}"`, 'btn tiny')}</div>`;
+const helpCard = (title, body) => `<section class="card"><header><h2>${title}</h2></header><div class="prose help-body">${body}</div></section>`;
+function help(id) { return id === 'connect' ? helpConnect() : helpHome(); }
+function helpHome() {
+  return `
+    ${head('Help', { eyebrow: 'how it works' })}
+    <a class="card help-lead" href="#/help/connect"><b>Connect your AI agent</b><span>Let Claude, or another agent, read and update this logbook for you: “I changed the furnace filter today.”</span></a>
+    <div class="grid">
+      ${helpCard('Start here', `<ol>
+        <li><b>Add your things.</b> Press <b>+ New</b> (the round + on a phone) and add an <a href="#/assets">asset</a> for anything you maintain: the furnace, a car, the mower.</li>
+        <li><b>Say what recurs.</b> On an asset, <b>+ Schedule</b> adds a task such as “Change filter, every 3 months”.</li>
+        <li><b>Mark it done.</b> That writes the log entry and sets the next due date.</li></ol>
+        <p>New logbook? <a href="#/settings">Settings</a> can add a typical house schedule to begin from.</p>`)}
+      ${helpCard('What goes where', `<ul>
+        <li><a href="#/schedule">Schedule</a>: upkeep that comes round again</li>
+        <li><a href="#/todos">To-dos</a>: one-off work still to do</li>
+        <li><a href="#/log">Log</a>: work that was done, with its <a href="#/costs">costs</a></li>
+        <li><a href="#/assets">Assets</a>: the things themselves, with specs, serials and files</li>
+        <li><a href="#/map">Map</a>: the house drawn room by room, and where each asset is</li>
+        <li><a href="#/spices">Spices</a>: the jars, when they expire and what to buy</li>
+        <li><a href="#/projects">Projects</a> and <a href="#/pages">Pages</a>: longer notes; link them with <code>[[Title]]</code></li></ul>`)}
+      ${helpCard('Cars', `<p>A car task can repeat by months, by miles, or both, and comes due at whichever is first. Home Base estimates the miles from your odometer readings, so add one now and then. To get estimates, a task needs its <b>Last done at (mi)</b>.</p>`)}
+      ${helpCard('Finding things', `<p>Press <kbd>Ctrl</kbd> <kbd>K</kbd> (<kbd>⌘</kbd> <kbd>K</kbd> on a Mac), or use Search, to look through everything. <kbd>?</kbd> lists every keyboard shortcut.</p>`)}
+      ${helpCard('Offline, undo and backup', `<p>With no signal the logbook still opens, and your changes sync when you are back online. Uploading files needs a connection.</p><p>After a delete, the message at the bottom offers <b>Undo</b> for a few seconds. For a lasting copy, use <b>Export JSON</b> in <a href="#/settings">Settings</a>; it does not include the attached photos and files themselves.</p>`)}
+      ${helpCard('Who can see it', `<p>Only the Google accounts on this logbook’s access list can open it, and everyone on the list can edit everything. To add or remove someone, <a href="#/help/connect">connect an agent</a> and ask it, for example “add sam@example.com to my Home Base household”.</p><p>The person who runs this site administers its database, so they could technically read any logbook kept here.</p>`)}
+    </div>`;
+}
+function helpConnect() {
+  const email = (state.user && state.user.email) || '';
+  const acc = (key, title, body, open) => `<details class="card help-acc" data-keep="help:${key}" ${open ? 'open' : ''}><summary>${title}</summary><div class="prose help-body">${body}</div></details>`;
+  const json = k => JSON.stringify({ [k]: { homebase: k === 'servers' ? { type: 'http', url: MCP_URL } : { url: MCP_URL } } }, null, 2);
+  return `
+    ${head('Connect your AI agent', { crumbs: '<a href="#/help">Help</a> / Connect' })}
+    <div class="help-col">
+      <p class="help-intro">Once connected, you can talk to your agent instead of filling in forms. It works with any agent that supports remote MCP servers with OAuth sign-in. There is no key or password to copy: you sign in with Google.</p>
+      ${helpCard('Your connector address', `${copyBlock('url', 'Address', MCP_URL)}<p>The address is the same for everyone. What an agent can open depends on the Google account you sign in with${email ? `: use <b>${esc(email)}</b>` : ''}.</p>`)}
+      <h2 class="help-h">Set it up</h2>
+      ${acc('claude', 'Claude (web, desktop and phone)', `<ol>
+        <li>On a computer, open <a href="https://claude.ai/customize/connectors" target="_blank" rel="noopener">Customize › Connectors</a>.</li>
+        <li>Choose <b>+ Add</b>, then <b>Add custom connector</b>.</li>
+        <li>Name it <b>Home Base</b>, paste the address above and choose <b>Continue</b>.</li>
+        <li>Continue past the detected sign-in settings. If asked, pick <b>Sign in now</b> and <b>Use Claude’s published identity</b>, then <b>Add</b>.</li>
+        <li>Choose <b>Allow and sign in</b>, then your Google account.</li>
+        <li>In a chat, turn it on under <b>+ › Connectors</b>.</li></ol>
+        <p>It then works in Claude’s phone app too. The free plan allows one custom connector; on Team and Enterprise an owner adds it first, under Organization settings.</p>`, true)}
+      ${acc('code', 'Claude Code', `<p>Run this in a terminal (<code>--scope user</code> makes it available in every folder):</p>${copyBlock('code', 'Command', `claude mcp add --scope user --transport http homebase ${MCP_URL}`)}<p>Then start <code>claude</code>, type <code>/mcp</code>, pick <b>homebase</b> and sign in. If you already added Home Base in Claude, check <code>/mcp</code> first: it may be listed there already.</p>`)}
+      ${acc('chatgpt', 'ChatGPT', `<p>Custom servers depend on your plan and are set up on the web, not in the phone app. Business, Enterprise and Edu support them fully (an admin may have to add it); OpenAI describes Pro as read-only.</p><ol>
+        <li>Open <a href="https://chatgpt.com/plugins" target="_blank" rel="noopener">Plugins</a>, choose the plus button, then <b>Add custom MCP server</b>.</li>
+        <li>Name it <b>Home Base</b>, paste the address as <b>Server URL</b> and set authentication to <b>OAuth</b>.</li>
+        <li>Accept the notice, choose <b>Create as a plugin</b> and install it.</li>
+        <li>Start a new chat and type <b>@</b> to select it.</li></ol>`)}
+      ${acc('cursor', 'Cursor', `<p>Put this in <code>~/.cursor/mcp.json</code> (merge it if the file exists), then sign in when Cursor asks:</p>${copyBlock('cursor', 'Settings', json('mcpServers'))}`)}
+      ${acc('vscode', 'VS Code (Copilot)', `<p>From the Command Palette run <b>MCP: Add Server</b>, choose <b>HTTP</b>, paste the address and name it <b>homebase</b>. Or add this to <code>mcp.json</code>:</p>${copyBlock('vscode', 'Settings', json('servers'))}`)}
+      ${acc('other', 'Another agent', `<p>Look for “remote MCP server” or “custom connector”. Choose <b>Streamable HTTP</b> and <b>OAuth</b>, paste the address, and leave any client ID, secret or key empty.</p>`)}
+      <p class="help-note">These apps move their menus around; if a step does not match, look for “MCP” or “connectors” in the app’s settings.</p>
+      ${helpCard('Try saying', `<ul>
+        <li>“What’s overdue at the house?”</li>
+        <li>“I changed the furnace filter today, it cost $18.”</li>
+        <li>“The car is at 48,200 miles.”</li>
+        <li>“Remind me to clean the gutters by November 1.”</li>
+        <li>“We’re low on cumin.”</li>
+        <li>“Add a water heater to the garage, installed in 2021, and flush it every year.”</li></ul>
+        <p>For a reminder it adds a to-do with that date; Home Base sends no notifications.</p>`)}
+      ${helpCard('What it can do', `<p>Once connected, an agent can read your records, add and change them, delete them, edit the map, and change who has access. It cannot see other people’s logbooks, and it cannot undo a delete, so keep your app’s approval prompts on for deletes and for access changes.</p>
+        <p>What it reads goes to the company that makes your agent. Attached files are not opened, but their names and download links are part of the record, and a link opens for whoever has it.</p>
+        <p>The connector takes “today” as Pacific time; elsewhere, give the date when it matters.</p>`)}
+      ${helpCard('If it doesn’t work', `<ul>
+        <li><b>“Not on the household list”</b>: you picked a different Google account, or this one has not been added. Connect again and choose the right one. If you were invited to a logbook of your own, sign in to this site once first.</li>
+        <li><b>Connected, but the agent ignores it</b>: turn the connector on for that chat, and say “in Home Base”.</li>
+        <li><b>It stopped working</b>: disconnect and connect again in your agent’s settings.</li>
+        <li><b>To disconnect</b>: remove it in your agent’s settings. Nothing in the logbook changes.</li></ul>`)}
+    </div>`;
+}
 
 // ---------------------------------------------------------------- map
 // Rooms live in one document (map/layout); each asset carries its own map position {floor, x, y}.
@@ -3883,7 +3963,7 @@ function finderRooms() {
 // thing's own name (10) and over a to-do's or a page's title (8), so "log" or "odo" leads with the action while an asset called
 // "Log splitter" stays on top; the sub line counts a little and is lit like any match; also: synonyms, found but not shown.
 // Each runs what its button runs (openEditor, openPicker, goOdo, the section's link).
-const GO_SUB = { home: ['What is due and what was done lately', 'dashboard start'], map: ['The house, room by room', 'floor plan'], schedule: ['Recurring upkeep, by when it is due', 'due overdue'], todos: ['Open work, big or small', 'todos todo'], log: ['Everything done, by year', 'maintenance history'], assets: ['Every thing in the house and the cars', 'things equipment'], projects: ['Where each lives and how it was built', ''], pages: ['The wiki', 'notes'], settings: ['Theme, account, import and export', 'preferences dark light sign out backup'], costs: ['Spend by year, area and asset', 'cost money spent spending'] };
+const GO_SUB = { home: ['What is due and what was done lately', 'dashboard start'], map: ['The house, room by room', 'floor plan'], schedule: ['Recurring upkeep, by when it is due', 'due overdue'], todos: ['Open work, big or small', 'todos todo'], log: ['Everything done, by year', 'maintenance history'], assets: ['Every thing in the house and the cars', 'things equipment'], projects: ['Where each lives and how it was built', ''], pages: ['The wiki', 'notes'], help: ['How it works, and connecting an AI agent', 'guide how to connect ai agent claude chatgpt mcp connector'], settings: ['Theme, account, import and export', 'preferences dark light sign out backup'], costs: ['Spend by year, area and asset', 'cost money spent spending'] };
 function finderActions(words) {
   const acts = [
     { label: 'Log work', sub: SCHEMA.log.blurb, also: 'add new entry record', glyph: '✓', keys: ['N', 'L'], run: () => openEditor('log') },

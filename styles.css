@@ -1147,3 +1147,22 @@ details.svc:not([open]) > summary h2 { margin-bottom: 0; }
 .svc-search { display: block; font: inherit; font-size: 14px; padding: 7px 10px; border: 1px solid var(--rule); border-radius: 8px; background: var(--surface); color: var(--ink); width: min(320px, 100%); margin-bottom: 10px; }
 .svc-search:focus { outline: 2px solid color-mix(in srgb, var(--accent) 50%, transparent); outline-offset: 1px; border-color: var(--accent); }
 #svc-rows li[hidden] { display: none; }
+
+/* ---------- help ---------- */
+.help-body { padding: 14px 16px; font-size: 14.5px; }
+.help-body > :last-child { margin-bottom: 0; }
+.help-body ul, .help-body ol { padding-left: 20px; }
+.help-lead { display: grid; gap: 4px; margin-bottom: 16px; padding: 16px; color: var(--ink); background: var(--accent-soft); }
+.help-lead:hover { text-decoration: none; border-color: var(--accent); }
+.help-lead b { color: var(--accent-ink); font-size: 16px; }
+.help-lead span { color: var(--ink-2); font-size: 14px; }
+.help-col { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; max-width: 760px; }
+.help-intro, .help-note { margin: 0; color: var(--ink-2); }
+.help-note { font-size: 13.5px; }
+.help-h { margin: 8px 0 -4px; font-size: 18px; }
+.help-acc > summary { padding: 12px 16px; font-weight: 600; cursor: pointer; }
+.help-acc[open] > summary { border-bottom: 1px solid var(--rule-2); }
+.help-copy { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 12px; }
+.help-copy pre { flex: 1; min-width: 0; margin: 0; white-space: pre-wrap; }
+.help-copy .btn { flex: none; }
+@media (max-width: 760px) { .help-copy .btn { min-height: 32px; padding: 4px 12px; } }
