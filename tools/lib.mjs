@@ -16,7 +16,7 @@ export const TITLE = { assets: 'name', log: 'item', schedule: 'task', todos: 'na
 // files: the site's attachments on assets, log entries, to-dos and projects, each { name, path, url, type, size, added }, the file
 // itself an object at path in Firebase Storage (the tools leave those objects alone). Keep identical to FIELDS in remote/src/lib.ts.
 export const FIELDS = {
-  assets: ['name', 'area', 'type', 'make', 'serial', 'year', 'purchased', 'life', 'odometer', 'odometerOn', 'specs', 'contact', 'manual', 'notes', 'map', 'parent', 'files'],
+  assets: ['name', 'area', 'type', 'make', 'serial', 'year', 'color', 'purchased', 'life', 'odometer', 'odometerOn', 'specs', 'contact', 'manual', 'notes', 'map', 'parent', 'files'],
   log: ['item', 'date', 'area', 'asset', 'cost', 'doneBy', 'mileage', 'notes', 'schedule', 'files'],
   schedule: ['task', 'area', 'asset', 'every', 'unit', 'everyMiles', 'lastMiles', 'nextDue', 'lastDone', 'season', 'notes'],
   todos: ['name', 'status', 'priority', 'due', 'area', 'asset', 'notes', 'doneOn', 'files'],

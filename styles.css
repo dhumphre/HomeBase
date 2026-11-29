@@ -838,10 +838,27 @@ select.mini { font: 500 12px var(--body); padding: 4px 6px; border-radius: 8px; 
 .obj.ok .pad { fill: var(--bp-ok); stroke: var(--bp-ok); } .obj.soon .pad { fill: var(--bp-soon); stroke: var(--bp-soon); } .obj.over .pad { fill: var(--bp-over); stroke: var(--bp-over); animation: padpulse 1.6s ease-in-out infinite; } .obj.todo .pad { fill: var(--bp-todo); stroke: var(--bp-todo); }
 .obj:hover .pad, .obj.lit .pad, .obj.hov .pad { stroke-width: 3; fill-opacity: .32; stroke-dasharray: none; }
 @keyframes padpulse { 50% { fill-opacity: .4; } }
-.obj .cabin.fx, .obj .cabin.fy { fill: #4e6a8e; } .obj .cabin.fy { fill: #43607f; } .obj .cabin.roof { fill: #f7fafc; }
-.obj .wheel.fx, .obj .wheel.fy { fill: #1a2838; stroke: #6b82a0; stroke-width: 1.5; }
+/* a car in its paint (--paint on the marker, from the asset's Color; without one, the model's own grey-blue): lit from above, the
+   side toward the light a shade down, the other in shadow; a hairline of darker paint keeps a white car's panels apart */
+.obj .body { stroke: color-mix(in srgb, var(--paint, var(--model-x)) 62%, #0b1a2e); stroke-width: .7; stroke-linejoin: round; }
+.obj .body.ft { fill: color-mix(in srgb, var(--paint, var(--model-x)) 76%, #fff); } .obj .body.fx { fill: color-mix(in srgb, var(--paint, var(--model-x)) 92%, #0b1a2e); } .obj .body.fy { fill: color-mix(in srgb, var(--paint, var(--model-x)) 72%, #0b1a2e); }
+.obj .glass { stroke: #16243a; stroke-width: .6; stroke-linejoin: round; } .obj .glass.ft { fill: #5d7b9c; } .obj .glass.fx { fill: #3d5674; } .obj .glass.fy { fill: #2e4460; }
+.obj .trim { stroke-linejoin: round; } .obj .trim.ft { fill: #56616f; } .obj .trim.fx { fill: #3f4956; } .obj .trim.fy { fill: #313a46; } /* a crossover's cladding and roof rails */
+.obj .well { fill: #141f2e; } .obj .grille { fill: #1d2835; stroke: #8b98a8; stroke-width: .7; }
+.obj .wheel.fx, .obj .wheel.fy { fill: #161d27; stroke: #05080c; stroke-width: .8; }
+.obj .rim.fx, .obj .rim.fy { fill: #c5ccd4; stroke: #6f7a87; stroke-width: 1; } .obj .rim.fy { fill: #a9b2bc; }
 .obj .lamp.fx, .obj .lamp.fy { fill: #fff3c4; stroke: #c9b98a; stroke-width: .8; }
 .obj .tail.fx, .obj .tail.fy { fill: #e0524f; stroke: #8c2b2b; stroke-width: .8; }
+/* the same car on the plan, from above, and as the icon that stands for it in a list */
+.plan-car { pointer-events: none; }
+.plan-car .p, .car-glyph .p { fill: var(--paint, #c3d2e3); stroke: color-mix(in srgb, var(--paint, #c3d2e3) 50%, #1c2733); stroke-linejoin: round; }
+.plan-car .p { stroke-width: 1.6; } .plan-car .g { fill: #34496a; } .plan-car .rail { fill: none; stroke: #333c48; stroke-width: 2.4; stroke-linecap: round; }
+.plan-car .hl, .car-glyph .hl { fill: #f6e7ad; } .plan-car .tl, .car-glyph .tl { fill: #e0524f; }
+.marker:has(.plan-car) .foot { fill-opacity: .16; } /* the footprint, with the car itself standing in it */
+.car-glyph { width: 1.85em; height: 1em; flex: none; overflow: visible; vertical-align: -.14em; }
+.car-glyph .p { stroke-width: .8; } .car-glyph .g { fill: #3b506c; } .car-glyph .c, .car-glyph .well { fill: #2b323c; } .car-glyph .rail { fill: none; stroke: #2b323c; stroke-width: .9; stroke-linecap: round; }
+.car-glyph .t { fill: #20262e; } .car-glyph .r { fill: #c5ccd4; }
+.rows.keyed .key.icon:has(.car-glyph) { background: none; } .key.icon .car-glyph, .finder-results .glyph .car-glyph { width: 26px; height: 14px; vertical-align: 0; } /* a car is wider than the emoji these were sized for */
 .obj .port.fx, .obj .port.fy { fill: #34496a; stroke: #e2e9f1; stroke-width: 1.5; }
 .obj .strip.ft { fill: #b5c4d6; } .obj .strip.fx, .obj .strip.fy { fill: #8ea3bb; }
 .obj .burner.ft { fill: #2a3c55; }

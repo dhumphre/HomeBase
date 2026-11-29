@@ -88,6 +88,7 @@ const SCHEMA = {
     { k: 'make', l: 'Make / model', t: 'text', g: 'Basics' },
     { k: 'serial', l: 'Serial / VIN', t: 'text', wide: true, g: 'Reference' },
     { k: 'year', l: 'Year', t: 'number', g: 'Basics' },
+    { k: 'color', l: 'Color', t: 'text', ph: 'White, khaki, silver', car: true, g: 'Basics' },
     { k: 'purchased', l: 'Purchased', t: 'date', g: 'Purchase and life' },
     { k: 'life', l: 'Typical life (years)', t: 'number', ph: 'blank: typical for its kind', g: 'Purchase and life' },
     { k: 'odometer', l: 'Odometer (mi)', t: 'number', car: true, min: 1, g: 'Purchase and life' },
@@ -1175,7 +1176,7 @@ function assetDetail(id) {
   const open = list('todos').filter(t => mine.has(t.asset) && t.status !== 'done').sort(todoOrder);
   const spent = history.reduce((s, l) => s + (Number(l.cost) || 0), 0);
   const room = assetRoom(a); const host = a.parent ? store.assets[a.parent] : null; const inside = parts(id); const carrier = hostOf(a); const carrierRoom = carrier && assetRoom(carrier);
-  const props = [['Area', chip(a.area)], ['Installed in', host ? `<a href="#/assets/${host.id}">${esc(host.name)}</a>` : ''], ['Type', esc(a.type)], ['Make / model', esc(a.make)], ['Year', esc(a.year)], ['Purchased', fmtDate(a.purchased)], ['Age', (() => { const age = ageOf(a), lf = lifespan(a); return age ? `${ageText(age)} · ${esc(age.since)}${lf ? `${lifeBar(lf)}<span class="sub">${esc(lf.text)}</span>` : ''}` : ''; })()], ['Contact', esc(a.contact)], ['Manual', a.manual ? `<a href="${esc(a.manual)}" target="_blank" rel="noopener">${/\.pdf(\?|$)/i.test(a.manual) ? 'PDF' : 'open'} ↗</a>` : ''], ['On map', a.map && (room || a.map.x != null) ? `<a href="#/map" data-action="map-goto" data-floor="${esc(a.map.floor)}" data-focus="${esc(room ? roomKey(room) : '')}">${esc(room ? room.name : floorName(a.map.floor))}</a>` : carrier ? `<a href="#/map" data-action="map-goto" data-floor="${esc(carrier.map.floor)}" data-focus="${esc(carrierRoom ? roomKey(carrierRoom) : '')}">with ${esc(carrier.name)}${carrierRoom ? ` in ${esc(carrierRoom.name)}` : ''}</a>` : btn('Place on map', 'map-place', `data-id="${id}"`, 'btn small')], ['Spent', spent ? money(spent) : '']].filter(([, v]) => v);
+  const props = [['Area', chip(a.area)], ['Installed in', host ? `<a href="#/assets/${host.id}">${esc(host.name)}</a>` : ''], ['Type', esc(a.type)], ['Make / model', esc(a.make)], ['Year', esc(a.year)], ['Color', isCar(a) ? esc(a.color) : ''], ['Purchased', fmtDate(a.purchased)], ['Age', (() => { const age = ageOf(a), lf = lifespan(a); return age ? `${ageText(age)} · ${esc(age.since)}${lf ? `${lifeBar(lf)}<span class="sub">${esc(lf.text)}</span>` : ''}` : ''; })()], ['Contact', esc(a.contact)], ['Manual', a.manual ? `<a href="${esc(a.manual)}" target="_blank" rel="noopener">${/\.pdf(\?|$)/i.test(a.manual) ? 'PDF' : 'open'} ↗</a>` : ''], ['On map', a.map && (room || a.map.x != null) ? `<a href="#/map" data-action="map-goto" data-floor="${esc(a.map.floor)}" data-focus="${esc(room ? roomKey(room) : '')}">${esc(room ? room.name : floorName(a.map.floor))}</a>` : carrier ? `<a href="#/map" data-action="map-goto" data-floor="${esc(carrier.map.floor)}" data-focus="${esc(carrierRoom ? roomKey(carrierRoom) : '')}">with ${esc(carrier.name)}${carrierRoom ? ` in ${esc(carrierRoom.name)}` : ''}</a>` : btn('Place on map', 'map-place', `data-id="${id}"`, 'btn small')], ['Spent', spent ? money(spent) : '']].filter(([, v]) => v);
   const car = isCar(a);
   // Status first on each row's sub line (rows wrap), so on a phone the task name keeps the width and the status is never cut off.
   const schedHtml = `<div class="section"><h2>${car ? 'Service intervals' : 'Schedule'}</h2>
@@ -1871,7 +1872,32 @@ function assetStatusDeep(id) {
   walk(id); if (worst.from) worst.label = `${worst.from.name}: ${worst.label}`; return worst;
 }
 const ICONS = [[/furnace|heat pump|boiler|hvac/i, '🔥'], [/water heater/i, '🚿'], [/wheel|tire|tyre/i, '🛞'], [/bulb/i, '💡'], [/\bpc\b|computer|desktop|laptop|\bmonitor\b/i, '🖥️'], [/cooler|\bfans?\b/i, '🌀'], [/graphics card|\bgpu\b|(?<!food )processor|\bcpu\b|motherboard|memory|\bram\b|\bssd\b|nvme|hard drive|power supply|\bpsu\b/i, '💾'], [/head unit|\bstereo\b|\bradio\b/i, '📻'], [/\bcars?\b|truck|suv|wagon|sedan|subaru|toyota|honda|ford|jeep|tesla/i, '🚗'], [/mower|tractor/i, '🚜'], [/fridge|refrigerator|freezer/i, '🧊'], [/(?<!dish)washer|dryer|laundry/i, '🧺'], [/dishwasher/i, '🍽️'], [/range|oven|stove|cooktop/i, '🍳'], [/air cond|\bac\b|mini.?split/i, '❄️'], [/sprinkler|irrigation|hose/i, '💦'], [/roof|chimney/i, '🏠'], [/gutter/i, '🌧️'], [/panel|electric|breaker/i, '⚡'], [/garage door/i, '🚪'], [/sump|pump|\bwell\b|septic/i, '💧'], [/generator|battery|solar/i, '🔋'], [/tree|garden|lawn/i, '🌳'], [/bike|bicycle/i, '🚲'], [/smoke|detector|alarm/i, '🚨'], [/window|skylight/i, '🪟'], [/deck|fence|\bshed\b/i, '🪵'], [/entertainment center|media console|tv stand|tv cabinet|credenza|sideboard/i, '🗄️'], [/\btv\b|television|oled|qled/i, '📺'], [/receiver|amplifier|soundbar|speaker|stereo|subwoofer/i, '🔊'], [/router|wifi|network|modem/i, '📡'], [/thermostat/i, '🌡️'], [/fireplace|wood stove/i, '🪵'], [/hot tub|\bspa\b|\bpool\b/i, '🛁'], [/grill|bbq|smoker/i, '🍖'], [/supplies|spares?|\bbins?\b|storage/i, '📦']];
-function assetIcon(a) { const t = `${a.name} ${a.type || ''} ${a.make || ''}`; for (const [re, ic] of ICONS) if (re.test(t)) return ic; return a.area === 'Car' ? '🚗' : a.area === 'Yard' ? '🌿' : '🔧'; }
+// A car's paint, from the first colour word its Color field knows ("Crystal White Pearl" is white, "Desert Khaki" khaki) or a #rrggbb
+// in it; with none, the drawing's own grey-blue. Hues come before pearl and metallic, which only say white or silver on their own.
+const PAINTS = [[/black|ebony|onyx/i, '#30353c'], [/white|ivory/i, '#eef0ec'], [/khaki|tan|beige|sand|desert|champagne/i, '#ada78c'], [/silver/i, '#c2c8ce'], [/gr[ae]y|graphite|charcoal|gunmetal|magnetite/i, '#737a82'],
+  [/red|maroon|burgundy|crimson/i, '#b5332f'], [/blue|navy/i, '#2f5f9e'], [/green|olive/i, '#55705a'], [/orange/i, '#d8752c'], [/yellow|gold/i, '#d6b23c'], [/brown|bronze|copper/i, '#735a44'], [/pearl|cream/i, '#eef0ec'], [/metallic/i, '#c2c8ce']];
+const carPaint = a => { const t = String((a && a.color) || ''), hex = /#[0-9a-f]{6}/i.exec(t); return hex ? hex[0] : (PAINTS.find(([re]) => re.test(t)) || [])[1] || null; };
+const paintStyle = a => { const p = isCar(a) && carPaint(a); return p ? ` style="--paint:${p}"` : ''; };
+const isTall = a => !!(SHAPES.find(([re]) => re.test(`${a.name} ${a.type || ''} ${a.make || ''}`)) || [])[1]?.tall;
+// A car's icon wherever an emoji would stand: its side, nose to the left as the emoji's is, in its paint. A sedan has a boot and a long
+// rear window; a crossover (SHAPES' tall) stands higher on bigger wheels, with an upright tailgate, roof rails and black sills and arches.
+function carGlyph(a) {
+  const tall = isTall(a), r = tall ? 3.7 : 3.4, cy = 18 - r, ax = tall ? [9, 27.2] : [8.8, 27];
+  const body = tall ? 'M1.6 14.9V10.9Q1.7 9.9 2.9 9.6L10.6 7.9L15 3.9Q15.5 3.4 16.3 3.4H28.4Q29.3 3.4 29.8 4.1L33.6 9Q34.4 9.9 34.4 11V14.3Q34.4 14.9 33.8 14.9Z' : 'M1.6 15.4V12.3Q1.7 11.3 2.8 11L10.6 9.3L15.3 5.3Q15.9 4.8 16.7 4.8H22.6Q23.6 4.8 24.3 5.3L29.6 9L33.2 9.5Q34.4 9.7 34.4 10.9V14.8Q34.4 15.4 33.8 15.4Z';
+  const glass = tall ? 'M12.1 8.1L15.7 4.8H19.7V8.1ZM20.7 4.8H25.5V8.1H20.7ZM26.5 4.8H28.3L31.2 8.1H26.5Z' : 'M12.4 9.3L16.3 6H19.6V9.3ZM20.6 6H22.8L27.4 9.3H20.6Z';
+  const arch = x => `M${x - r - 1.1} ${tall ? 14.9 : 15.4}V${cy}A${r + 1.1} ${r + 1.1} 0 0 1 ${x + r + 1.1} ${cy}V${tall ? 14.9 : 15.4}Z`;
+  return `<svg class="car-glyph" viewBox="0 0 36 19" aria-hidden="true"${paintStyle(a)}><path class="p" d="${body}"/>${tall ? `<path class="c" d="M1.6 14.9V13.2H34.4V14.9Z${ax.map(arch).join('')}"/><path class="rail" d="M17.2 2.6H27.6M18 2.6V3.4M26.8 2.6V3.4"/>` : `<path class="well" d="${ax.map(arch).join('')}"/>`}<path class="g" d="${glass}"/><path class="hl" d="${tall ? 'M1.6 11.2H3.6V12.2H1.6Z' : 'M1.6 12.4H3.8V13.2H1.6Z'}"/><path class="tl" d="${tall ? 'M32.6 9.6H34.3V11.2H33.4Z' : 'M32.4 10.2H34.4V11.2H32.4Z'}"/>${ax.map(x => `<circle class="t" cx="${x}" cy="${cy}" r="${r}"/><circle class="r" cx="${x}" cy="${cy}" r="${(r * 0.52).toFixed(2)}"/>`).join('')}</svg>`;
+}
+// The same car from above, for the plan: drawn nose down (+y) over its footprint, then turned to its facing.
+function planCar(w, d, facing, tall) {
+  const u = w / 2 - 3, v = d / 2 - 3, c1 = v - d * (tall ? 0.29 : 0.27), t1 = v - d * (tall ? 0.42 : 0.4), t0 = -v + d * (tall ? 0.1 : 0.3), c0 = -v + d * (tall ? 0.03 : 0.13), iu = u * 0.8, ib = u * 0.9;
+  const quad = (a, b, c, e) => `M${f1(a[0])} ${f1(a[1])}L${f1(b[0])} ${f1(b[1])}L${f1(c[0])} ${f1(c[1])}L${f1(e[0])} ${f1(e[1])}Z`;
+  return `<g class="plan-car" transform="rotate(${{ s: 0, n: 180, e: -90, w: 90 }[facing] || 0})"><rect class="p" x="${f1(-u)}" y="${f1(-v)}" width="${f1(2 * u)}" height="${f1(2 * v)}" rx="${f1(u * 0.34)}"/>
+      <path class="g" d="${quad([-ib, c1], [ib, c1], [iu, t1], [-iu, t1])}${quad([-ib, c0], [ib, c0], [iu, t0], [-iu, t0])}${[-1, 1].map(k => quad([k * ib, c1 - 4], [k * (iu + 1.5), t1 - 1], [k * (iu + 1.5), t0 + 1], [k * ib, c0 + 4])).join('')}"/>
+      ${tall ? `<path class="rail" d="M${f1(-iu + 2.5)} ${f1(t0 + 5)}V${f1(t1 - 6)}M${f1(iu - 2.5)} ${f1(t0 + 5)}V${f1(t1 - 6)}"/>` : ''}
+      <path class="hl" d="${[-1, 1].map(k => quad([k * u * 0.9, v - 5.5], [k * u * 0.45, v - 2.4], [k * u * 0.45, v - 1], [k * u * 0.93, v - 3.6])).join('')}"/><path class="tl" d="${[-1, 1].map(k => quad([k * u * 0.92, -v + 5.5], [k * u * 0.4, -v + 2.6], [k * u * 0.4, -v + 1], [k * u * 0.94, -v + 3.4])).join('')}"/></g>`;
+}
+function assetIcon(a) { if (isCar(a)) return carGlyph(a); const t = `${a.name} ${a.type || ''} ${a.make || ''}`; for (const [re, ic] of ICONS) if (re.test(t)) return ic; return a.area === 'Car' ? '🚗' : a.area === 'Yard' ? '🌿' : '🔧'; }
 const SCALE = 11; // map units per foot: the garage is 250 units across, about a 23 ft two-car garage
 const ft = v => Math.round(v * SCALE);
 const feetOf = (w, h) => `${Math.round(w / SCALE)}′ × ${Math.round(h / SCALE)}′`; // a room's size as the editor shows it, from map units
@@ -2093,9 +2119,9 @@ function map() {
     const h = d.dir === 'h', hw = d.w / 2, x0 = h ? d.x - hw : d.x, y0 = h ? d.y : d.y - hw, x1 = h ? d.x + hw : d.x, y1 = h ? d.y : d.y + hw;
     const leaf = d.open || d.w >= 80 ? '' : h ? `<path class="swing" d="M${x0} ${y0 + d.w}A${d.w} ${d.w} 0 0 0 ${x1} ${y0}"/><line class="leaf" x1="${x0}" y1="${y0}" x2="${x0}" y2="${y0 + d.w}"/>` : `<path class="swing" d="M${x0 + d.w} ${y0}A${d.w} ${d.w} 0 0 1 ${x0} ${y1}"/><line class="leaf" x1="${x0}" y1="${y0}" x2="${x0 + d.w}" y2="${y0}"/>`;
     return `<g class="door" data-door="${d.id}"><line class="sill" x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}"/>${leaf}${edit ? `<rect class="hit" x="${d.x - hw - 6}" y="${d.y - hw - 6}" width="${d.w + 12}" height="${d.w + 12}"/>` : ''}</g>`; }).join('');
-  const markersSvg = placed.map(({ a, x, y, auto, n, shape }) => { const st = assetStatusDeep(a.id); const { w, d } = shape; const gs = Math.max(11, Math.min(26, Math.min(w, d) * 0.6)); const fe = edit && frontEdge(0, 0, w, d, shape.facing); return `<g class="marker ${st.cls} ${auto ? 'auto' : ''} ${thingP && thingP.a.id === a.id ? 'sel' : ''}" data-asset="${a.id}" data-x="${x}" data-y="${y}" transform="translate(${x},${y})">
+  const markersSvg = placed.map(({ a, x, y, auto, n, shape }) => { const st = assetStatusDeep(a.id); const { w, d } = shape; const gs = Math.max(11, Math.min(26, Math.min(w, d) * 0.6)); const fe = edit && frontEdge(0, 0, w, d, shape.facing); return `<g class="marker ${st.cls} ${auto ? 'auto' : ''} ${thingP && thingP.a.id === a.id ? 'sel' : ''}" data-asset="${a.id}" data-x="${x}" data-y="${y}" transform="translate(${x},${y})"${paintStyle(a)}>
       <rect class="foot" x="${-w / 2}" y="${-d / 2}" width="${w}" height="${d}" rx="3"/>${fe ? `<path class="front" d="M${f1(fe[0][0])} ${f1(fe[0][1])}L${f1(fe[1][0])} ${f1(fe[1][1])}"/>` : ''}
-      <text class="glyph" y="${gs * 0.36}" text-anchor="middle" font-size="${gs}">${assetIcon(a)}</text>
+      ${shape.kind === 'car' ? planCar(Math.min(w, d), Math.max(w, d), shape.facing, shape.tall) : `<text class="glyph" y="${gs * 0.36}" text-anchor="middle" font-size="${gs}">${assetIcon(a)}</text>`}
       ${st.parts.length ? `<g class="num"><circle cx="${w / 2}" cy="${-d / 2}" r="9"/><text x="${w / 2}" y="${-d / 2 + 3.5}" text-anchor="middle">${st.parts.length}</text></g>` : ''}
       <text class="mlabel" y="${d / 2 + 14}" text-anchor="middle">${esc(shortName(a.name, 20).toUpperCase())}</text>
     </g>`; }).join('');
@@ -2346,19 +2372,50 @@ function isoDoor(d, wall, edit = false) {
   return { floor, leaf: `<g class="door iso" data-door="${d.id}">${leaf}</g>`, depth: h ? jx + jy + d.w / 2 : jx + d.w / 2 + jy };
 }
 // Every component is modelled in its own frame (u across, v along, the front at +v) as a list of faces, then turned to face shape.facing
-// and projected; only faces that look toward the camera are drawn, shaded by which way they look.
+// and projected; only faces that look toward the camera are drawn, in the order listed, shaded by which way they look.
 const faceBox = (faces, a0, b0, a1, b1, zA, zB, cls) => faces.push({ cls, n: [0, 0, 1], pts: [[a0, b0, zB], [a1, b0, zB], [a1, b1, zB], [a0, b1, zB]] }, { cls, n: [1, 0, 0], pts: [[a1, b0, zA], [a1, b1, zA], [a1, b1, zB], [a1, b0, zB]] }, { cls, n: [-1, 0, 0], pts: [[a0, b0, zA], [a0, b1, zA], [a0, b1, zB], [a0, b0, zB]] }, { cls, n: [0, 1, 0], pts: [[a0, b1, zA], [a1, b1, zA], [a1, b1, zB], [a0, b1, zB]] }, { cls, n: [0, -1, 0], pts: [[a0, b0, zA], [a1, b0, zA], [a1, b0, zB], [a0, b0, zB]] });
 // a circle: flat on top (plane 'z'), or standing on the front face ('v') or a side face ('u')
 const faceRing = (faces, cu, cv, r, z, cls, plane = 'z', side = 1) => { const pts = []; for (let i = 0; i < 16; i++) { const t = i / 16 * Math.PI * 2, c = Math.cos(t), s = Math.sin(t); pts.push(plane === 'z' ? [cu + r * c, cv + r * s, z] : plane === 'v' ? [cu + r * c, cv, z + r * s] : [cu, cv + r * c, z + r * s]); } faces.push({ cls, n: plane === 'z' ? [0, 0, 1] : plane === 'v' ? [0, side, 0] : [side, 0, 0], pts }); };
+// a flat face through pts whose outward side is the one away from c (the middle of the solid it belongs to)
+const faceAt = (faces, cls, pts, c) => { const [p, q, r] = pts, e = [q[0] - p[0], q[1] - p[1], q[2] - p[2]], g = [r[0] - p[0], r[1] - p[1], r[2] - p[2]]; let n = [e[1] * g[2] - e[2] * g[1], e[2] * g[0] - e[0] * g[2], e[0] * g[1] - e[1] * g[0]]; const l = Math.hypot(...n) || 1; n = n.map(x => x / l); if (n[0] * (p[0] - c[0]) + n[1] * (p[1] - c[1]) + n[2] * (p[2] - c[2]) < 0) n = n.map(x => -x); faces.push({ cls, n, pts }); };
+// the part of a four-cornered face from s0 to s1 along its base and t0 to t1 up it: a window in a door, a lamp on a bumper
+const facePane = ([A, B, C, D], s0, s1, t0, t1) => { const at = (s, t) => [0, 1, 2].map(i => (A[i] + (B[i] - A[i]) * s) * (1 - t) + (D[i] + (C[i] - D[i]) * s) * t); return [at(s0, t0), at(s1, t0), at(s1, t1), at(s0, t1)]; };
+// A car to scale, in its paint (CSS reads --paint off the marker). Bottom up, so what stands higher is drawn over what it stands on:
+// the lower body, its bonnet sloping to the nose; wheels in their arches; lamps and a grille; then the glasshouse, set in from the
+// sides with raked glass between the pillars. A sedan has a long rear window over a boot. tall is a hatchback crossover: more
+// clearance on bigger wheels, an upright tailgate, roof rails, and black cladding along the sills, the arches and the bumpers.
 function carFaces(w, d, h, tall) {
-  const clear = ft(0.8), roof = clear + ft(2.2), ins = w * 0.1, wr = ft(1.05), u0 = -w / 2, u1 = w / 2, v0 = -d / 2, v1 = d / 2; const faces = [];
-  faceBox(faces, u0, v0, u1, v1, clear, roof, 'body');
-  for (const side of [-1, 1]) for (const vv of [v0 + d * 0.2, v1 - d * 0.2]) faceRing(faces, side * (w / 2 + 1), vv, wr, wr, 'wheel', 'u', side);
-  const c0 = u0 + ins, c1 = u1 - ins, cv0 = v0 + (tall ? d * 0.1 : d * 0.24), cv1 = v1 - d * 0.3, rake = d * 0.1, back = tall ? d * 0.04 : d * 0.08;
-  faces.push({ cls: 'cabin', n: [1, 0, 0], pts: [[c1, cv0, roof], [c1, cv1, roof], [c1, cv1 - rake, h], [c1, cv0 + back, h]] }, { cls: 'cabin', n: [-1, 0, 0], pts: [[c0, cv0, roof], [c0, cv1, roof], [c0, cv1 - rake, h], [c0, cv0 + back, h]] },
-    { cls: 'cabin', n: [0, 1, 0], pts: [[c0, cv1, roof], [c1, cv1, roof], [c1, cv1 - rake, h], [c0, cv1 - rake, h]] }, { cls: 'cabin', n: [0, -1, 0], pts: [[c0, cv0, roof], [c1, cv0, roof], [c1, cv0 + back, h], [c0, cv0 + back, h]] },
-    { cls: 'cabin roof', n: [0, 0, 1], pts: [[c0, cv0 + back, h], [c1, cv0 + back, h], [c1, cv1 - rake, h], [c0, cv1 - rake, h]] });
-  for (const hu of [u0 + w * 0.12, u1 - w * 0.12]) { const lo = clear + ft(1.1), hi = clear + ft(1.6), r = w * 0.09; faces.push({ cls: 'lamp', n: [0, 1, 0], pts: [[hu - r, v1 + 0.5, lo], [hu + r, v1 + 0.5, lo], [hu + r, v1 + 0.5, hi], [hu - r, v1 + 0.5, hi]] }, { cls: 'tail', n: [0, -1, 0], pts: [[hu - r, v0 - 0.5, lo], [hu + r, v0 - 0.5, lo], [hu + r, v0 - 0.5, hi], [hu - r, v0 - 0.5, hi]] }); }
+  const faces = [], u1 = w / 2, u0 = -u1, v1 = d / 2, v0 = -v1;
+  const clear = ft(tall ? 0.75 : 0.5), belt = ft(tall ? 3.3 : 3.05), nose = ft(tall ? 2.8 : 2.45), roof = tall ? h - ft(0.24) : h, wr = ft(tall ? 1.16 : 1.08);
+  const cowl = v1 - d * (tall ? 0.29 : 0.27), mid = [0, 0, (clear + belt) / 2];
+  // lower body: its side outline (v along, z up), carried across the width
+  const prof = [[v0, clear], [v0, belt - ft(0.2)], [v0 + d * 0.025, belt], [cowl, belt], [v1 - d * 0.045, nose], [v1, nose - ft(0.35)], [v1, clear]];
+  for (const u of [u0, u1]) faces.push({ cls: 'body', n: [Math.sign(u), 0, 0], pts: prof.map(([v, z]) => [u, v, z]) });
+  for (let i = 0; i < prof.length - 1; i++) { const [va, za] = prof[i], [vb, zb] = prof[i + 1]; faceAt(faces, 'body', [[u0, va, za], [u1, va, za], [u1, vb, zb], [u0, vb, zb]], mid); }
+  const fz = nose - ft(0.35), rz = belt - ft(0.2); // how high the upright front and back stand
+  if (tall) { const sill = clear + ft(0.5), bump = clear + ft(0.7);
+    for (const k of [-1, 1]) faces.push({ cls: 'trim', n: [k, 0, 0], pts: [[k * (u1 + 0.4), v0, clear], [k * (u1 + 0.4), v1, clear], [k * (u1 + 0.4), v1, sill], [k * (u1 + 0.4), v0, sill]] });
+    faces.push({ cls: 'trim', n: [0, 1, 0], pts: [[u0, v1 + 0.4, clear], [u1, v1 + 0.4, clear], [u1, v1 + 0.4, bump], [u0, v1 + 0.4, bump]] }, { cls: 'trim', n: [0, -1, 0], pts: [[u0, v0 - 0.4, clear], [u1, v0 - 0.4, clear], [u1, v0 - 0.4, bump], [u0, v0 - 0.4, bump]] }); }
+  // wheels: the arch (a crossover's is clad, a sedan's just the dark of the well), the tyre, the alloy
+  for (const k of [-1, 1]) for (const vv of [v0 + d * (tall ? 0.21 : 0.225), v1 - d * 0.2]) {
+    const ra = wr * (tall ? 1.24 : 1.12), arch = [[k * (u1 + 0.6), vv + ra, clear]]; for (let i = 0; i <= 10; i++) { const t = i / 10 * Math.PI; arch.push([k * (u1 + 0.6), vv + ra * Math.cos(t), wr + ra * Math.sin(t)]); } arch.push([k * (u1 + 0.6), vv - ra, clear]);
+    faces.push({ cls: tall ? 'trim' : 'well', n: [k, 0, 0], pts: arch }); faceRing(faces, k * (u1 + 1), vv, wr, wr, 'wheel', 'u', k); faceRing(faces, k * (u1 + 1.3), vv, wr * 0.58, wr, 'rim', 'u', k); }
+  // lamps wrap the corners; the grille sits between the headlamps
+  const front = [[u0, v1 + 0.7, clear], [u1, v1 + 0.7, clear], [u1, v1 + 0.7, fz], [u0, v1 + 0.7, fz]], back = [[u1, v0 - 0.7, clear], [u0, v0 - 0.7, clear], [u0, v0 - 0.7, rz], [u1, v0 - 0.7, rz]];
+  faces.push({ cls: 'grille', n: [0, 1, 0], pts: facePane(front, 0.3, 0.7, tall ? 0.52 : 0.42, 0.9) });
+  for (const [s0, s1] of [[0.03, 0.27], [0.73, 0.97]]) faces.push({ cls: 'lamp', n: [0, 1, 0], pts: facePane(front, s0, s1, 0.66, 0.94) }, { cls: 'tail', n: [0, -1, 0], pts: facePane(back, s0 < 0.5 ? 0.02 : 0.68, s0 < 0.5 ? 0.32 : 0.98, tall ? 0.66 : 0.7, tall ? 0.93 : 0.9) });
+  for (const k of [-1, 1]) { const su = k * (u1 + 0.7), z = t => clear + (fz - clear) * t, zr = t => clear + (rz - clear) * t;
+    faces.push({ cls: 'lamp', n: [k, 0, 0], pts: [[su, v1 - d * 0.045, z(0.7)], [su, v1, z(0.66)], [su, v1, z(0.94)], [su, v1 - d * 0.045, z(1.02)]] }, { cls: 'tail', n: [k, 0, 0], pts: [[su, v0, zr(tall ? 0.66 : 0.7)], [su, v0 + d * 0.04, zr(tall ? 0.72 : 0.74)], [su, v0 + d * 0.04, zr(tall ? 0.9 : 0.88)], [su, v0, zr(tall ? 0.93 : 0.9)]] }); }
+  // glasshouse: wider at the belt than at the roof, the screen and the back glass raked
+  const ib = w * 0.035, it = w * 0.13, g0 = v0 + d * (tall ? 0.015 : 0.115), t0 = v0 + d * (tall ? 0.095 : 0.315), t1 = v1 - d * (tall ? 0.45 : 0.42), top = [0, 0, (belt + roof) / 2];
+  const B = (u, v) => [u, v, belt], R = (u, v) => [u, v, roof], bu = u1 - ib, tu = u1 - it;
+  const screen = [B(-bu, cowl), B(bu, cowl), R(tu, t1), R(-tu, t1)], rear = [B(bu, g0), B(-bu, g0), R(-tu, t0), R(tu, t0)];
+  faceAt(faces, 'body', screen, top); faceAt(faces, 'glass', facePane(screen, 0.07, 0.93, 0.1, 0.92), top);
+  faceAt(faces, 'body', rear, top); faceAt(faces, 'glass', facePane(rear, 0.08, 0.92, tall ? 0.3 : 0.1, 0.9), top);
+  for (const k of [-1, 1]) { const side = [B(k * bu, g0), B(k * bu, cowl), R(k * tu, t1), R(k * tu, t0)]; faceAt(faces, 'body', side, top);
+    for (const [s0, s1] of tall ? [[0.07, 0.26], [0.3, 0.6], [0.64, 0.95]] : [[0.12, 0.5], [0.54, 0.94]]) faceAt(faces, 'glass', facePane(side, s0, s1, 0.12, 0.86), top); }
+  faces.push({ cls: 'body', n: [0, 0, 1], pts: [R(-tu, t0), R(tu, t0), R(tu, t1), R(-tu, t1)] });
+  if (tall) for (const k of [-1, 1]) { const ru = k * (tu - w * 0.035); faceBox(faces, ru - w * 0.02, t0 + d * 0.05, ru + w * 0.02, t1 - d * 0.04, roof, h, 'trim'); }
   return faces;
 }
 // Appliances and furniture: the front (controls, door, screen) is at +v.
@@ -2384,8 +2441,8 @@ function renderFaces(faces, cx, cy, z0, facing) {
   let out = '';
   for (const f of faces) {
     const [nx, ny] = turn(f.n[0], f.n[1]); const nz = f.n[2];
-    if (!(nz > 0 || nx + ny > 0)) continue;
-    out += `<polygon class="${f.cls} ${nz > 0 ? 'ft' : nx > 0 ? 'fx' : 'fy'}" points="${isoPts(f.pts.map(([u, v, z]) => { const [dx, dy] = turn(u, v); return isoP(cx + dx, cy + dy, z0 + z); }))}"/>`;
+    if (!(0.612 * (nx + ny) + 0.5 * nz > 1e-6)) continue; // it looks away from the camera, which stands 30° up and square on to neither wall
+    out += `<polygon class="${f.cls} ${nz >= Math.max(nx, ny) ? 'ft' : nx > ny ? 'fx' : 'fy'}" points="${isoPts(f.pts.map(([u, v, z]) => { const [dx, dy] = turn(u, v); return isoP(cx + dx, cy + dy, z0 + z); }))}"/>`;
   }
   return out;
 }
@@ -2406,7 +2463,7 @@ function isoObject({ a, x, y, auto, n, shape, up = 40, z0 = 0 }, ed = null) {
   const pad = isoPts([isoP(x0 - 4, y0 - 4, z0), isoP(x1 + 4, y0 - 4, z0), isoP(x1 + 4, y1 + 4, z0), isoP(x0 - 4, y1 + 4, z0)]);
   const N = isoP(x1, y0, z0 + top); const Tp = isoP(x, y, z0 + top), T = isoP(x, y, z0 + top + up);
   const name = shortName(a.name, 20).toUpperCase(); const cw = name.length * 9.2 + 34;
-  const body = `<g class="marker obj iso ${st.cls} ${auto ? 'auto' : ''} ${ed && ed.thing === a.id ? 'sel' : ''}" data-asset="${a.id}" data-x="${x}" data-y="${y}">
+  const body = `<g class="marker obj iso ${st.cls} ${auto ? 'auto' : ''} ${ed && ed.thing === a.id ? 'sel' : ''}" data-asset="${a.id}" data-x="${x}" data-y="${y}"${paintStyle(a)}>
       <polygon class="pad" points="${pad}"/>${parts}
       ${st.parts.length ? `<g class="num" aria-label="${st.parts.length} inside"><circle cx="${f1(N.X + 9)}" cy="${f1(N.Y - 9)}" r="10"/><text x="${f1(N.X + 9)}" y="${f1(N.Y - 5)}" text-anchor="middle">${st.parts.length}</text></g>` : ''}
     </g>`;
@@ -3013,7 +3070,7 @@ function openEditor(coll, data = {}, presets = {}) {
   // a heading over a single field reads that field's label, so "(markdown)" stays in sight
   const gOf = f => s.groups.includes(f.g) ? f.g : 'More';
   fields.innerHTML = s.groups ? [...s.groups, 'More'].map(g => { const fs = s.fields.filter(f => gOf(f) === g); return fs.length ? `<fieldset class="fset"><legend>${esc(fs.length === 1 ? fs[0].l : g)}</legend>${fs.map(f => one(f, fs.length === 1)).join('')}</fieldset>` : ''; }).join('') : s.fields.map(f => one(f)).join('');
-  // mileage fields belong to cars: shown when the record's area is Car or its asset is one
+  // mileage fields and Color belong to cars: shown when the record's area is Car or its asset is one
   const syncCar = () => {
     const ar = $('#f-area'), as = $('#f-asset'), pa = $('#f-parent'); const chosen = as && as.value ? store.assets[as.value] : null;
     const notACar = (chosen && !isCar(chosen)) || !!(pa && pa.value); // a part of a car, or anything installed in something, has no odometer of its own

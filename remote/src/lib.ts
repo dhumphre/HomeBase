@@ -10,7 +10,7 @@ export const TITLE: Record<Coll, string> = { assets: 'name', log: 'item', schedu
 // files: the site's attachments on assets, log entries, to-dos and projects, each { name, path, url, type, size, added }, the file
 // itself an object at path in Firebase Storage (the tools leave those objects alone). Keep identical to FIELDS in tools/lib.mjs.
 export const FIELDS: Record<Coll, readonly string[]> = {
-  assets: ['name', 'area', 'type', 'make', 'serial', 'year', 'purchased', 'life', 'odometer', 'odometerOn', 'specs', 'contact', 'manual', 'notes', 'map', 'parent', 'files'],
+  assets: ['name', 'area', 'type', 'make', 'serial', 'year', 'color', 'purchased', 'life', 'odometer', 'odometerOn', 'specs', 'contact', 'manual', 'notes', 'map', 'parent', 'files'],
   log: ['item', 'date', 'area', 'asset', 'cost', 'doneBy', 'mileage', 'notes', 'schedule', 'files'],
   schedule: ['task', 'area', 'asset', 'every', 'unit', 'everyMiles', 'lastMiles', 'nextDue', 'lastDone', 'season', 'notes'],
   todos: ['name', 'status', 'priority', 'due', 'area', 'asset', 'notes', 'doneOn', 'files'],
