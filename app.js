@@ -598,9 +598,9 @@ const moreExpanded = () => { const b = $('#tabbar [data-action="more"]'); if (b)
 function renderNav() {
   const openTodos = list('todos').filter(t => t.status !== 'done').length;
   let dueSoon = 0, overdue = 0; for (const s of list('schedule')) { const n = dueInfo(s).eff; if (n != null && n <= 30) { dueSoon++; if (n < 0) overdue++; } }
-  const cur = state.route.view;
+  const cur = state.route.view, toBuy = list('spices').filter(s => spiceBuy(spiceState(s))).length; // running low or out
   setHtml($('#nav'), NAV.map(([v, label, k]) => {
-    const count = v === 'todos' ? openTodos : v === 'schedule' ? dueSoon : 0;
+    const count = v === 'todos' ? openTodos : v === 'schedule' ? dueSoon : v === 'spices' ? toBuy : 0;
     return `<a href="#/${v === 'home' ? '' : v}" ${cur === v || (cur === 'costs' && v === 'log') ? 'aria-current="page"' : ''}><span class="k"${goKey(v, k) ? ` data-go="${goKey(v, k)}"` : ''}>${k}</span>${label}${count ? `<span class="count">${count}</span>` : ''}</a>`;
   }).join(''));
   // Tab bar: the count rides on the icon (red while anything is overdue) and is spelled out for screen readers.
@@ -1111,14 +1111,15 @@ function todos(id) {
 // ----- spices
 // A jar is replaced by the date printed on it, or with none printed, the day it was bought plus its category's shelf life
 // (SPICE_LIFE). Its state is worked out from today each time it is shown: out (none in the house), expired, soon (within SPICE_SOON
-// days), good, or undated (nothing to go by). low: running low, whatever the date says. To buy: expired, running low or out.
+// days), good, or undated (nothing to go by). low: running low, whatever the date says. To buy goes by stock alone: running low
+// or out. An expired jar that is still full is not on it; the Expired group and filter show those.
 const SPICE_SOON = 60;
 function spiceState(s) {
   const b = parseDate(s.bought), y = SPICE_LIFE[s.category];
   const by = parseDate(s.bestBy) ? s.bestBy : b && y ? ymd(new Date(b.getFullYear() + y, b.getMonth(), b.getDate())) : '', days = daysUntil(by);
   return { by, days, printed: !!parseDate(s.bestBy), low: s.stock === 'low', k: s.stock === 'out' ? 'out' : days == null ? 'undated' : days < 0 ? 'expired' : days <= SPICE_SOON ? 'soon' : 'good' };
 }
-const spiceBuy = st => st.k === 'expired' || st.k === 'out' || st.low;
+const spiceBuy = st => st.k === 'out' || st.low;
 function spiceLabel(s) { // [text, class], as dueLabel gives them
   const st = spiceState(s), on = longDate(st.by), word = st.printed ? 'best by' : 'replace by';
   return st.k === 'out' ? ['out', 'm'] : st.k === 'undated' ? ['no date', 'm need'] : st.k === 'expired' ? [`expired ${on}`, 'm over'] : st.k === 'soon' ? [`${word} ${on}, ${st.days ? `in ${st.days}d` : 'today'}`, 'm due'] : [`${word} ${on}`, 'm'];
@@ -1127,7 +1128,22 @@ function spiceLabel(s) { // [text, class], as dueLabel gives them
 const SPICE_GROUPS = [['expired', 'Expired', 'overdue'], ['soon', 'Expiring soon', 'soon'], ['good', 'Good', ''], ['undated', 'No date', 'setup'], ['out', 'Out', '']];
 function spiceRow(s) {
   const [lbl, cls] = spiceLabel(s);
-  return `<li><a class="t" href="#/spices/${s.id}">${esc(s.name)}<span class="sub"><span class="${cls}">${esc(lbl)}</span>${[s.category, s.where].filter(Boolean).map(x => ` · ${esc(x)}`).join('')}</span></a>${s.stock === 'low' ? chip('running low', 'medium') : ''}${btn('Edit', 'edit', `data-coll="spices" data-id="${s.id}" aria-label="Edit ${esc(s.name)}"`)}</li>`;
+  return `<li><a class="t" href="#/spices/${s.id}">${esc(s.name)}<span class="sub"><span class="${cls}">${esc(lbl)}</span>${[s.category, s.where].filter(Boolean).map(x => ` · ${esc(x)}`).join('')}</span></a>${spiceBtns(s)}</li>`;
+}
+// A jar's two quick actions, on its row and its page. Low: one tap puts it on the To buy list, or takes it off (not shown for a jar
+// that is out: there is none to run low). Replaced: a new jar came home, so the editor opens with it in stock, bought today and
+// the old best-by date cleared, waiting for the new one (left empty, the date comes from the category's shelf life).
+const spiceBtns = s => `${s.stock === 'out' ? '' : `<button class="btn small" type="button" data-action="spice-low" data-id="${s.id}" data-keep-focus="spice-low:${s.id}" aria-pressed="${s.stock === 'low'}" aria-label="Running low: ${esc(s.name)}" title="${s.stock === 'low' ? 'Running low: on the To buy list. Click to take it off.' : 'Mark as running low'}">Low</button>`}${btn('Replaced…', 'spice-replaced', `data-id="${s.id}" aria-label="Replaced: ${esc(s.name)}" title="A new jar: back in stock, bought today, with a new best-by date"`)}`;
+async function spiceLow(id) {
+  const s = store.spices[id]; if (!s) return; const low = s.stock !== 'low', n = s.name || 'spice';
+  const saved = await save('spices', { ...s, stock: low ? 'low' : 'have' });
+  toast(low ? `“${n}” is running low: on the To buy list` : `“${n}” is no longer running low`, { action: { label: 'Undo', run: () => { const cur = store.spices[id]; if (cur && cur.updated === saved.updated) restore('spices', s); else toast(`“${n}” has changed since, so it was left as it is`); } } });
+}
+function spiceReplaced(id) {
+  const s = store.spices[id]; if (!s) return;
+  openEditor('spices', { ...s, stock: 'have', bought: today(), bestBy: null });
+  $('#editor-title').textContent = `Replaced: ${s.name || 'spice'}`; $('#editor')._after = () => toast(`“${s.name || 'Spice'}” replaced`);
+  const b = $('#f-bestBy'); if (b) b.focus();
 }
 // Grouped by state, the longest expired first. Filters (state.filters.spices): q searches name, category, place and notes; show
 // narrows to one state, or to 'buy': the shopping list.
@@ -1582,7 +1598,7 @@ function detail(coll, id) {
   if (coll === 'log' && d.schedule && store.schedule[d.schedule]) rows.push(['From task', `<a href="#/schedule/${d.schedule}">${esc(store.schedule[d.schedule].task)}</a>`]);
   const logged = coll === 'todos' && d.status === 'done' && store.assets[d.asset] && todoEntry(d); if (logged) rows.push(['Logged', `<a href="#/log/${logged.id}">${esc(fmtDate(logged.date) || 'Log entry')}</a>`]); // see logTodo
   const notes = d.notes || d.body;
-  const extra = coll === 'schedule' ? (noBasis(d) ? btn('Set last done…', 'baseline', `data-id="${id}"`, 'btn small') : '') + btn('Mark done…', 'complete-sheet', `data-id="${id}"`, 'btn primary small') : coll === 'todos' && d.status !== 'done' ? btn('Mark done', 'toggle-todo', `data-id="${id}"`, 'btn primary small') : coll === 'todos' && store.assets[d.asset] && !logged ? btn('Log it…', 'todo-log', `data-id="${id}" title="Add this work to the log"`) : '';
+  const extra = coll === 'spices' ? spiceBtns(d) : coll === 'schedule' ? (noBasis(d) ? btn('Set last done…', 'baseline', `data-id="${id}"`, 'btn small') : '') + btn('Mark done…', 'complete-sheet', `data-id="${id}"`, 'btn primary small') : coll === 'todos' && d.status !== 'done' ? btn('Mark done', 'toggle-todo', `data-id="${id}"`, 'btn primary small') : coll === 'todos' && store.assets[d.asset] && !logged ? btn('Log it…', 'todo-log', `data-id="${id}" title="Add this work to the log"`) : '';
   return `
     ${head(esc(title), { crumbs: `${pager(coll, id)}<a href="#/${coll}">${s.many}</a>`, actions: extra + btn('Edit', 'edit', `data-coll="${coll}" data-id="${id}"`) + btn('Duplicate', 'duplicate', `data-coll="${coll}" data-id="${id}"`) })}
     <div class="detail">
@@ -3727,6 +3743,8 @@ document.addEventListener('click', async e => {
   else if (a === 'complete') completeSchedule(el.dataset.id, el, !e.detail); // detail 0: Enter or Space, not a click
   else if (a === 'complete-sheet') { const sch = store.schedule[el.dataset.id]; if (sch) openDoneSheet(sch); }
   else if (a === 'toggle-todo') toggleTodo(el.dataset.id);
+  else if (a === 'spice-low') spiceLow(el.dataset.id);
+  else if (a === 'spice-replaced') spiceReplaced(el.dataset.id);
   else if (a === 'edit-page') { state.editing.page = el.dataset.id; render(); $('#page-editor').focus(); }
   else if (a === 'cancel-page') { state.editing.page = null; render(); }
   else if (a === 'save-page') { const p = store.pages[el.dataset.id]; state.editing.page = null; await save('pages', { ...p, body: $('#page-editor').value }); toast('Page saved'); }

@@ -189,6 +189,7 @@ h1, h2, h3 { font-family: var(--display); font-weight: 600; letter-spacing: -.01
 .btn.danger:hover { background: var(--danger-soft); }
 .btn.small { padding: 6px 11px; font-size: 13.5px; }
 .btn.ghost { background: transparent; }
+.btn[aria-pressed="true"] { background: var(--amber-soft); border-color: transparent; color: var(--brown-ink); } /* a toggle that is on: a spice's Low */
 .btn.tiny { padding: 2px 8px; font-size: 12px; border-radius: 6px; }
 .icon { background: none; border: 0; color: var(--ink-3); font-size: 22px; line-height: 1; cursor: pointer; padding: 4px 8px; border-radius: 6px; }
 .icon:hover { background: var(--surface-2); color: var(--ink); }

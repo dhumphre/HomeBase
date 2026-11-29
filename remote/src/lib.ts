@@ -19,6 +19,10 @@ export const FIELDS: Record<Coll, readonly string[]> = {
   spices: ['name', 'category', 'where', 'stock', 'bestBy', 'bought', 'notes'], // a jar; the site works its status out from bestBy, or bought plus the category's shelf life
 };
 export const SERVER_FIELDS: readonly string[] = ['id', 'created', 'updated'];
+// A jar's stock, and the categories the site knows a shelf life for (app.js SPICE_CATS); the spice tool refuses anything else, which
+// the site would show but never count. Keep identical to tools/lib.mjs.
+export const SPICE_STOCK = ['have', 'low', 'out'] as const;
+export const SPICE_CATS = ['Whole Spice', 'Ground Spice', 'Dried Herb', 'Seasoning Blend', 'Oily Seeds', 'Salt & Sugar', 'Pantry Item'] as const;
 // Words that mean a field without being spelt like it, checked before the spelling match, so a log entry's 'miles' means mileage, not files.
 // Keys are lower case with no separators (dueDate and due_date are both duedate). Keep identical to ALIASES in tools/lib.mjs.
 const ALIASES: Partial<Record<Coll, Record<string, string>>> = {
@@ -244,6 +248,21 @@ export class HomeBase {
   async addTodo({ name, asset, due, priority, status, area, notes }: Doc) {
     const a = await this.findAsset(asset);
     return this.create('todos', { name, status: status || 'open', priority: priority || '', due: due || null, area: area || (a ? a.area : null) || null, asset: a ? a.id : null, notes: notes || null });
+  }
+
+  // A jar on the Spices tab, by name: sets the fields given on the one jar that matches (id, exact name, or a unique part of it), or
+  // adds the jar when none does (added: true in the result, so a misspelt name does not pass unnoticed). replaced: a new jar came
+  // home, so it is in stock, bought today unless bought is given, and the old best-by date goes unless a new one is given.
+  async setSpice({ name, stock, category, where, bestBy, bought, notes, replaced }: Doc): Promise<Doc> {
+    const n = str(name).trim(); if (!n) throw new Error('Name the spice.');
+    if (stock != null && !(SPICE_STOCK as readonly unknown[]).includes(stock)) throw new Error(`stock must be one of ${SPICE_STOCK.join(', ')}, not "${stock}".`);
+    if (category != null && !(SPICE_CATS as readonly unknown[]).includes(category)) throw new Error(`category must be one of ${SPICE_CATS.join(', ')}, not "${category}".`);
+    const day = (s: unknown, what: string) => { if (s != null && !/^\d{4}-\d{2}-\d{2}$/.test(String(s))) throw new Error(`${what} must be YYYY-MM-DD, not "${s}".`); return s; };
+    const set: Doc = clean({ stock, category, where, bestBy: day(bestBy, 'bestBy'), bought: day(bought, 'bought'), notes });
+    if (replaced) { set.stock = stock || 'have'; set.bought = bought || this.today(); set.bestBy = bestBy || null; }
+    const m = matches(await this.all('spices'), 'name', n); if (m.length > 1) one('spices', n, m); // several: says which, and stops
+    if (!m.length) return { ...await this.create('spices', { name: n, category: null, where: null, stock: 'have', bestBy: null, bought: null, notes: null, ...set }), added: true };
+    await this.merge('spices', m[0].id as string, set); return { ...m[0], ...set, added: false };
   }
 
   // every+unit is the time interval, everyMiles the mileage one; a car task may have either or both. unit 'miles' (legacy) becomes everyMiles and is never stored.

@@ -3,7 +3,7 @@
 // Needs a service-account key kept OUTSIDE the repo: %USERPROFILE%\.homebase\service-account.json (or HB_SERVICE_ACCOUNT=<path>).
 //
 //   node tools/hb.mjs status                         what is overdue, due soon (by date or by miles), open; each car's odometer and next task
-//   node tools/hb.mjs ls <coll> [key=value ...]      assets | log | schedule | todos | projects | pages  (cars show their odometer)
+//   node tools/hb.mjs ls <coll> [key=value ...]      assets | log | schedule | todos | projects | pages | spices  (cars show their odometer)
 //   node tools/hb.mjs get <coll> <id or name> [--asset <name>]   (--asset: whose task, when both cars have one of that name; schedule only)
 //   node tools/hb.mjs add <coll> '<json>'            new document; '@file.json' reads it from a file; a key that is not a field of <coll> is refused
 //   node tools/hb.mjs set <coll> <id or name> '<json>' [--asset <name>]   merge fields into a document, refusing unknown keys as add does (e.g. set schedule "Oil and filter change" '{"everyMiles":6000,"lastMiles":58200}' --asset Legacy)
@@ -15,6 +15,8 @@
 //                                                    ("Oil and filter change" --asset Legacy); --mileage is the odometer at the time and sets the task's last-done miles
 //   node tools/hb.mjs odometer "<car>" <miles> [--date YYYY-MM-DD]   record a car's odometer reading (today unless --date); drives the by-miles estimates
 //   node tools/hb.mjs todo "<name>" [--asset <name>] [--due YYYY-MM-DD] [--priority high] [--notes "..."]
+//   node tools/hb.mjs spice "<name>" [--stock have|low|out] [--replaced] [--best-by YYYY-MM-DD] [--bought YYYY-MM-DD] [--category "Ground Spice"] [--where "Spice rack"] [--notes "..."]
+//                                                    a jar on the Spices tab: sets what is given, or adds the jar when no name matches; --replaced: a new jar (in stock, bought today)
 //   node tools/hb.mjs asset "<name>" [--area House] [--type "Water heater"] [--make Rheem] [--year 2019] [--specs "..."] [--room Garage]
 //   node tools/hb.mjs schedule "<task>" --asset <name> [--every 6 --unit months] [--miles 6000] [--last-miles 58200] [--next YYYY-MM-DD] [--last YYYY-MM-DD] [--notes "..."]
 //                                                    --every/--unit is the time interval, --miles the mileage interval (either or both; a car task is due at whichever comes first);
@@ -65,6 +67,7 @@ try {
     case 'done': { const r = warn(await hb.complete(rest[0], { asset: opt.asset, date: opt.date, cost: opt.cost, mileage: opt.mileage, notes: opt.notes, doneBy: opt.by })); const next = [r.nextDue ? `due ${r.nextDue}` : null, r.nextAtMiles != null ? `at ${mi(r.nextAtMiles)}${r.milesLeft != null ? ` (${mi(r.milesLeft)} to go)` : ''}` : null].filter(Boolean).join(' or '); console.log(`Logged "${r.task}"${r.asset ? ` for ${r.asset}` : ''} on ${r.done}; next ${next || 'due: none (no interval)'}${r.odometer ? `; odometer ${mi(r.odometer.miles)} as of ${r.odometer.on}` : ''}`); break; }
     case 'odometer': { const r = warn(await hb.setOdometer(rest[0], rest[1], opt.date)); console.log(`${r.asset}: odometer ${mi(r.odometer.miles)} as of ${r.odometer.on}${r.previous ? ` (was ${mi(r.previous.miles)} on ${r.previous.on})` : ' (first reading)'}`); break; }
     case 'todo': { const d = await hb.addTodo({ name: rest[0], asset: opt.asset, due: opt.due, priority: opt.priority, status: opt.status, area: opt.area, notes: opt.notes }); console.log(`Added to-do "${d.name}" (${d.id})`); break; }
+    case 'spice': { const d = await hb.setSpice({ name: rest[0], stock: opt.stock, replaced: opt.replaced ? true : undefined, bestBy: opt['best-by'], bought: opt.bought, category: opt.category, where: opt.where, notes: opt.notes }); console.log(`${d.added ? 'Added' : 'Updated'} spice "${d.name}" (${d.id}): ${[d.stock, d.bestBy && `best by ${d.bestBy}`, d.bought && `bought ${d.bought}`, d.where].filter(Boolean).join(', ')}`); break; }
     case 'asset': { const d = await hb.addAsset({ name: rest[0], ...opt }); console.log(`Added asset "${d.name}" (${d.id})${d.placedIn ? ` in ${d.placedIn}` : opt.room ? ` (no room named "${opt.room}", left unplaced)` : ''}`); break; }
     case 'schedule': { const d = await hb.addSchedule({ task: rest[0], asset: opt.asset, every: opt.every, unit: opt.unit, everyMiles: opt.miles, lastMiles: opt['last-miles'], nextDue: opt.next, lastDone: opt.last, season: opt.season, area: opt.area, notes: opt.notes }); console.log(`Scheduled "${d.task}" every ${every(d)}${d.nextDue ? `, next ${d.nextDue}` : ''}${d.lastMiles != null ? `, last done at ${mi(d.lastMiles)}` : ''} (${d.id})`); break; }
     case 'place': { const r = await hb.place(rest[0], rest[1], opt.facing); console.log(`${r.asset} placed in ${r.room}${r.facing ? ` facing ${r.facing}` : ''}`); break; }
