@@ -76,6 +76,10 @@ if ('serviceWorker' in navigator) addEventListener('load', () => navigator.servi
 
 // ---------------------------------------------------------------- schema
 const AREAS = ['House', 'Car', 'Yard', 'Other'];
+// Spices: how many years a jar of each kind keeps when it has no printed date. Salt, sugar and pantry items have no such rule and
+// go by the date on the package alone.
+const SPICE_LIFE = { 'Whole Spice': 4, 'Ground Spice': 3, 'Dried Herb': 2, 'Seasoning Blend': 2, 'Oily Seeds': 1 };
+const SPICE_CATS = [...Object.keys(SPICE_LIFE), 'Salt & Sugar', 'Pantry Item'];
 const SCHEMA = {
   // g: the small heading an asset field sits under in the editor, in the order groups lists them
   assets: { one: 'Asset', many: 'Assets', title: 'name', blurb: 'A furnace, a car, a mower: anything you maintain.', groups: ['Basics', 'Where it is', 'Purchase and life', 'Reference', 'Notes'], fields: [
@@ -139,7 +143,16 @@ const SCHEMA = {
   pages: { one: 'Page', many: 'Pages', title: 'title', blurb: 'A wiki page. Link to others with [[Title]].', fields: [
     { k: 'title', l: 'Title', t: 'text', req: true, wide: true },
     { k: 'area', l: 'Area', t: 'select', opts: ['', ...AREAS, 'Projects'] },
-    { k: 'body', l: 'Body (markdown)', t: 'md', wide: true } ] }
+    { k: 'body', l: 'Body (markdown)', t: 'md', wide: true } ] },
+  // One per jar. Its status (expired, expiring soon, good) is worked out when shown (spiceState), never saved.
+  spices: { one: 'Spice', many: 'Spices', title: 'name', blurb: 'A jar on the rack, with its best-by date.', fields: [
+    { k: 'name', l: 'Spice', t: 'text', req: true, wide: true },
+    { k: 'category', l: 'Category', t: 'select', opts: ['', ...SPICE_CATS] },
+    { k: 'where', l: 'Kept in', t: 'text', ph: 'Spice rack, spice drawer', def: () => 'Spice rack' },
+    { k: 'stock', l: 'Stock', t: 'select', opts: ['have', 'low', 'out'], def: () => 'have' },
+    { k: 'bestBy', l: 'Best by (on the jar)', t: 'date' },
+    { k: 'bought', l: 'Bought', t: 'date' },
+    { k: 'notes', l: 'Notes', t: 'md', wide: true } ] }
 };
 const COLLS = Object.keys(SCHEMA);
 
@@ -361,6 +374,7 @@ const HASH_FILTERS = {
   todos: { area: [...AREAS, 'Projects'], q: 'text' },
   assets: { area: AREAS, group: ['room'], q: 'text' },
   pages: { q: 'text' },
+  spices: { show: ['buy', 'expired', 'soon', 'good'], q: 'text' },
   costs: { year: 'text' } // a year, or COST_UNDATED; costs() ignores one that has no costs
 };
 // a filter value the list would use, or '' (an asset id is only checked once the data is in: before that, nothing is known)
@@ -461,7 +475,7 @@ scrollMemo.pending = scrollMemo.at[scrollMemo.key] ?? null; // a reload: back wh
 
 const NAV = [
   ['home', 'Home', '⌂'], ['map', 'Map', 'M'], ['log', 'Log', 'L'], ['schedule', 'Schedule', 'S'], ['todos', 'To-dos', 'T'],
-  ['assets', 'Assets', 'A'], ['projects', 'Projects', 'P'], ['pages', 'Pages', 'W'], ['settings', 'Settings', '⚙']
+  ['assets', 'Assets', 'A'], ['spices', 'Spices', 'I'], ['projects', 'Projects', 'P'], ['pages', 'Pages', 'W'], ['settings', 'Settings', '⚙']
 ];
 
 // ---------------------------------------------------------------- render
@@ -472,7 +486,7 @@ function render() {
   appEl.dataset.state = 'in'; $('#landing').hidden = true; $('#shell').hidden = false;
   renderNav();
   const { view, id } = state.route;
-  const views = { home, map, log, costs, schedule, todos, assets, projects, pages, settings };
+  const views = { home, map, log, costs, schedule, todos, assets, spices, projects, pages, settings };
   const fn = views[view] || home;
   const main = $('#main'), html = state.ready ? fn(id) : skeleton(view, id), kept = keepState(main); // a live update must not wipe what is being typed
   keep.swapping = true; main.innerHTML = html; keep.swapping = false; main.classList.toggle('wide', view === 'map');
@@ -555,7 +569,7 @@ function restoreState(main, kept) {
 
 // On a phone (760 px and below) the sidebar's links give way to a tab bar for the four places used most, and More opens a sheet
 // with the rest. Line icons, drawn in currentColor so they follow the theme.
-const TABS = ['home', 'map', 'schedule', 'todos'], MORE = ['log', 'costs', 'assets', 'projects', 'pages', 'settings']; // costs: not in the sidebar, where the Log's header links to it
+const TABS = ['home', 'map', 'schedule', 'todos'], MORE = ['log', 'costs', 'assets', 'spices', 'projects', 'pages', 'settings']; // costs: not in the sidebar, where the Log's header links to it
 const NAV_ICO = {
   home: '<path d="M4 10.5 12 4l8 6.5V20h-5.5v-5.5h-5V20H4z"/>',
   map: '<path d="M9 4.5 3.5 6.8v12.7L9 17.2l6 2.3 5.5-2.3V4.5L15 6.8zM9 4.5v12.7M15 6.8v12.7"/>',
@@ -565,6 +579,7 @@ const NAV_ICO = {
   log: '<rect x="5" y="3.5" width="14" height="17" rx="2"/><path d="M9 8h6M9 12h6M9 16h3.5"/>',
   costs: '<path d="M4 20h16M6.5 20v-6M11 20V9M15.5 20v-8.5M20 20V5"/>',
   assets: '<path d="M12 3.5 20 8v8l-8 4.5L4 16V8zM4 8l8 4.5L20 8M12 12.5v8"/>',
+  spices: '<path d="M8.5 3.5h7v3h-7zM7.5 6.5h9l1.5 3.5v8.5a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V10zM9.5 14h5"/>', // a jar with its label
   projects: '<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>',
   pages: '<path d="M7 3.5h7l4.5 4.5v11a1.5 1.5 0 0 1-1.5 1.5H7A1.5 1.5 0 0 1 5.5 19V5A1.5 1.5 0 0 1 7 3.5zM14 3.5V8h4.5"/>',
   settings: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>'
@@ -1093,6 +1108,45 @@ function todos(id) {
     ${done.length ? `<div class="section"><h2>Done</h2><div class="card"><ul class="rows">${done.map(todoRow).join('')}</ul></div></div>` : ''}`;
 }
 
+// ----- spices
+// A jar is replaced by the date printed on it, or with none printed, the day it was bought plus its category's shelf life
+// (SPICE_LIFE). Its state is worked out from today each time it is shown: out (none in the house), expired, soon (within SPICE_SOON
+// days), good, or undated (nothing to go by). low: running low, whatever the date says. To buy: expired, running low or out.
+const SPICE_SOON = 60;
+function spiceState(s) {
+  const b = parseDate(s.bought), y = SPICE_LIFE[s.category];
+  const by = parseDate(s.bestBy) ? s.bestBy : b && y ? ymd(new Date(b.getFullYear() + y, b.getMonth(), b.getDate())) : '', days = daysUntil(by);
+  return { by, days, printed: !!parseDate(s.bestBy), low: s.stock === 'low', k: s.stock === 'out' ? 'out' : days == null ? 'undated' : days < 0 ? 'expired' : days <= SPICE_SOON ? 'soon' : 'good' };
+}
+const spiceBuy = st => st.k === 'expired' || st.k === 'out' || st.low;
+function spiceLabel(s) { // [text, class], as dueLabel gives them
+  const st = spiceState(s), on = longDate(st.by), word = st.printed ? 'best by' : 'replace by';
+  return st.k === 'out' ? ['out', 'm'] : st.k === 'undated' ? ['no date', 'm need'] : st.k === 'expired' ? [`expired ${on}`, 'm over'] : st.k === 'soon' ? [`${word} ${on}, ${st.days ? `in ${st.days}d` : 'today'}`, 'm due'] : [`${word} ${on}`, 'm'];
+}
+// class: the Schedule's group colours, which mean the same here
+const SPICE_GROUPS = [['expired', 'Expired', 'overdue'], ['soon', 'Expiring soon', 'soon'], ['good', 'Good', ''], ['undated', 'No date', 'setup'], ['out', 'Out', '']];
+function spiceRow(s) {
+  const [lbl, cls] = spiceLabel(s);
+  return `<li><a class="t" href="#/spices/${s.id}">${esc(s.name)}<span class="sub"><span class="${cls}">${esc(lbl)}</span>${[s.category, s.where].filter(Boolean).map(x => ` · ${esc(x)}`).join('')}</span></a>${s.stock === 'low' ? chip('running low', 'medium') : ''}${btn('Edit', 'edit', `data-coll="spices" data-id="${s.id}" aria-label="Edit ${esc(s.name)}"`)}</li>`;
+}
+// Grouped by state, the longest expired first. Filters (state.filters.spices): q searches name, category, place and notes; show
+// narrows to one state, or to 'buy': the shopping list.
+function spices(id) {
+  if (id) return detail('spices', id);
+  const f = state.filters.spices || {}, all = list('spices'), st = new Map(all.map(s => [s.id, spiceState(s)]));
+  let rows = all.slice().sort((a, b) => String(st.get(a.id).by || '9999').localeCompare(String(st.get(b.id).by || '9999')) || String(a.name || '').localeCompare(String(b.name || '')));
+  if (f.q) { const q = fnorm(f.q); rows = rows.filter(s => fnorm(`${s.name} ${s.category || ''} ${s.where || ''} ${s.notes || ''}`).includes(q)); }
+  if (f.show === 'buy') rows = rows.filter(s => spiceBuy(st.get(s.id))); else if (f.show) rows = rows.filter(s => st.get(s.id).k === f.show);
+  const groups = SPICE_GROUPS.map(([k, label, cls]) => [k, label, cls, rows.filter(s => st.get(s.id).k === k)]).filter(g => g[3].length);
+  const have = all.filter(s => st.get(s.id).k !== 'out').length, buy = all.filter(s => spiceBuy(st.get(s.id))).length;
+  return `
+    ${head('Spices', { eyebrow: `${have} on hand · ${buy} to buy`, actions: btn('+ Spice', 'new', 'data-coll="spices"', 'btn primary small') })}
+    <div class="toolbar"><input type="search" placeholder="Search spices" value="${esc(f.q || '')}" data-filter="spices" data-key="q">
+      <div class="seg" role="group" aria-label="Show">${[['', 'All'], ['buy', 'To buy'], ['expired', 'Expired'], ['soon', 'Expiring soon'], ['good', 'Good']].map(([v, l]) => `<button type="button" aria-pressed="${(f.show || '') === v}" data-filter="spices" data-key="show" data-value="${v}">${l}</button>`).join('')}</div></div>
+    ${groups.length ? groups.map(([k, label, cls, g]) => `<section class="section sched-group ${cls}"><h2>${label} <span class="n">${g.length}</span></h2><div class="card"><ul class="rows wrap">${g.map(spiceRow).join('')}</ul></div></section>`).join('')
+    : `<div class="card"><div class="empty">${all.length ? 'No spices match.' : 'No spices yet. Add a jar with its best-by date and it is flagged when it needs replacing.'}</div></div>`}`;
+}
+
 // ----- assets
 // A row per top-level thing with a status dot and what is next (assetStatusDeep: the worst of the thing and its parts); its parts
 // fold away beneath it. Filters (state.filters.assets): q searches name, type, make, serial and specs (every word, on the thing or
@@ -1524,6 +1578,7 @@ function detail(coll, id) {
     const ivl = new Set(s.fields.filter(f => ['every', 'unit', 'everyMiles'].includes(f.k)).map(f => f.l)), at = rows.findIndex(r => ivl.has(r[0]));
     if (at >= 0) rows.splice(0, rows.length, ...rows.map((r, i) => i === at ? ['Interval', esc(intervalText(d))] : r).filter(r => !ivl.has(r[0]))); // in the first one's place
     const [lbl, cls] = dueText(d); rows.unshift(['Due', `<span class="${cls}">${esc(lbl)}</span>`]); if (d.schedule === undefined && d.asset && isCar(store.assets[d.asset])) { const odo = odometerOf(d.asset); rows.push(['Odometer', odo ? `${miles(odo.miles)} mi · ${fmtDate(odo.on)}` : 'no reading yet']); } }
+  if (coll === 'spices') { const [lbl, cls] = spiceLabel(d); rows.unshift(['Status', `<span class="${cls}">${esc(lbl)}</span>`]); }
   if (coll === 'log' && d.schedule && store.schedule[d.schedule]) rows.push(['From task', `<a href="#/schedule/${d.schedule}">${esc(store.schedule[d.schedule].task)}</a>`]);
   const logged = coll === 'todos' && d.status === 'done' && store.assets[d.asset] && todoEntry(d); if (logged) rows.push(['Logged', `<a href="#/log/${logged.id}">${esc(fmtDate(logged.date) || 'Log entry')}</a>`]); // see logTodo
   const notes = d.notes || d.body;
@@ -1531,7 +1586,7 @@ function detail(coll, id) {
   return `
     ${head(esc(title), { crumbs: `${pager(coll, id)}<a href="#/${coll}">${s.many}</a>`, actions: extra + btn('Edit', 'edit', `data-coll="${coll}" data-id="${id}"`) + btn('Duplicate', 'duplicate', `data-coll="${coll}" data-id="${id}"`) })}
     <div class="detail">
-      <div>${notes ? `<div class="page-body prose">${md(notes)}</div>` : `<div class="card"><div class="empty">No notes.</div></div>`}${coll === 'schedule' ? '' : filesBlock(coll, d)}</div>
+      <div>${notes ? `<div class="page-body prose">${md(notes)}</div>` : `<div class="card"><div class="empty">No notes.</div></div>`}${coll === 'schedule' || coll === 'spices' ? '' : filesBlock(coll, d)}</div>
       <aside class="card"><dl class="props">${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join('')}</dl></aside>
     </div>`;
 }
@@ -1539,7 +1594,7 @@ function detail(coll, id) {
 // from the list whatever its sort or grouping (log newest first, undated last; schedule soonest due first; to-dos open by due
 // date, then done). A record the filter hides (opened from Home or the finder) steps through the unfiltered list instead.
 function listOrder(coll, id) {
-  const page = { log, schedule, todos }[coll]; if (!page) return [];
+  const page = { log, schedule, todos, spices }[coll]; if (!page) return [];
   const ids = () => [...new Set(Array.from(page().matchAll(new RegExp(`href="#/${coll}/([^"]+)"`, 'g')), m => m[1]))]; // the rows' links (href, data-row-href) only: a note's text is escaped, so a link written in it never counts
   let out = ids(); if (out.includes(id)) return out;
   const f = state.filters[coll]; state.filters[coll] = {}; try { out = ids(); } finally { state.filters[coll] = f; }
@@ -1871,7 +1926,7 @@ function assetStatusDeep(id) {
   const walk = pid => { for (const c of parts(pid)) { if (seen.has(c.id)) continue; seen.add(c.id); worst.parts.push(c); const st = assetStatus(c.id); if (WORST.indexOf(st.cls) < WORST.indexOf(worst.cls)) worst = { ...worst, ...st, from: c, parts: worst.parts }; walk(c.id); } };
   walk(id); if (worst.from) worst.label = `${worst.from.name}: ${worst.label}`; return worst;
 }
-const ICONS = [[/furnace|heat pump|boiler|hvac/i, '🔥'], [/water heater/i, '🚿'], [/wheel|tire|tyre/i, '🛞'], [/bulb/i, '💡'], [/\bpc\b|computer|desktop|laptop|\bmonitor\b/i, '🖥️'], [/cooler|\bfans?\b/i, '🌀'], [/graphics card|\bgpu\b|(?<!food )processor|\bcpu\b|motherboard|memory|\bram\b|\bssd\b|nvme|hard drive|power supply|\bpsu\b/i, '💾'], [/head unit|\bstereo\b|\bradio\b/i, '📻'], [/\bcars?\b|truck|suv|wagon|sedan|subaru|toyota|honda|ford|jeep|tesla/i, '🚗'], [/mower|tractor/i, '🚜'], [/fridge|refrigerator|freezer/i, '🧊'], [/(?<!dish)washer|dryer|laundry/i, '🧺'], [/dishwasher/i, '🍽️'], [/range|oven|stove|cooktop/i, '🍳'], [/air cond|\bac\b|mini.?split/i, '❄️'], [/sprinkler|irrigation|hose/i, '💦'], [/roof|chimney/i, '🏠'], [/gutter/i, '🌧️'], [/panel|electric|breaker/i, '⚡'], [/garage door/i, '🚪'], [/sump|pump|\bwell\b|septic/i, '💧'], [/generator|battery|solar/i, '🔋'], [/tree|garden|lawn/i, '🌳'], [/bike|bicycle/i, '🚲'], [/smoke|detector|alarm/i, '🚨'], [/window|skylight/i, '🪟'], [/deck|fence|\bshed\b/i, '🪵'], [/entertainment center|media console|tv stand|tv cabinet|credenza|sideboard/i, '🗄️'], [/\btv\b|television|oled|qled/i, '📺'], [/receiver|amplifier|soundbar|speaker|stereo|subwoofer/i, '🔊'], [/router|wifi|network|modem/i, '📡'], [/thermostat/i, '🌡️'], [/fireplace|wood stove/i, '🪵'], [/hot tub|\bspa\b|\bpool\b/i, '🛁'], [/grill|bbq|smoker/i, '🍖'], [/supplies|spares?|\bbins?\b|storage/i, '📦']];
+const ICONS = [[/furnace|heat pump|boiler|hvac/i, '🔥'], [/water heater/i, '🚿'], [/wheel|tire|tyre/i, '🛞'], [/bulb/i, '💡'], [/\bpc\b|computer|desktop|laptop|\bmonitor\b/i, '🖥️'], [/cooler|\bfans?\b/i, '🌀'], [/graphics card|\bgpu\b|(?<!food )processor|\bcpu\b|motherboard|memory|\bram\b|\bssd\b|nvme|hard drive|power supply|\bpsu\b/i, '💾'], [/head unit|\bstereo\b|\bradio\b/i, '📻'], [/\bcars?\b|truck|suv|wagon|sedan|subaru|toyota|honda|ford|jeep|tesla/i, '🚗'], [/mower|tractor/i, '🚜'], [/fridge|refrigerator|freezer/i, '🧊'], [/(?<!dish)washer|dryer|laundry/i, '🧺'], [/dishwasher/i, '🍽️'], [/range|oven|stove|cooktop/i, '🍳'], [/air cond|\bac\b|mini.?split/i, '❄️'], [/sprinkler|irrigation|hose/i, '💦'], [/roof|chimney/i, '🏠'], [/gutter/i, '🌧️'], [/panel|electric|breaker/i, '⚡'], [/garage door/i, '🚪'], [/sump|pump|\bwell\b|septic/i, '💧'], [/generator|battery|solar/i, '🔋'], [/tree|garden|lawn/i, '🌳'], [/bike|bicycle/i, '🚲'], [/smoke|detector|alarm/i, '🚨'], [/window|skylight/i, '🪟'], [/deck|fence|\bshed\b/i, '🪵'], [/entertainment center|media console|tv stand|tv cabinet|credenza|sideboard/i, '🗄️'], [/\btv\b|television|oled|qled/i, '📺'], [/receiver|amplifier|soundbar|speaker|stereo|subwoofer/i, '🔊'], [/router|wifi|network|modem/i, '📡'], [/thermostat/i, '🌡️'], [/fireplace|wood stove/i, '🪵'], [/hot tub|\bspa\b|\bpool\b/i, '🛁'], [/grill|bbq|smoker/i, '🍖'], [/spice/i, '🧂'], [/supplies|spares?|\bbins?\b|storage/i, '📦']];
 // A car's paint, from the first colour word its Color field knows ("Crystal White Pearl" is white, "Desert Khaki" khaki) or a #rrggbb
 // in it; with none, the drawing's own grey-blue. Hues come before pearl and metallic, which only say white or silver on their own.
 const PAINTS = [[/black|ebony|onyx/i, '#30353c'], [/white|ivory/i, '#eef0ec'], [/khaki|tan|beige|sand|desert|champagne/i, '#ada78c'], [/silver/i, '#c2c8ce'], [/gr[ae]y|graphite|charcoal|gunmetal|magnetite/i, '#737a82'],
@@ -1902,6 +1957,7 @@ const SCALE = 11; // map units per foot: the garage is 250 units across, about a
 const ft = v => Math.round(v * SCALE);
 const feetOf = (w, h) => `${Math.round(w / SCALE)}′ × ${Math.round(h / SCALE)}′`; // a room's size as the editor shows it, from map units
 // What a component is and how big it stands on the map: footprint w (across) x d (deep) x h (tall) in feet, and how it is drawn.
+const FRIDGE_H = 5.8; // a shelf unit stands as tall as the fridge beside it
 const SHAPES = [
   [/crosstrek|outback|forester|suv|wagon|truck|jeep|4runner|pickup|minivan|van\b/i, { kind: 'car', w: 6, d: 15, h: 5.4, tall: true }],
   [/\bcar\b|sedan|subaru|toyota|honda|ford|tesla|legacy|civic|accord|camry|coupe|hatchback/i, { kind: 'car', w: 6, d: 15.5, h: 4.7 }],
@@ -1910,7 +1966,8 @@ const SHAPES = [
   [/receiver|amplifier|soundbar|console|player/i, { kind: 'box', w: 1.5, d: 1.3, h: 0.6 }],
   [/washer|washing/i, { kind: 'washer', w: 2.3, d: 2.4, h: 3.2 }],
   [/dryer/i, { kind: 'dryer', w: 2.3, d: 2.4, h: 3.2 }],
-  [/fridge|refrigerator|freezer/i, { kind: 'fridge', w: 3, d: 2.6, h: 5.8 }],
+  [/fridge|refrigerator|freezer/i, { kind: 'fridge', w: 3, d: 2.6, h: FRIDGE_H }],
+  [/spice rack|shelving|\bshelf\b|shelves|bookcase/i, { kind: 'shelf', w: 2.5, d: 1, h: FRIDGE_H }], // before the supplies bin, which a spice rack's type would match
   [/range|oven|stove|cooktop/i, { kind: 'range', w: 2.5, d: 2.3, h: 3 }],
   [/dishwasher/i, { kind: 'box', w: 2, d: 2, h: 2.9 }],
   [/water heater|tank/i, { kind: 'cyl', w: 1.9, d: 1.9, h: 5 }],
@@ -2425,6 +2482,7 @@ function objectFaces(shape, hasTv) {
   if (kind === 'car') return carFaces(w, d, h, shape.tall);
   if (kind === 'washer' || kind === 'dryer') { faceBox(faces, u0, v0, u1, v1, 0, h, 'appliance'); faceBox(faces, u0, v0, u1, v0 + d * 0.2, h, h + ft(0.3), 'strip'); faceRing(faces, 0, v1 + 0.5, w * (kind === 'washer' ? 0.3 : 0.26), h * 0.45, 'port', 'v'); }
   else if (kind === 'fridge') { faceBox(faces, u0, v0, u1, v1, 0, h, 'appliance'); faces.push({ cls: 'seam', n: [0, 1, 0], pts: [[u0, v1 + 0.5, h * 0.64 - 0.4], [u1, v1 + 0.5, h * 0.64 - 0.4], [u1, v1 + 0.5, h * 0.64 + 0.4], [u0, v1 + 0.5, h * 0.64 + 0.4]] }); }
+  else if (kind === 'shelf') { faceBox(faces, u0, v0, u1, v1, 0, h, 'cabinet'); for (const k of [0.2, 0.4, 0.6, 0.8]) faces.push({ cls: 'seam', n: [0, 1, 0], pts: [[u0, v1 + 0.5, h * k - 0.4], [u1, v1 + 0.5, h * k - 0.4], [u1, v1 + 0.5, h * k + 0.4], [u0, v1 + 0.5, h * k + 0.4]] }); }
   else if (kind === 'range') { faceBox(faces, u0, v0, u1, v1, 0, h, 'appliance'); for (const [du, dv] of [[-0.22, -0.22], [0.22, -0.22], [-0.22, 0.22], [0.22, 0.22]]) faceRing(faces, du * w, dv * d, w * 0.13, h + 0.5, 'burner'); }
   else if (kind === 'fan') { faceBox(faces, u0, v0, u1, v1, 0, h, 'appliance'); faceRing(faces, 0, 0, w * 0.36, h + 0.5, 'burner'); }
   else if (kind === 'tv') { faceBox(faces, -w * 0.18, v0, w * 0.18, v1, 0, ft(0.25), 'strip'); faceBox(faces, u0, v0, u1, v0 + d * 0.7, ft(0.25), h, 'screen'); }
@@ -3379,7 +3437,7 @@ $('#editor-fields').addEventListener('input', e => { if (e.target.classList.cont
 if (window.visualViewport) { const vv = visualViewport, fit = () => { const d = $('#editor'), kb = vv.scale > 1.01 ? 0 : Math.max(0, document.documentElement.clientHeight - vv.height - vv.offsetTop); d.style.setProperty('--kb', `${Math.round(kb)}px`); }; vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit); }
 
 // The New picker: the two most often added first, each with a key that picks it while the picker is open (n, then L for a log entry)
-const PICK_KEYS = { log: 'L', todos: 'T', assets: 'A', schedule: 'S', projects: 'P', pages: 'W' };
+const PICK_KEYS = { log: 'L', todos: 'T', assets: 'A', schedule: 'S', projects: 'P', pages: 'W', spices: 'I' };
 function openPicker() {
   if ($('#picker').open) return; // n again while it is open
   $('#picker-grid').innerHTML = [...Object.keys(PICK_KEYS), ...COLLS.filter(c => !PICK_KEYS[c])].filter(c => SCHEMA[c]).map(c => `<button type="button" data-action="new" data-coll="${c}"${PICK_KEYS[c] ? ` aria-keyshortcuts="${PICK_KEYS[c]}"` : ''}><b>${SCHEMA[c].one}${PICK_KEYS[c] ? `<kbd aria-hidden="true">${PICK_KEYS[c]}</kbd>` : ''}</b><span>${SCHEMA[c].blurb}</span></button>`).join('');
@@ -3857,7 +3915,7 @@ function finderSearch() {
     const inScope = id => !scope || !!(id && store.assets[id] && placeOf(store.assets[id]).key === scope);
     const other = (coll, label, glyph, title, sub, more) => { // more(x): the other texts it can be found by, in the order a snippet is taken from
       const hits = realFirst(list(coll).filter(x => inScope(x.asset)).map(x => ({ x, ...scoreFields([[fnorm(x[title]), 8, true], [fnorm(assetName(x.asset)), 3], [fnorm(more(x).join(' ')), 1]], words) })).filter(h => h.s)).sort((p, q) => q.s - p.s).slice(0, 5);
-      const edits = ['todos', 'schedule', 'log'].includes(coll); // these open their page; Shift+Enter edits them in place
+      const edits = ['todos', 'schedule', 'log', 'spices'].includes(coll); // these open their page; Shift+Enter edits them in place
       if (hits.length) groups.push([label, hits.map(({ x }) => {
         const miss = words.filter(w => !wordScore(fnorm(x[title]), w, true) && !wordScore(fnorm(sub(x)), w, false)); const why = whyMatched([...more(x).map(plainText), ...more(x)], miss); // raw last: a word only in a link's address
         return { kind: coll, id: x.id, go: 'open', alt: edits ? 'edit' : '', html: `<span class="glyph">${glyph}</span><span class="t"><span class="nm">${hl(x[title], words, true)}</span><span class="sub">${hl(sub(x), words)}</span>${whyLine(why, words)}</span><span class="go">Open</span>` };
@@ -3867,6 +3925,7 @@ function finderSearch() {
     other('schedule', 'Schedule', '↻', 'task', x => [assetName(x.asset), intervalText(x), x.nextDue && `next ${fmtDate(x.nextDue)}`].filter(Boolean).join(' · '), x => [x.notes, x.area]);
     other('log', 'Log', '✓', 'item', x => [fmtDate(x.date), assetName(x.asset), x.cost ? money(x.cost) : ''].filter(Boolean).join(' · '), x => [x.notes, x.area, x.doneBy]);
     if (!scope) {
+      other('spices', 'Spices', '🧂', 'name', x => [spiceLabel(x)[0], x.where].filter(Boolean).join(' · '), x => [x.category, x.where, x.notes]);
       other('pages', 'Pages', '¶', 'title', x => x.area || 'Page', x => [x.body]);
       other('projects', 'Projects', '◆', 'name', x => [x.status, x.summary].filter(Boolean).join(' · '), x => [x.summary, x.tags, x.body]);
     }

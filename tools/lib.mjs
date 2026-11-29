@@ -9,8 +9,8 @@ import { initializeApp, cert } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
 
-export const COLLS = ['assets', 'log', 'schedule', 'todos', 'projects', 'pages'];
-export const TITLE = { assets: 'name', log: 'item', schedule: 'task', todos: 'name', projects: 'name', pages: 'title' };
+export const COLLS = ['assets', 'log', 'schedule', 'todos', 'projects', 'pages', 'spices'];
+export const TITLE = { assets: 'name', log: 'item', schedule: 'task', todos: 'name', projects: 'name', pages: 'title', spices: 'name' };
 // Every field the site (app.js SCHEMA and its writes) and the tools read or write, per collection; id, created and updated are the server's.
 // The add and update tools refuse any other key, so a misspelt field (lastDoneMiles for lastMiles) cannot land where nothing reads it.
 // files: the site's attachments on assets, log entries, to-dos and projects, each { name, path, url, type, size, added }, the file
@@ -22,6 +22,7 @@ export const FIELDS = {
   todos: ['name', 'status', 'priority', 'due', 'area', 'asset', 'notes', 'doneOn', 'files'],
   projects: ['name', 'status', 'started', 'liveUrl', 'repo', 'services', 'tags', 'summary', 'body', 'files'],
   pages: ['title', 'area', 'body', 'slug'],
+  spices: ['name', 'category', 'where', 'stock', 'bestBy', 'bought', 'notes'], // a jar; the site works its status out from bestBy, or bought plus the category's shelf life
 };
 export const SERVER_FIELDS = ['id', 'created', 'updated'];
 // Words that mean a field without being spelt like it, checked before the spelling match, so a log entry's 'miles' means mileage, not files.
