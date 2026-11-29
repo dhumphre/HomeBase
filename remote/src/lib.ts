@@ -23,6 +23,21 @@ export const SERVER_FIELDS: readonly string[] = ['id', 'created', 'updated'];
 // the site would show but never count. Keep identical to tools/lib.mjs.
 export const SPICE_STOCK = ['have', 'low', 'out'] as const;
 export const SPICE_CATS = ['Whole Spice', 'Ground Spice', 'Dried Herb', 'Seasoning Blend', 'Oily Seeds', 'Salt & Sugar', 'Pantry Item'] as const;
+// What each tool tells the client about itself (MCP annotations), which Claude's apps use to decide when to ask before a call: read only
+// looks; write adds or sets the fields the tool is for; destroy can delete, overwrite or clear anything, or take someone's access away.
+// Every tool needs a row: the remote server will not compile without one and the local one will not start. Keep identical to tools/lib.mjs.
+export const TOOL_KINDS = {
+  read: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+  write: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+  destroy: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
+} as const;
+export const TOOLS = {
+  status: ['What is due', 'read'], list: ['List documents', 'read'], get: ['Get a document', 'read'], map: ['House map', 'read'],
+  add: ['Add a document', 'write'], log_work: ['Log work done', 'write'], complete_task: ['Complete a scheduled task', 'write'], odometer: ['Record an odometer reading', 'write'],
+  add_todo: ['Add a to-do', 'write'], add_asset: ['Add an asset', 'write'], add_schedule: ['Add a recurring task', 'write'], spice: ['Update or add a spice', 'write'],
+  place_on_map: ['Place an asset on the map', 'write'], add_room: ['Add a room to the map', 'write'], add_door: ['Add a door to the map', 'write'], dock: ['Install one asset in another', 'write'], turn: ['Turn an asset on the map', 'write'],
+  update: ['Update a document', 'destroy'], remove: ['Delete a document', 'destroy'], remove_room: ['Remove a room from the map', 'destroy'], remove_door: ['Remove a door from the map', 'destroy'], household: ['Household access', 'destroy'],
+} as const satisfies Record<string, readonly [title: string, kind: keyof typeof TOOL_KINDS]>;
 // Words that mean a field without being spelt like it, checked before the spelling match, so a log entry's 'miles' means mileage, not files.
 // Keys are lower case with no separators (dueDate and due_date are both duedate). Keep identical to ALIASES in tools/lib.mjs.
 const ALIASES: Partial<Record<Coll, Record<string, string>>> = {
@@ -32,11 +47,11 @@ const ALIASES: Partial<Record<Coll, Record<string, string>>> = {
   todos: { done: 'status', completed: 'status', complete: 'status' },
 };
 // Hints shown in place of "did you mean": keys the site keeps inside map, and aliases that need a word on what goes where. Keys as in ALIASES.
-// The facing hint is the one message that differs from tools/lib.mjs, on purpose: this server has no turn tool, and its update merges into map.
+// Keep identical to ELSEWHERE in tools/lib.mjs.
 const milesHint = 'lastMiles is the reading when it was last done; everyMiles is the miles between services';
 const doneHint = 'a finished to-do has status "done", with the date in doneOn';
 const ELSEWHERE: Partial<Record<Coll, Record<string, string>>> = {
-  assets: { room: 'a room is kept inside map; place_on_map puts an asset in one', facing: 'facing is kept inside map as map.facing; update with {"map": {"facing": "n"}}, which merges into map' },
+  assets: { room: 'a room is kept inside map; place_on_map puts an asset in one', facing: 'facing is kept inside map as map.facing; use place_on_map with facing, or turn' },
   schedule: { mileage: milesHint, miles: milesHint },
   todos: { done: doneHint, completed: doneHint, complete: doneHint },
 };
@@ -148,14 +163,21 @@ export function dueText(i: DueInfo, now: string): string {
   return i.needsOdometer ? 'needs an odometer reading' : i.needsBaseline ? 'set last done' : 'no date';
 }
 
-export interface Room { id?: string; name?: string; floor?: string; x: number; y: number; w: number; h: number; color?: number }
-export interface Spot { floor?: string; x: number; y: number }
-export function roomSpot(rooms: Room[], name: string, slot = 0): Spot | null {
-  const rs = rooms.filter(r => str(r.name).toLowerCase() === String(name).toLowerCase()); if (!rs.length) return null;
-  const r = rs.sort((a, b) => b.w * b.h - a.w * a.h)[0]; const snap = (v: number) => Math.round(v / 10) * 10;
-  const fx = [0.5, 0.3, 0.7, 0.5, 0.3, 0.7][slot % 6], fy = [0.5, 0.35, 0.35, 0.75, 0.7, 0.7][slot % 6];
-  return { floor: r.floor, x: snap(r.x + r.w * fx), y: snap(r.y + r.h * fy) };
-}
+// ---- The house map: one document, users/{owner}/map/layout, holding floors, room pieces and doors. ----
+export interface Floor extends Doc { id: string; name?: string }
+export interface Room { id?: string; name?: string; floor?: string; x: number; y: number; w: number; h: number; color?: number; kind?: string }
+export interface Door { id?: string; floor?: string; x: number; y: number; dir: 'h' | 'v'; w: number }
+export interface Layout extends Doc { floors?: Floor[]; rooms?: Room[]; doors?: Door[] }
+/** An asset's map field: assigned to a room by name (floor, room), or hand-pinned (floor, x, y); facing is n, s, e or w. */
+export interface MapRef { floor?: string; room?: string; x?: number; y?: number; facing?: string }
+const FACINGS = ['n', 's', 'e', 'w'];
+const firstFloor = (m: Layout): string => m.floors && m.floors[0] ? m.floors[0].id : 'main';
+const roomNames = (m: Layout): string => [...new Set((m.rooms || []).map(r => r.name))].join(', ');
+// Components are assigned to a room by name (map:{floor, room}); the site lays them out inside it. Hand-pinned ones carry x,y instead.
+export function roomRef(rooms: Room[], name: unknown): MapRef | null { const key = String(name || '').trim().toLowerCase(); const r = rooms.find(r => String(r.name || '').trim().toLowerCase() === key); return r ? { floor: r.floor, room: key } : null; }
+// A door sits on a wall of room r when it lies on one of r's edges, strictly inside that edge (the site's test; doors on no wall are pruned on save).
+export const onWall = (d: Door, r: Room): boolean => d.dir === 'h' ? (r.y === d.y || r.y + r.h === d.y) && d.x > r.x && d.x < r.x + r.w : (r.x === d.x || r.x + r.w === d.x) && d.y > r.y && d.y < r.y + r.h;
+const hasWall = (rooms: Room[] | undefined, d: Door): boolean => (rooms || []).some(r => r.floor === d.floor && onWall(d, r));
 
 /** One household's logbook: the subcollections of users/{owner}. */
 export class HomeBase {
@@ -170,7 +192,9 @@ export class HomeBase {
     await this.db.set(`${this.coll(checkColl(c))}/${id}`, doc); return doc;
   }
   async merge(c: string, id: string, data: Doc): Promise<void> { await this.db.merge(`${this.coll(checkColl(c))}/${id}`, { ...clean(data), updated: Date.now() }); }
-  async remove(c: string, q: string): Promise<Doc> { const r = await this.find(c, q); await this.db.delete(`${this.coll(checkColl(c))}/${r.id}`); return r; }
+  async remove(c: string, q: string | Doc): Promise<Doc> { const r = q && typeof q === 'object' ? q : await this.find(c, q); await this.db.delete(`${this.coll(checkColl(c))}/${r.id}`); return r; } // q: id/name, or an already-found row
+  /** Replaces whole fields of an asset (tools/lib.mjs uses update() for these): a new map takes the place of the old one, where merge would keep its old keys. */
+  private async setOnAsset(id: unknown, fields: Doc): Promise<void> { await this.db.update(`${this.coll('assets')}/${id}`, { ...fields, updated: Date.now() }); }
 
   // One document by id, exact title, or a unique case-insensitive substring of the title.
   async find(c: string, q: string): Promise<Doc> { const coll = checkColl(c); return one(coll, q, matches(await this.all(coll), TITLE[coll], q)); }
@@ -274,26 +298,65 @@ export class HomeBase {
     return this.create('schedule', { task, area: area || (a ? a.area : null) || 'House', asset: a ? a.id : null, every: n, unit: u || 'months', everyMiles: em, lastMiles: lm, nextDue: nextDue || null, lastDone: lastDone || null, season: season || null, notes: notes || null });
   }
 
-  async layout(): Promise<Doc> { return (await this.db.get(`users/${this.owner}/map/layout`)) || { floors: [{ id: 'main', name: 'Main floor' }], rooms: [], doors: [] }; }
+  async layout(): Promise<Layout> { return (await this.db.get(`users/${this.owner}/map/layout`) as Layout | null) || { floors: [{ id: 'main', name: 'Main floor' }], rooms: [], doors: [] }; }
   async addAsset({ name, area, type, make, serial, year, purchased, specs, contact, manual, notes, room }: Doc) {
-    let map: Spot | null = null, placedIn: unknown = null;
-    if (room) { const m = await this.layout(); const here = (await this.all('assets')).filter(a => a.map).length; map = roomSpot((m.rooms as Room[]) || [], String(room), here); placedIn = map ? room : null; }
-    const doc = await this.create('assets', { name, area: area || 'House', type: type || null, make: make || null, serial: serial || null, year: num(year), purchased: purchased || null, specs: specs || null, contact: contact || null, manual: manual || null, notes: notes || '', map });
+    let map: MapRef | null = null, placedIn: unknown = null;
+    if (room) { const m = await this.layout(); map = roomRef(m.rooms || [], room); placedIn = map ? room : null; }
+    const doc = await this.create('assets', { name, area: area || 'House', type: type || null, make: make || null, serial: serial || null, year: finite(year, 'year'), purchased: purchased || null, specs: specs || null, contact: contact || null, manual: manual || null, notes: notes || '', map });
     return { ...doc, placedIn };
   }
-  async place(assetQ: string, room: string) {
-    const a = await this.find('assets', assetQ); const m = await this.layout();
-    const taken = (await this.all('assets')).filter(x => x.map && x.id !== a.id).map(x => { const s = x.map as Spot; return `${s.x},${s.y}`; });
-    let spot: Spot | null = null; for (let i = 0; i < 6 && !spot; i++) { const s = roomSpot((m.rooms as Room[]) || [], room, i); if (!s) break; if (!taken.includes(`${s.x},${s.y}`)) spot = s; }
-    if (!spot) throw new Error(`No room named "${room}" on the map.`);
-    await this.merge('assets', a.id as string, { map: spot }); return { asset: a.name, room, ...spot };
+  // facing (optional): which way a car or other long object points: n (toward the back of the map), s (toward the viewer), e, w. Outdoors a car faces n by default.
+  async place(assetQ: string, room: string, facing?: string) {
+    const a = await this.find('assets', assetQ); const m = await this.layout(); const was = a.map as MapRef | null | undefined;
+    const ref = roomRef(m.rooms || [], room); if (!ref) throw new Error(`No room named "${room}" on the map. Rooms: ${roomNames(m)}`);
+    if (facing && !FACINGS.includes(facing)) throw new Error('facing must be n, s, e or w'); if (facing || was?.facing) ref.facing = facing || was?.facing; // moving a car keeps the way it points
+    await this.setOnAsset(a.id, { map: ref }); return { asset: a.name, room, floor: ref.floor, facing: ref.facing || null }; // replaces the map field; a merge would keep old x,y
+  }
+  async saveLayout(patch: Partial<Layout>): Promise<Layout> {
+    const m = await this.layout(); const next: Layout = { ...m, ...patch, id: 'layout', updated: Date.now() };
+    next.doors = (next.doors || []).filter(d => hasWall(next.rooms, d)); await this.db.set(`users/${this.owner}/map/layout`, next); return next;
+  }
+  // A room piece: same-named pieces join into one room; kind 'outdoor' is paved ground with no walls (driveway, patio). Units: about 11 per foot.
+  async addRoom({ name, x, y, w, h, color, kind, floor }: Doc): Promise<Room> {
+    const m = await this.layout(), rooms = m.rooms || []; const f = floor ? String(floor) : firstFloor(m); const key = String(name).trim().toLowerCase();
+    const twin = rooms.find(r => r.floor === f && String(r.name || '').trim().toLowerCase() === key);
+    const r: Room = { id: uid(), floor: f, name: String(name).trim(), x: Number(x), y: Number(y), w: Number(w), h: Number(h), color: color != null ? Number(color) : twin ? (twin.color ?? 0) : rooms.length % 6 };
+    if (kind === 'outdoor' || (kind == null && twin && twin.kind === 'outdoor')) r.kind = 'outdoor';
+    await this.saveLayout({ rooms: [...rooms, r] }); return r;
+  }
+  // Removing the last piece of a room on a floor unplaces the components assigned to it (map: null) instead of losing them; doors left on no wall go too.
+  async removeRoom(q: string) {
+    const m = await this.layout(), had = m.rooms || []; const rk = (r: Room) => String(r.name || '').trim().toLowerCase(); const key = String(q).trim().toLowerCase(); const gone = had.filter(r => r.id === q || rk(r) === key);
+    if (!gone.length) throw new Error(`No room "${q}". Rooms: ${roomNames(m)}`);
+    const rooms = had.filter(r => !gone.includes(r)); const lost = gone.filter(g => !rooms.some(r => r.floor === g.floor && rk(r) === rk(g)));
+    const orphans = lost.length ? (await this.all('assets')).filter(a => { const at = a.map as MapRef | null | undefined; return !!at && !!at.room && lost.some(g => g.floor === at.floor && rk(g) === String(at.room).toLowerCase()); }) : [];
+    const saved = await this.saveLayout({ rooms }); for (const a of orphans) await this.setOnAsset(a.id, { map: null });
+    return { removed: gone, unplaced: orphans.map(a => a.name), doorsRemoved: (m.doors || []).length - (saved.doors || []).length };
+  }
+  async addDoor({ x, y, dir, w, floor }: Doc): Promise<Door> {
+    const m = await this.layout(); const d: Door = { id: uid(), floor: floor ? String(floor) : firstFloor(m), x: Number(x), y: Number(y), dir: dir === 'v' ? 'v' : 'h', w: Number(w) || 36 };
+    if (!hasWall(m.rooms, d)) throw new Error(`No ${d.dir === 'h' ? 'left-right' : 'up-down'} wall passes through ${d.x},${d.y} on floor ${d.floor}; a door must sit on a room's edge.`);
+    await this.saveLayout({ doors: [...(m.doors || []), d] }); return d;
+  }
+  async removeDoor(id: string): Promise<Door> { const m = await this.layout(), doors = m.doors || []; const d = doors.find(x => x.id === id); if (!d) throw new Error(`No door ${id}`); await this.saveLayout({ doors: doors.filter(x => x.id !== id) }); return d; }
+  // Docking: a part installed in another asset (surge protector in the panel, filter in the furnace) rides with it on the map and rolls its status up.
+  async dock(assetQ: string, parentQ?: string | null) {
+    const a = await this.find('assets', assetQ); const p = parentQ ? await this.find('assets', parentQ) : null;
+    if (p) { if (p.id === a.id) throw new Error('An asset cannot be installed in itself.'); const assets = await this.all('assets'); let q: Doc | null | undefined = p; for (let i = 0; q && i < 12; i++) { if (q.parent === a.id) throw new Error(`${p.name} is already inside ${a.name}.`); const up: unknown = q.parent; q = up ? assets.find(x => x.id === up) : null; } }
+    await this.setOnAsset(a.id, { parent: p ? p.id : null, ...(p ? { map: null } : {}) });
+    return { asset: a.name, in: p ? p.name : null };
+  }
+  async turn(assetQ: string, facing: string) {
+    const a = await this.find('assets', assetQ); if (!a.map) throw new Error(`${a.name} is not on the map; place it first.`); if (!FACINGS.includes(facing)) throw new Error('facing must be n, s, e or w');
+    await this.setOnAsset(a.id, { map: { ...(a.map as MapRef), facing } }); return { asset: a.name, facing };
   }
   async mapSummary() {
-    const m = await this.layout(); const assets = await this.all('assets'); const floors = (m.floors as Doc[]) || [{ id: 'main', name: 'Main floor' }];
-    const rooms = (m.rooms as Room[]) || [], doors = (m.doors as Doc[]) || [];
+    const m = await this.layout(); const assets = await this.all('assets'); const floors: Floor[] = m.floors || [{ id: 'main', name: 'Main floor' }];
+    const rooms = m.rooms || [], doors = m.doors || []; const at = (a: Doc) => a.map as MapRef;
+    const roomAt = (f: Floor, p: MapRef) => { const { x, y } = p; return x != null && y != null ? rooms.find(r => r.floor === f.id && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h)?.name : undefined; }; // the room a hand-pinned asset stands in
     return {
-      floors: floors.map(f => ({ ...f, rooms: rooms.filter(r => r.floor === f.id).map(r => ({ id: r.id, name: r.name, x: r.x, y: r.y, w: r.w, h: r.h, color: r.color ?? 0 })), doors: doors.filter(d => d.floor === f.id), assets: assets.filter(a => a.map && (a.map as Spot).floor === f.id).map(a => ({ id: a.id, name: a.name, x: (a.map as Spot).x, y: (a.map as Spot).y })) })),
-      unplaced: assets.filter(a => !a.map).map(a => a.name),
+      floors: floors.map(f => ({ ...f, rooms: rooms.filter(r => r.floor === f.id).map(r => ({ id: r.id, name: r.name, x: r.x, y: r.y, w: r.w, h: r.h, color: r.color ?? 0 })), doors: doors.filter(d => d.floor === f.id), assets: assets.filter(a => a.map && at(a).floor === f.id).map(a => ({ id: a.id, name: a.name, parts: assets.filter(c => c.parent === a.id).map(c => c.name), room: at(a).room || roomAt(f, at(a)) || null, pinned: at(a).x != null ? [at(a).x, at(a).y] : null })) })),
+      unplaced: assets.filter(a => !a.map && !(a.parent && assets.some(p => p.id === a.parent && p.map))).map(a => a.name),
     };
   }
 

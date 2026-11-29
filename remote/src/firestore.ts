@@ -112,5 +112,12 @@ export class Firestore {
     const paths = maskPaths(data); if (!paths.length) return;
     await this.call('PATCH', `${this.url(path)}?${paths.map(p => `updateMask.fieldPaths=${encodeURIComponent(p)}`).join('&')}`, { fields: encodeFields(data) });
   }
+  /** Replace the given top-level fields of a document that exists, like the Admin SDK's update(): an object value replaces the whole
+   *  field, where merge would keep the field's other keys. */
+  async update(path: string, data: Doc): Promise<void> {
+    const keys = Object.keys(data).filter(k => data[k] !== undefined); if (!keys.length) return;
+    const d = await this.call('PATCH', `${this.url(path)}?currentDocument.exists=true&${keys.map(k => `updateMask.fieldPaths=${encodeURIComponent(quote(k))}`).join('&')}`, { fields: encodeFields(data) });
+    if (!d) throw new Error(`No document at ${path} to update.`);
+  }
   async delete(path: string): Promise<void> { await this.call('DELETE', this.url(path)); }
 }

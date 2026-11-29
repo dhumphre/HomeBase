@@ -29,6 +29,21 @@ export const SERVER_FIELDS = ['id', 'created', 'updated'];
 // the site would show but never count. Keep identical to remote/src/lib.ts.
 export const SPICE_STOCK = ['have', 'low', 'out'];
 export const SPICE_CATS = ['Whole Spice', 'Ground Spice', 'Dried Herb', 'Seasoning Blend', 'Oily Seeds', 'Salt & Sugar', 'Pantry Item'];
+// What each tool tells the client about itself (MCP annotations), which Claude's apps use to decide when to ask before a call: read only
+// looks; write adds or sets the fields the tool is for; destroy can delete, overwrite or clear anything, or take someone's access away.
+// Every tool needs a row: the remote server will not compile without one and the local one will not start. Keep identical to remote/src/lib.ts.
+export const TOOL_KINDS = {
+  read: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
+  write: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+  destroy: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
+};
+export const TOOLS = {
+  status: ['What is due', 'read'], list: ['List documents', 'read'], get: ['Get a document', 'read'], map: ['House map', 'read'],
+  add: ['Add a document', 'write'], log_work: ['Log work done', 'write'], complete_task: ['Complete a scheduled task', 'write'], odometer: ['Record an odometer reading', 'write'],
+  add_todo: ['Add a to-do', 'write'], add_asset: ['Add an asset', 'write'], add_schedule: ['Add a recurring task', 'write'], spice: ['Update or add a spice', 'write'],
+  place_on_map: ['Place an asset on the map', 'write'], add_room: ['Add a room to the map', 'write'], add_door: ['Add a door to the map', 'write'], dock: ['Install one asset in another', 'write'], turn: ['Turn an asset on the map', 'write'],
+  update: ['Update a document', 'destroy'], remove: ['Delete a document', 'destroy'], remove_room: ['Remove a room from the map', 'destroy'], remove_door: ['Remove a door from the map', 'destroy'], household: ['Household access', 'destroy'],
+};
 // Words that mean a field without being spelt like it, checked before the spelling match, so a log entry's 'miles' means mileage, not files.
 // Keys are lower case with no separators (dueDate and due_date are both duedate). Keep identical to ALIASES in remote/src/lib.ts.
 const ALIASES = {
@@ -38,7 +53,7 @@ const ALIASES = {
   todos: { done: 'status', completed: 'status', complete: 'status' },
 };
 // Hints shown in place of "did you mean": keys the site keeps inside map, and aliases that need a word on what goes where. Keys as in ALIASES.
-// The facing hint is the one message that differs from remote/src/lib.ts, on purpose: this server has a turn tool, the remote one merges map instead.
+// Keep identical to ELSEWHERE in remote/src/lib.ts.
 const milesHint = 'lastMiles is the reading when it was last done; everyMiles is the miles between services';
 const doneHint = 'a finished to-do has status "done", with the date in doneOn';
 const ELSEWHERE = {
