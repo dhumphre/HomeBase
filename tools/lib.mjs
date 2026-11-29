@@ -94,20 +94,28 @@ const clean = o => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== 
 const isoDate = s => { if (s && !/^\d{4}-\d{2}-\d{2}$/.test(String(s))) throw new Error(`Date must be YYYY-MM-DD, not "${s}".`); return s || today(); };
 
 let db, UID, ready;
-// The data belongs to the household owner: HB_UID, or HB_EMAIL, or the owner named by the access list, or the only user in the project.
+// The data belongs to the household owner: HB_UID; or the household of HB_EMAIL (any member's address: its access entry's owner);
+// or the original household, the one owner on the access list that was not invited (see invitedOwners); or the only user in the project.
 export function init() { return ready || (ready = connect()); }
 async function connect() {
   if (!existsSync(keyPath)) throw new Error(`No service-account key at ${keyPath}. Firebase console > Project settings > Service accounts > Generate new private key, save it there.`);
   initializeApp({ credential: cert(JSON.parse(readFileSync(keyPath, 'utf8'))) });
   db = getFirestore();
   if (process.env.HB_UID) UID = process.env.HB_UID;
-  else if (process.env.HB_EMAIL) UID = (await getAuth().getUserByEmail(process.env.HB_EMAIL)).uid;
+  else if (process.env.HB_EMAIL) {
+    const e = process.env.HB_EMAIL.trim().toLowerCase(), a = (await db.collection('access').doc(e).get()).data();
+    if (a && !a.owner) throw new Error(`${e} is invited but has not signed in to the site yet, so its logbook does not exist yet.`);
+    UID = a ? a.owner : (await getAuth().getUserByEmail(e)).uid;
+  }
   else {
-    const { users } = await getAuth().listUsers(10);
-    const owners = (await db.collection('access').get()).docs.map(d => d.data().owner);
-    const owner = users.find(u => owners.includes(u.uid)) || (users.length === 1 ? users[0] : null);
-    if (!owner) throw new Error(`Several users and no access list; set HB_EMAIL. Users: ${users.map(u => `${u.email} ${u.uid}`).join(', ')}`);
-    UID = owner.uid;
+    const originals = originalOwners((await db.collection('access').get()).docs.map(d => d.data()));
+    if (originals.length > 1) throw new Error(`The access list has ${originals.length} households that were not invited; set HB_EMAIL to one of their members.`);
+    if (originals.length) UID = originals[0];
+    else {
+      const { users } = await getAuth().listUsers(10);
+      if (users.length !== 1) throw new Error(`Several users and no access list; set HB_EMAIL. Users: ${users.map(u => `${u.email} ${u.uid}`).join(', ')}`);
+      UID = users[0].uid;
+    }
   }
   return { db, UID };
 }
@@ -303,6 +311,26 @@ export async function mapSummary() {
 export async function dump() { const out = {}; for (const c of COLLS) out[c] = await all(c); out.map = await layout(); return out; }
 
 // Household access list: access/{email} -> { owner } lets that Google account open the owner's data (the rules check it).
-export async function share(email) { await init(); const e = String(email).trim().toLowerCase(); await db.collection('access').doc(e).set({ owner: UID, email: e, added: Date.now() }); return e; }
-export async function unshare(email) { await init(); const e = String(email).trim().toLowerCase(); await db.collection('access').doc(e).delete(); return e; }
-export async function shares() { await init(); return (await db.collection('access').get()).docs.map(d => d.data()); }
+// An invite, access/{email} -> { invite: true, invitedBy }, gives that account a separate, empty logbook of its own:
+// it claims the invite (owner = its own uid) the first time it signs in to the site.
+// Same logic as ../remote/src/lib.ts. An entry belongs to its owner once it has one (a member, or an invite that has been claimed),
+// and to the household that sent it while it is a pending invite; no household can change another's entries.
+// An invited household is one whose own entry still carries invitedBy after the claim; share() keeps that mark.
+const accessDoc = e => db.collection('access').doc(String(e).trim().toLowerCase());
+const holder = a => a ? (a.owner || a.invitedBy || null) : null;
+const invitedOwners = list => new Set(list.filter(a => a.owner && a.invitedBy).map(a => a.owner));
+const originalOwners = list => { const inv = invitedOwners(list); return [...new Set(list.filter(a => a.owner && !inv.has(a.owner)).map(a => a.owner))]; };
+async function entry(e) { const d = await accessDoc(e).get(), a = d.exists ? d.data() : null; if (a && holder(a) !== UID) throw new Error(`${e} is on another household's list; that household has to remove it.`); return a; }
+export async function share(email) { await init(); const e = String(email).trim().toLowerCase(); const a = await entry(e); const keep = a && a.owner === UID ? { added: a.added || Date.now(), ...(a.invitedBy ? { invitedBy: a.invitedBy } : {}) } : { added: Date.now() }; await accessDoc(e).set({ owner: UID, email: e, ...keep }); return e; }
+// Only a household that was not itself invited hands out new logbooks.
+export async function invite(email) {
+  await init(); const e = String(email).trim().toLowerCase();
+  if (invitedOwners((await db.collection('access').get()).docs.map(d => d.data())).has(UID)) throw new Error('Only the original household can invite someone to a logbook of their own.');
+  const a = await entry(e); if (a && !a.owner) return e; // already invited, not signed in yet
+  if (a) throw new Error(`${e} is already a member of this household; remove it first to give it a logbook of its own.`);
+  await accessDoc(e).set({ invite: true, invitedBy: UID, email: e, added: Date.now() }); return e;
+}
+// Removes a member, or cancels a pending invite.
+export async function unshare(email) { await init(); const e = String(email).trim().toLowerCase(); await entry(e); await accessDoc(e).delete(); return e; }
+// This household's members and its pending invites (other households' entries are theirs).
+export async function shares() { await init(); return (await db.collection('access').get()).docs.map(d => d.data()).filter(a => a.owner === UID || (!a.owner && a.invitedBy === UID)); }

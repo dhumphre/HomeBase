@@ -54,3 +54,11 @@ then `/mcp` inside Claude Code to authenticate.
 ## Who may sign in
 
 Anyone whose email has an `access/{email}` document. Add or remove people with the `household` tool, or locally with `node tools/hb.mjs share <email>` / `unshare <email>`. Everyone else sees "Not on the household list".
+
+### A separate logbook for another house
+
+Deploy `firestore.rules` before the first invite: without its invite clause the site cannot set the new logbook up, and the invitee is told to ask whoever invited them.
+
+`household` with `invite: <email>` (or `node tools/hb.mjs invite <email>`) writes `access/{email}` as `{ invite: true, invitedBy }` with no owner. The first time that person signs in to the site, it claims the invite: the rules let it set `owner` to its own uid and drop `invite`, and nothing else, so it gets an empty logbook under its own `users/{uid}` and can never point itself at anyone else's. After that they can connect Claude with the same connector URL and `share` their own household members. Only the original household can invite, from the connector or the local tools. Each household's `household` tool lists and removes only its own entries. Inviting an address that is already invited does nothing; remove cancels a pending invite.
+
+The local tools default to the original household (the one owner on the list that was not invited); set `HB_EMAIL=<any member's email>` to run `hb.mjs` against another household's logbook. An invite counts once claimed: an invited household's own entry keeps `invitedBy`, and only households without that mark can invite. Every household's `household` tool can change only its own entries and its own pending invites.
