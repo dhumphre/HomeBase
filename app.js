@@ -1605,7 +1605,7 @@ document.addEventListener('click', e => { if (!e.target.closest('[data-action="s
 // ---------------------------------------------------------------- map
 // Rooms live in one document (map/layout); each asset carries its own map position {floor, x, y}.
 const MAP_W = 1200, MAP_H = 800, SNAP = 10;
-const mapState = { floor: null, mode: 'view', view: 'iso', selected: null, placing: null, tool: null, drag: null, pendingRender: false, hover: null, cam: null, focus: null, sel: null, labels: null, list: 'all', help: false };
+const mapState = { floor: null, mode: 'view', view: 'iso', selected: null, thing: null, placing: null, tool: null, drag: null, pendingRender: false, hover: null, cam: null, focus: null, sel: null, labels: null, list: 'all', help: false };
 try { const v = localStorage.getItem('hb.mapview'); if (v === 'plan' || v === 'iso') mapState.view = v; } catch {}
 try { const v = localStorage.getItem('hb.maplabels'); if (v === '1' || v === '0') mapState.labels = v === '1'; if (localStorage.getItem('hb.maplist') === 'attention') mapState.list = 'attention'; } catch {}
 // Room names on the drawing: as last chosen, else on in Plan and on a touch screen (no hover to name a room), off for 3D with a mouse.
@@ -1699,7 +1699,7 @@ async function undoMap(step = null) {
 document.addEventListener('click', e => {
   const el = e.target.closest('[data-action="map-undo"], [data-action="map-room-close"]'); if (!el) return;
   if (el.dataset.action === 'map-undo') undoMap(); // focus stays on Undo, or Select once there is nothing left (refocusTool)
-  else { mapState.selected = null; render(); }
+  else { mapState.selected = null; mapState.thing = null; render(); }
 });
 // Ctrl+Z (Cmd+Z) while editing the layout, unless a text box has the key (it undoes its own typing) or a dialog is open. A map name
 // box with nothing typed in it yet (a room just drawn has its name box focused) has no typing to undo: the layout undo takes the key.
@@ -1902,6 +1902,38 @@ function assetShape(a, room = null) {
   const facing = (a.map && a.map.facing) || (room && room.kind === 'outdoor' ? 'n' : 's'); const across = facing === 'e' || facing === 'w';
   return { ...sh, w: ft(across ? sh.d : sh.w), d: ft(across ? sh.w : sh.d), h: ft(sh.h), facing, icon: assetIcon(a) };
 }
+// Turning a component on the map (edit mode: the turn handle, R and Shift+R, the selected thing's card). Only components turn: a
+// room piece is a rectangle whose corner handle already swaps its width and depth, and turning one would pull it off its doors and
+// away from the pieces it joins. TURN runs clockwise seen from above; a turn saves map.facing like the editor's Facing field and the
+// turn tool, as one step of the layout undo.
+const TURN = ['n', 'e', 's', 'w'];
+const FACE = { n: 'North: front away from you', e: 'East: front to the right', s: 'South: front toward you', w: 'West: front to the left' };
+const facingOf = a => assetShape(a, assetRoom(a)).facing;
+async function turnThing(id, by = 1, to = null) {
+  const a = store.assets[id]; if (!a || !a.map) return;
+  const cur = facingOf(a), next = to || TURN[(TURN.indexOf(cur) + by + 4) % 4]; if (next === cur) return;
+  pushUndo({ assets: [{ id: a.id, map: a.map }] });
+  await save('assets', { ...a, map: { ...a.map, facing: next } });
+}
+// Take a component off the map; the toast's Undo (or Ctrl+Z) puts it back where it stood
+async function unplaceThing(as) {
+  const step = pushUndo({ assets: [{ id: as.id, map: as.map || null }] }); const copy = { ...as }; delete copy.map; store.assets[as.id] = copy;
+  if (mapState.thing === as.id) mapState.thing = null;
+  const saving = save('assets', { ...copy, map: null }); undoToast(`${as.name} taken off the map`, step); await saving;
+}
+// The front of a footprint centred on (x, y): its front edge, k in from the side, as two plan points (plan markers draw it), and
+// a chevron pointing that way on top (the 3D models)
+function frontEdge(x, y, w, d, facing, k = 3) {
+  const hw = w / 2 - k, hd = d / 2 - k;
+  return facing === 'n' ? [[x - hw, y - hd], [x + hw, y - hd]] : facing === 'e' ? [[x + hw, y - hd], [x + hw, y + hd]] : facing === 'w' ? [[x - hw, y - hd], [x - hw, y + hd]] : [[x - hw, y + hd], [x + hw, y + hd]];
+}
+function frontChevron(x, y, w, d, facing) {
+  const [ux, uy] = { n: [0, -1], e: [1, 0], s: [0, 1], w: [-1, 0] }[facing] || [0, 1], L = Math.max(5, Math.min(w, d) * 0.3);
+  return [[x + ux * L * 0.4 - uy * L * 0.7, y + uy * L * 0.4 + ux * L * 0.7], [x + ux * L, y + uy * L], [x + ux * L * 0.4 + uy * L * 0.7, y + uy * L * 0.4 - ux * L * 0.7]];
+}
+// A control drawn on the drawing at a constant size on screen, whatever the drawing's scale: placed at (x, y) in drawing units and
+// scaled by bindEdit (sizeHandles). The turn handle stands off the thing's corner by (ox, oy) screen pixels.
+const turnHandle = (id, x, y, ox, oy) => `<g class="turn" data-turn="${id}" data-at="${f1(x)},${f1(y)}" transform="translate(${f1(x)},${f1(y)})"><title>Turn right (R)</title><g transform="translate(${ox},${oy})"><circle r="14"/><path d="M0 -6.5A6.5 6.5 0 1 1 -6.5 0M-9.5 1.8L-6.5 -1.6L-3.5 1.8"/></g></g>`;
 
 // Rooms with the same name on a floor join into one shape: shared color, no wall along their seams, one label.
 const roomKey = r => (r.name || '').trim().toLowerCase();
@@ -1987,7 +2019,7 @@ const TOOL_ICONS = {
   done: '<path d="M3 8.5l3.2 3.2L13 4.8"/>',
 };
 const toolIcon = k => `<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">${TOOL_ICONS[k]}</svg>`;
-function editTools(placingAsset) {
+function editTools(placingAsset, thing = null) {
   const cur = mapState.tool || 'select';
   const tool = (v, label) => `<button type="button" class="tool" data-action="map-tool" data-value="${v}" aria-pressed="${cur === v}" title="${label}">${toolIcon(v)}<span>${label}</span></button>`;
   const touch = matchMedia('(hover: none)').matches, tap = touch ? 'tap' : 'click', Tap = touch ? 'Tap' : 'Click', back = touch ? '' : ' Esc goes back to Select.'; // a touch screen taps, and has no Esc key
@@ -1995,7 +2027,8 @@ function editTools(placingAsset) {
     : cur === 'door' ? `<b>${Tap} a wall</b> to add a door; ${tap} a door to remove it.${back}`
     : cur === 'wide' ? `<b>${Tap} a wall</b> to open it up wide; ${tap} an opening to remove it.${back}`
     : cur === 'draw' ? `<b>Drag</b> to draw a room piece, over another room too; same-named pieces join.${back}`
-    : `Drag a room to move it, its corner to resize, empty space to draw one, a thing to pin it. ${Tap} a door to remove it.`; // one line from 1100 px up
+    : thing ? (touch ? `<b>Tap ⟳</b> to turn ${esc(thing.name)}; drag it to move it.` : `<b>R</b> turns ${esc(thing.name)} right, <b>Shift R</b> left (or click ⟳); drag it to move it. Esc lets go.`)
+    : `Drag a room to move it, ${mapState.view === 'iso' ? "the picked one’s" : 'its'} corner to resize, empty space to draw one, a thing to pin it. ${Tap} a thing to turn it, a door to remove it.`; // one line from 1100 px up
   return `<div class="map-tools-bar"><div class="map-tools" role="group" aria-label="Layout tools">${tool('select', 'Select')}${tool('draw', 'Draw room')}${tool('door', 'Door')}${tool('wide', 'Wide opening')}<span class="sep" aria-hidden="true"></span>`
     + `<button type="button" class="tool" data-action="map-undo" title="Undo (Ctrl+Z)" aria-keyshortcuts="Control+Z" ${mapUndo.length ? '' : 'disabled'}>${toolIcon('undo')}<span>Undo</span></button>`
     + `<button type="button" class="tool done" data-action="map-mode" data-value="view" title="Done editing">${toolIcon('done')}<span>Done</span></button></div><p class="map-tools-hint">${hint}</p></div>`;
@@ -2009,6 +2042,20 @@ function roomCard(sel, group) {
     <div class="swatches" role="group" aria-label="Color">${[0, 1, 2, 3, 4, 5].map(i => `<button type="button" class="swatch t${i} ${color === i ? 'on' : ''}" data-action="map-room-color" data-value="${i}" aria-label="Color ${i + 1}" aria-pressed="${color === i}"></button>`).join('')}</div>
     <p class="hint">${group.length > 1 ? `One of ${group.length} pieces of ${esc(sel.name)}. ` : ''}Pieces with the same name join into one room, for L-shapes.${sel.kind === 'outdoor' ? ' Outdoor: paved ground with no walls, like a driveway or patio.' : ''}</p>
     <div class="row">${btn(sel.kind === 'outdoor' ? 'Make it a room' : 'Make it outdoor', 'map-room-kind', `data-value="${sel.kind === 'outdoor' ? '' : 'outdoor'}"`)}${btn('Delete piece', 'map-del-room', '', 'btn small danger')}</div>
+  </section>`;
+}
+// The selected component's card, in the room card's place: which way it faces (the arrows point the way the front points on this
+// view of the drawing), turn buttons, and taking it off the map
+function thingCard(p) {
+  const { a, shape } = p, room = assetRoom(a), touch = matchMedia('(hover: none)').matches;
+  const arrow = mapState.view === 'iso' ? { n: '↗', e: '↘', s: '↙', w: '↖' } : { n: '↑', e: '→', s: '↓', w: '←' };
+  return `<section class="map-room-card map-thing-card" id="map-thing-card" aria-label="Selected component">
+    <header><b>Component</b><span class="size" title="Across × deep, as it faces">${feetOf(shape.w, shape.d)}</span><button type="button" class="icon" data-action="map-room-close" aria-label="Close" title="Close (Esc)">×</button></header>
+    <p class="thing-name"><span class="glyph" aria-hidden="true">${assetIcon(a)}</span><span>${esc(a.name)}</span></p>
+    <div class="field"><span>Facing</span><div class="seg face" role="group" aria-label="Facing">${TURN.map(f => `<button type="button" data-action="map-face" data-value="${f}" aria-pressed="${shape.facing === f}" aria-label="${FACE[f]}" title="${FACE[f]}"><span aria-hidden="true">${arrow[f]}</span> ${f.toUpperCase()}</button>`).join('')}</div></div>
+    <div class="row">${btn('⟲ Turn left', 'map-turn', `data-value="-1" title="Turn left${touch ? '' : ' (Shift+R)'}" aria-keyshortcuts="Shift+R"`)}${btn('⟳ Turn right', 'map-turn', `data-value="1" title="Turn right${touch ? '' : ' (R)'}" aria-keyshortcuts="R"`)}</div>
+    <p class="hint">${a.map.room ? `Laid out in ${esc(room ? room.name : 'its room')} with the room's other things; drag it to pin it by hand.` : `Pinned by hand${room ? ` in ${esc(room.name)}` : ''}; drag it to move it.`}</p>
+    <div class="row">${btn('Take off the map', 'map-unplace', `data-id="${a.id}"`)}<a class="btn small ghost" href="#/assets/${a.id}">Open page ↗</a></div>
   </section>`;
 }
 
@@ -2025,6 +2072,8 @@ function map() {
   const edit = mapState.mode === 'edit';
   const sel = edit && mapState.selected ? rooms.find(r => r.id === mapState.selected) : null;
   const placingAsset = mapState.placing ? store.assets[mapState.placing] : null;
+  const thingP = edit && !sel && !placingAsset && !mapState.tool && mapState.thing ? placed.find(p => p.a.id === mapState.thing) || null : null; // the component selected for turning (one off this floor, or gone, is let go)
+  if (!thingP) mapState.thing = null;
 
   const groups = roomGroups(rooms);
   const labels = !edit && labelsOn();
@@ -2044,17 +2093,17 @@ function map() {
     const h = d.dir === 'h', hw = d.w / 2, x0 = h ? d.x - hw : d.x, y0 = h ? d.y : d.y - hw, x1 = h ? d.x + hw : d.x, y1 = h ? d.y : d.y + hw;
     const leaf = d.open || d.w >= 80 ? '' : h ? `<path class="swing" d="M${x0} ${y0 + d.w}A${d.w} ${d.w} 0 0 0 ${x1} ${y0}"/><line class="leaf" x1="${x0}" y1="${y0}" x2="${x0}" y2="${y0 + d.w}"/>` : `<path class="swing" d="M${x0 + d.w} ${y0}A${d.w} ${d.w} 0 0 1 ${x0} ${y1}"/><line class="leaf" x1="${x0}" y1="${y0}" x2="${x0 + d.w}" y2="${y0}"/>`;
     return `<g class="door" data-door="${d.id}"><line class="sill" x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}"/>${leaf}${edit ? `<rect class="hit" x="${d.x - hw - 6}" y="${d.y - hw - 6}" width="${d.w + 12}" height="${d.w + 12}"/>` : ''}</g>`; }).join('');
-  const markersSvg = placed.map(({ a, x, y, auto, n, shape }) => { const st = assetStatusDeep(a.id); const { w, d } = shape; const gs = Math.max(11, Math.min(26, Math.min(w, d) * 0.6)); return `<g class="marker ${st.cls} ${auto ? 'auto' : ''}" data-asset="${a.id}" data-x="${x}" data-y="${y}" transform="translate(${x},${y})">
-      <rect class="foot" x="${-w / 2}" y="${-d / 2}" width="${w}" height="${d}" rx="3"/>
+  const markersSvg = placed.map(({ a, x, y, auto, n, shape }) => { const st = assetStatusDeep(a.id); const { w, d } = shape; const gs = Math.max(11, Math.min(26, Math.min(w, d) * 0.6)); const fe = edit && frontEdge(0, 0, w, d, shape.facing); return `<g class="marker ${st.cls} ${auto ? 'auto' : ''} ${thingP && thingP.a.id === a.id ? 'sel' : ''}" data-asset="${a.id}" data-x="${x}" data-y="${y}" transform="translate(${x},${y})">
+      <rect class="foot" x="${-w / 2}" y="${-d / 2}" width="${w}" height="${d}" rx="3"/>${fe ? `<path class="front" d="M${f1(fe[0][0])} ${f1(fe[0][1])}L${f1(fe[1][0])} ${f1(fe[1][1])}"/>` : ''}
       <text class="glyph" y="${gs * 0.36}" text-anchor="middle" font-size="${gs}">${assetIcon(a)}</text>
       ${st.parts.length ? `<g class="num"><circle cx="${w / 2}" cy="${-d / 2}" r="9"/><text x="${w / 2}" y="${-d / 2 + 3.5}" text-anchor="middle">${st.parts.length}</text></g>` : ''}
       <text class="mlabel" y="${d / 2 + 14}" text-anchor="middle">${esc(shortName(a.name, 20).toUpperCase())}</text>
     </g>`; }).join('');
   const bg = m.bg[floor.id] ? `<image href="${m.bg[floor.id]}" x="0" y="0" width="${MAP_W}" height="${MAP_H}" preserveAspectRatio="xMidYMid meet" class="bgimg"/>` : '';
-  const iso = !edit && mapState.view === 'iso';
+  const iso = mapState.view === 'iso'; // editing works in either view (3D maps the pointer back onto the plan: bindMap's pt)
 
   const floorTabs = `<div class="seg">${m.floors.map(f => `<button type="button" aria-pressed="${f.id === floor.id}" data-action="map-floor" data-id="${f.id}">${esc(f.name)}</button>`).join('')}</div>`;
-  const viewTabs = edit ? '' : `<div class="seg"><button type="button" aria-pressed="${iso}" data-action="map-view" data-value="iso" data-keep-focus="map-view:iso">3D</button><button type="button" aria-pressed="${!iso}" data-action="map-view" data-value="plan" data-keep-focus="map-view:plan">Plan</button></div><div class="seg"><button type="button" aria-pressed="${labels}" data-action="map-labels" data-keep-focus="map-labels">Labels</button></div>`; // data-keep-focus: pressed from the keyboard, the rebuilt button keeps it
+  const viewTabs = `<div class="seg"><button type="button" aria-pressed="${iso}" data-action="map-view" data-value="iso" data-keep-focus="map-view:iso">3D</button><button type="button" aria-pressed="${!iso}" data-action="map-view" data-value="plan" data-keep-focus="map-view:plan">Plan</button></div>${edit ? '' : `<div class="seg"><button type="button" aria-pressed="${labels}" data-action="map-labels" data-keep-focus="map-labels">Labels</button></div>`}`; // data-keep-focus: pressed from the keyboard, the rebuilt button keeps it
   const statusRows = placed.map(({ a, n }) => ({ a, n, st: assetStatusDeep(a.id) }));
   const worstRow = statusRows.filter(r => needsLook(r.st.cls)).sort((x, y) => WORST.indexOf(x.st.cls) - WORST.indexOf(y.st.cls))[0];
   const worstLine = worstRow ? (() => { const more = statusRows.filter(r => r !== worstRow && r.st.cls === worstRow.st.cls).length; return `<span class="worst-line"><button type="button" class="worst ${worstRow.st.cls}" data-action="map-show" data-id="${worstRow.a.id}">${LOOK[worstRow.st.cls]}: ${esc(worstRow.a.name)}${more ? ` +${more}` : ''}</button></span>`; })() : ''; // its own line, so the page head stays one row
@@ -2071,7 +2120,7 @@ function map() {
       <section class="card"><header><h2>Place components</h2><span class="more">${unplaced.length}</span></header>
         ${unplaced.length ? `<ul class="rows">${unplaced.map(a => `<li class="place-row"><span class="t">${assetIcon(a)} ${esc(a.name)}<span class="sub">${esc(a.area || '')}</span></span><span class="row place-ctl"><select class="mini" data-map="place-room" data-id="${a.id}" aria-label="Room for ${esc(a.name)}"><option value="">Room…</option>${roomOptions('').replace(/^<option[^>]*>[^<]*<\/option>/, '')}</select>${btn(mapState.placing === a.id ? 'Pinning…' : 'Pin', 'map-place', `data-id="${a.id}" aria-pressed="${mapState.placing === a.id}"`, mapState.placing === a.id ? 'btn small primary' : 'btn small ghost')}</span></li>`).join('')}</ul>` : `<div class="empty">Every asset is on the map. Add more under Assets.</div>`}
       </section>
-      ${placed.length ? `<section class="card"><header><h2>On this floor</h2></header><ul class="rows">${placed.map(p => p.a).sort(by('name')).map(a => `<li><span class="t">${assetIcon(a)} ${esc(a.name)}<span class="sub">${a.map.room ? esc((assetRoom(a) || {}).name || '') : 'pinned'}</span></span>${btn('Unplace', 'map-unplace', `data-id="${a.id}"`, 'btn small ghost')}</li>`).join('')}</ul></section>` : ''}`
+      ${placed.length ? `<section class="card"><header><h2>On this floor</h2></header><ul class="rows">${placed.map(p => p.a).sort(by('name')).map(a => `<li><span class="t"><button type="button" class="link pick" data-action="map-pick" data-id="${a.id}" aria-pressed="${mapState.thing === a.id}">${assetIcon(a)} ${esc(a.name)}</button><span class="sub">${a.map.room ? esc((assetRoom(a) || {}).name || '') : 'pinned'}</span></span>${btn('Unplace', 'map-unplace', `data-id="${a.id}"`, 'btn small ghost')}</li>`).join('')}</ul></section>` : ''}`
     : mapList(floor, statusRows);
 
   // the plan fits the rooms when just looking, with a strip above for the Find pill and, where the title block stands on the
@@ -2087,7 +2136,7 @@ function map() {
   const planSvg = `<svg id="map-svg" viewBox="${pb.join(' ')}" ${below < 110 && !edit ? 'preserveAspectRatio="xMidYMax meet"' : ''} xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
           <defs><pattern id="grid" width="${SNAP * 5}" height="${SNAP * 5}" patternUnits="userSpaceOnUse"><path d="M ${SNAP * 5} 0 L 0 0 0 ${SNAP * 5}" class="gridline"/></pattern></defs>
           <rect ${sheet} class="ground"/>${bg}<rect ${sheet} fill="url(#grid)" class="gridfill"/>
-          <g id="rooms">${roomsSvg}</g><g id="doors">${doorsSvg}</g><g id="markers">${markersSvg}</g><g id="plabels">${labelsSvg}</g><g id="scratch"></g>
+          <g id="rooms">${roomsSvg}</g><g id="doors">${doorsSvg}</g><g id="markers">${markersSvg}</g><g id="plabels">${labelsSvg}</g>${thingP ? `<g id="handles">${(() => { const { x, y, shape: { w, d } } = thingP, right = x - w / 2 < 60; return turnHandle(thingP.a.id, right ? x + w / 2 : x - w / 2, y - d / 2, right ? 13 : -13, -13); })()}</g>` : ''}<g id="scratch"></g>
         </svg>`;
 
   return `
@@ -2095,10 +2144,10 @@ function map() {
     ${!rooms.length && !edit ? `<div class="callout"><p><b>No rooms on ${esc(floor.name)} yet.</b> Draw a few rooms, or upload a floor plan image as the background, then place components. Rough is fine; this is a stage, not a survey.</p><div class="row">${btn('Load my house', 'map-load-house', '', 'btn primary small')}${btn('Edit layout', 'map-mode', 'data-value="edit"', 'btn small')}</div></div>` : ''}
     <div class="map-layout ${edit ? '' : 'railed'}">
       <div class="map-wrap ${edit ? 'edit' : ''} ${placingAsset || mapState.tool === 'door' || mapState.tool === 'wide' ? 'placing' : ''} ${iso ? 'iso' : 'plan'} ${busy ? 'busy' : ''} ${labels ? 'labels' : ''}">
-        ${edit ? editTools(placingAsset) : ''}
-        ${iso ? isoSvg(rooms, doors, placed, m.bg[floor.id], summary) : planSvg}
+        ${edit ? editTools(placingAsset, thingP && thingP.a) : ''}
+        ${iso ? isoSvg(rooms, doors, placed, m.bg[floor.id], summary, edit ? { edit: { sel: sel && sel.id, thing: thingP && thingP.a.id } } : {}) : planSvg}
         <div class="map-tip" id="map-tip" hidden></div>
-        ${rail ? '' : cardEl}${sel ? roomCard(sel, groups.get(roomKey(sel)) || [sel]) : ''}
+        ${rail ? '' : cardEl}${sel ? roomCard(sel, groups.get(roomKey(sel)) || [sel]) : thingP ? thingCard(thingP) : ''}
         <button type="button" class="btn small map-reset" data-action="map-reset" hidden>Whole floor</button>
         ${edit ? '' : `<button type="button" class="map-find" data-action="find"><span class="ico" aria-hidden="true">⌕</span>Find something<kbd>Ctrl K</kbd></button>
         <button type="button" class="map-help" data-action="map-help" aria-expanded="${mapState.help}" aria-controls="map-help-pop" aria-label="How to read the drawing">?</button>
@@ -2108,7 +2157,7 @@ function map() {
           <li>Point at a thing for its status; click it for its card. <b>Open page</b> leaves the map.</li>
           <li>A number on a thing counts the parts docked inside it.</li>
           <li><kbd>[</kbd> <kbd>]</kbd> step through things, <kbd>Esc</kbd> closes, <kbd>Ctrl K</kbd> searches everything.</li></ul></div>`}
-        <div class="sheet-title"><b>${esc(floor.name)}<span class="sheet-room" id="sheet-room" aria-live="polite"></span></b><span>${new Set(rooms.map(roomKey)).size} rooms · ${placed.length} component${placed.length === 1 ? '' : 's'}${doors.length ? ` · ${doors.length} doors` : ''}</span><span class="sheet-view"><span class="sv">${edit ? 'Editing layout' : iso ? 'Isometric · 30°' : 'Plan'} · Home Base</span>${labels ? '<span class="map-crowd"></span>' : ''}</span>
+        <div class="sheet-title"><b>${esc(floor.name)}<span class="sheet-room" id="sheet-room" aria-live="polite"></span></b><span>${new Set(rooms.map(roomKey)).size} rooms · ${placed.length} component${placed.length === 1 ? '' : 's'}${doors.length ? ` · ${doors.length} doors` : ''}</span><span class="sheet-view"><span class="sv">${edit ? `Editing layout · ${iso ? '3D' : 'Plan'}` : iso ? 'Isometric · 30°' : 'Plan'} · Home Base</span>${labels ? '<span class="map-crowd"></span>' : ''}</span>
           <span class="map-key" role="group" aria-label="Key"><i class="over"></i>overdue<i class="soon"></i>due soon<i class="todo"></i>to-do<i class="ok"></i>ok<i class="none"></i>none</span></div>
       </div>
       <aside class="map-side ${edit ? '' : 'rail'} ${rail && cardId ? 'carded' : ''}">${panel}${rail ? cardEl : ''}</aside>
@@ -2165,6 +2214,28 @@ function badge(sum, x, y, anchor = 'middle') { if (!sum) return ''; const w = su
 // height; every other wall is cut low (a section cut) so each room stays open. Walls are solid boxes, the floor is a slab, doors swing.
 const ISO_H = 64, ISO_L = 22, ISO_CHUNK = 40, SLAB = 10, WALL_EXT = 10, WALL_INT = 6;
 const isoP = (x, y, z = 0) => ({ X: (x - y) * 0.866, Y: (x + y) * 0.5 - z });
+// The other way, for editing in 3D: the plan point a drawing point q stands over, at height z (isoP's inverse)
+const planOf = (q, z = 0) => ({ x: q.x / 1.732 + q.y + z, y: q.y + z - q.x / 1.732 });
+// The floor under q: indoors at 0, else a paved area's ground at -SLAB (pinning a thing there)
+function floorPt(q) {
+  const at = p => roomAt({ floor: mapState.floor, ...p }), p = planOf(q), r = at(p); if (r && r.kind !== 'outdoor') return p;
+  const o = planOf(q, -SLAB), ro = at(o); return ro && ro.kind === 'outdoor' ? o : p;
+}
+// Where a click on the 3D drawing meets a wall, for Door and Wide opening: of the heights up the walls that the point could stand
+// at, the highest one inside a wall is the face the eye sees there (higher is nearer the viewer). None: the floor under it, and
+// placeDoor takes the nearest wall within reach as in Plan.
+function isoWallPoint(q) {
+  const pieces = wallPieces(mapData().rooms.filter(r => r.floor === mapState.floor && r.kind !== 'outdoor'), []); let best = null;
+  for (let z = 0; z <= ISO_H; z += 2) {
+    const p = planOf(q, z);
+    for (const w of pieces) {
+      if (z > w.h + 1) continue;
+      const t = w.horiz ? Math.min(Math.max(p.x, w.x0), w.x1) : Math.min(Math.max(p.y, w.y0), w.y1), dist = w.horiz ? Math.hypot(p.x - t, p.y - w.y0) : Math.hypot(p.x - w.x0, p.y - t);
+      if (dist <= w.t / 2 + 3 && (!best || z > best.z)) best = { z, p };
+    }
+  }
+  return best ? best.p : planOf(q);
+}
 const f1 = n => n.toFixed(1);
 const isoPts = arr => arr.map(p => `${f1(p.X)},${f1(p.Y)}`).join(' ');
 // A solid box from z=0 up to h: its top and the two faces that face the camera (+x on the right, +y on the left).
@@ -2185,10 +2256,11 @@ const wallAt = (pieces, d) => pieces.find(p => p.horiz ? d.dir === 'h' && p.y0 =
 // Floors and slab first, then walls, door leaves and components sorted by depth, labels and callouts on top.
 function isoSvg(rooms, doors, placed, bgData, summary = new Map(), opts = {}) {
   const svgId = opts.id || 'map-svg', sfx = svgId === 'map-svg' ? '' : `-${svgId}`; // defs ids must be unique when two drawings share a page
+  const ed = opts.edit || null; // editing: { sel: the selected room piece, thing: the selected component }; the whole canvas shows, as in Plan, to draw on
   const xs = [...rooms.flatMap(r => [r.x, r.x + r.w]), ...placed.map(p => p.x)], ys = [...rooms.flatMap(r => [r.y, r.y + r.h]), ...placed.map(p => p.y)];
-  const has = xs.length > 0;
+  const has = xs.length > 0 && !ed;
   const gx0 = has ? Math.min(...xs) - 140 : 0, gy0 = has ? Math.min(...ys) - 140 : 0, gx1 = has ? Math.max(...xs) + 140 : MAP_W, gy1 = has ? Math.max(...ys) + 140 : MAP_H;
-  const all = [];
+  const all = ed ? [isoP(0, 0, ISO_H), isoP(MAP_W, 0, ISO_H), isoP(0, MAP_H, -SLAB - 16), isoP(MAP_W, MAP_H, -SLAB - 16)] : [];
   for (const r of rooms) all.push(isoP(r.x, r.y, ISO_H), isoP(r.x + r.w, r.y, ISO_H), isoP(r.x, r.y + r.h, -SLAB - 16), isoP(r.x + r.w, r.y + r.h, -SLAB - 16), isoP(r.x + r.w, r.y), isoP(r.x, r.y + r.h));
   const indoor = rooms.filter(r => r.kind !== 'outdoor');
   for (const p of placed) { p.z0 = baseZOf(p); const { w, d, h } = p.shape; all.push(isoP(p.x - w / 2, p.y + d / 2, p.z0 - 6), isoP(p.x + w / 2, p.y + d / 2, p.z0 - 6), isoP(p.x + w / 2, p.y - d / 2, p.z0 + h + 40)); if (!opts.mini) { const T = isoP(p.x, p.y, p.z0 + h + 200); all.push(T, { X: T.X + 36 + shortName(p.a.name, 20).length * 9.2, Y: T.Y }); } }
@@ -2200,7 +2272,7 @@ function isoSvg(rooms, doors, placed, bgData, summary = new Map(), opts = {}) {
   const taken = []; const free = r => !taken.some(t => r.x0 < t.x1 + 14 && r.x1 > t.x0 - 14 && r.y0 < t.y1 + 6 && r.y1 > t.y0 - 6);
   const claim = (cands, box) => { const hit = cands.find(c => free(box(c))) || cands[0]; taken.push(box(hit)); return hit; };
   for (const r of rooms) {
-    const group = groups.get(roomKey(r)); const { color } = groupStyle(group); const cls = `room t${color}`;
+    const group = groups.get(roomKey(r)); const { color } = groupStyle(group); const cls = `room t${color}${ed && ed.sel === r.id ? ' sel' : ''}`;
     if (r.kind === 'outdoor') { ground.push(`<g class="${cls}" data-room="${r.id}"><polygon class="floor outdoor" points="${isoPts([isoP(r.x, r.y, -SLAB), isoP(r.x + r.w, r.y, -SLAB), isoP(r.x + r.w, r.y + r.h, -SLAB), isoP(r.x, r.y + r.h, -SLAB)])}"/></g>`); continue; }
     shadows.push(`<polygon points="${isoPts([isoP(r.x, r.y, -SLAB - 14), isoP(r.x + r.w, r.y, -SLAB - 14), isoP(r.x + r.w, r.y + r.h, -SLAB - 14), isoP(r.x, r.y + r.h, -SLAB - 14)])}"/>`);
     floors.push(`<g class="${cls}" data-room="${r.id}"><polygon class="floor" points="${isoPts([isoP(r.x, r.y), isoP(r.x + r.w, r.y), isoP(r.x + r.w, r.y + r.h), isoP(r.x, r.y + r.h)])}"/></g>`);
@@ -2215,7 +2287,7 @@ function isoSvg(rooms, doors, placed, bgData, summary = new Map(), opts = {}) {
     // how wide the room's floor is, across the screen, at each spot (this one, then the others): fitLabels keeps a name in it
     const corners = [isoP(r.x, r.y, zr), isoP(r.x + r.w, r.y, zr), isoP(r.x + r.w, r.y + r.h, zr), isoP(r.x, r.y + r.h, zr)];
     const span = c => { const xs = corners.flatMap((p, i) => { const q = corners[(i + 1) % 4]; return (p.Y - c.Y) * (q.Y - c.Y) <= 0 && p.Y !== q.Y ? [p.X + (q.X - p.X) * (c.Y - p.Y) / (q.Y - p.Y)] : []; }); return xs.length ? Math.max(...xs) - Math.min(...xs) : 0; };
-    labels.push(`<g class="rlabel ${r.kind === 'outdoor' ? 'outdoor' : ''}" data-focus="${esc(roomKey(r))}" data-alt="${alt}" data-span="${[L, ...others].map(c => f1(span(c))).join(' ')}"><text class="room-label" x="${f1(bx)}" y="${f1(L.Y + 6)}">${esc(name)}</text><line class="rule" x1="${f1(bx)}" y1="${f1(L.Y + 14)}" x2="${f1(bx + w)}" y2="${f1(L.Y + 14)}"/>${badge(sum, bx + w + 8, L.Y - 10, 'start')}</g>`);
+    labels.push(`<g class="rlabel ${r.kind === 'outdoor' ? 'outdoor' : ''}" data-focus="${esc(roomKey(r))}" data-label-for="${r.id}" data-alt="${alt}" data-span="${[L, ...others].map(c => f1(span(c))).join(' ')}"><text class="room-label" x="${f1(bx)}" y="${f1(L.Y + 6)}">${esc(name)}</text><line class="rule" x1="${f1(bx)}" y1="${f1(L.Y + 14)}" x2="${f1(bx + w)}" y2="${f1(L.Y + 14)}"/>${badge(sum, bx + w + 8, L.Y - 10, 'start')}</g>`);
   }
   for (const p of pieces) {
     if (p.ext && (p.side === 'bottom' || p.side === 'right')) slab.push(`<polygon class="${p.side === 'bottom' ? 'fy' : 'fx'}" points="${isoPts(p.side === 'bottom' ? [isoP(p.x0, p.y1), isoP(p.x1, p.y1), isoP(p.x1, p.y1, -SLAB), isoP(p.x0, p.y1, -SLAB)] : [isoP(p.x1, p.y0), isoP(p.x1, p.y1), isoP(p.x1, p.y1, -SLAB), isoP(p.x1, p.y0, -SLAB)])}"/>`);
@@ -2223,18 +2295,24 @@ function isoSvg(rooms, doors, placed, bgData, summary = new Map(), opts = {}) {
     for (let a = lo; a < hi; a += ISO_CHUNK) {
       const b = Math.min(hi, a + ISO_CHUNK), a2 = a === lo ? a - ht : a - 0.6, b2 = b === hi ? b + ht : b + 0.6;
       const box = p.horiz ? [a2, p.y0 - ht, b2, p.y0 + ht] : [p.x0 - ht, a2, p.x0 + ht, b2];
-      ents.push({ d: (box[0] + box[2]) / 2 + (box[1] + box[3]) / 2, k: 0, html: `<g class="wall ${p.ext ? 'ext' : 'int'}" data-room="${p.room.id}">${isoBox(...box, p.h)}</g>` });
+      ents.push({ d: (box[0] + box[2]) / 2 + (box[1] + box[3]) / 2, k: 0, html: `<g class="wall ${p.ext ? 'ext' : 'int'}${ed && ed.sel === p.room.id ? ' sel' : ''}" data-room="${p.room.id}">${isoBox(...box, p.h)}</g>` });
     }
   }
-  for (const d of doors) { const { floor, leaf, depth } = isoDoor(d, wallAt(pieces, d)); flat.push(floor); if (leaf) ents.push({ d: depth, k: 0.5, html: leaf }); }
+  for (const d of doors) { const { floor, leaf, depth } = isoDoor(d, wallAt(pieces, d), !!ed); flat.push(floor); if (leaf) ents.push({ d: depth, k: 0.5, html: leaf }); }
   // callouts: back to front, each takes the lowest height above its object whose label does not cover another label
   for (const p of opts.mini ? [] : placed.slice().sort((a, b) => a.x + a.y - b.x - b.y)) {
     const w = shortName(p.a.name, 20).length * 9.2 + 34;
     const top = p.shape.h + (p.shape.kind === 'console' && parts(p.a.id).some(c => assetShape(c).kind === 'tv') ? ft(3.2) : 0);
     p.up = claim([40, 68, 96, 124, 152, 180], up => { const T = isoP(p.x, p.y, p.z0 + top + up); return { x0: T.X - 10, x1: T.X - 10 + w, y0: T.Y - 12, y1: T.Y + 12 }; });
   }
-  for (const p of placed) { const m = isoObject(p); ents.push({ d: p.x + p.y, k: 1, html: m.body }); if (!opts.mini) labels.push(m.callout); }
+  for (const p of placed) { const m = isoObject(p, ed); ents.push({ d: p.x + p.y, k: 1, html: m.body }); if (!opts.mini) labels.push(m.callout); }
   ents.sort((p, q) => p.d - q.d || p.k - q.k);
+  // editing: over everything, a resize handle at the selected room piece's front corner (the one nearest the viewer, as Plan's sits
+  // at the bottom right; one per piece would crowd a small drawing) and the selected component's turn handle under its pad's front corner; scratch takes the shapes drawn while
+  // dragging, in plan units (the group carries the projection), and scratch-top their size tags, upright
+  const handles = ed ? rooms.filter(r => r.id === ed.sel).map(r => { const c = isoP(r.x + r.w, r.y + r.h, r.kind === 'outdoor' ? -SLAB : 0); return `<g class="rhandle" data-handle="${r.id}" data-at="${f1(c.X)},${f1(c.Y)}" transform="translate(${f1(c.X)},${f1(c.Y)})"><circle class="handle" r="${matchMedia('(hover: none)').matches ? 10 : 6}"/></g>`; }).join('')
+    + (() => { const p = ed.thing && placed.find(q => q.a.id === ed.thing); if (!p) return ''; const c = isoP(p.x + p.shape.w / 2 + 4, p.y + p.shape.d / 2 + 4, p.z0); return turnHandle(p.a.id, c.X, c.Y, 0, 22); })() : '';
+  const plane = 'matrix(0.866,0.5,-0.866,0.5,0,0)';
   return `<svg id="${svgId}" viewBox="${minX.toFixed(0)} ${minY.toFixed(0)} ${(maxX - minX).toFixed(0)} ${(maxY - minY).toFixed(0)}" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
       <defs>
         <pattern id="grid${sfx}" width="${SNAP * 5}" height="${SNAP * 5}" patternUnits="userSpaceOnUse"><path d="M ${SNAP * 5} 0 L 0 0 0 ${SNAP * 5}" class="gridline"/></pattern>
@@ -2243,23 +2321,26 @@ function isoSvg(rooms, doors, placed, bgData, summary = new Map(), opts = {}) {
         <mask id="gmask${sfx}"><rect x="${gx0}" y="${gy0}" width="${gx1 - gx0}" height="${gy1 - gy0}" fill="url(#fade${sfx})"/></mask>
         <filter id="soft${sfx}" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="9"/></filter>
       </defs>
-      <g transform="matrix(0.866,0.5,-0.866,0.5,0,0)" mask="url(#gmask${sfx})">
+      <g transform="${plane}" ${ed ? '' : `mask="url(#gmask${sfx})"`}>
+        ${ed ? `<rect class="canvas" x="0" y="0" width="${MAP_W}" height="${MAP_H}"/>` : ''}
         ${bgData ? `<image href="${bgData}" x="0" y="0" width="${MAP_W}" height="${MAP_H}" preserveAspectRatio="xMidYMid meet" class="bgimg"/>` : ''}
         <rect x="${gx0}" y="${gy0}" width="${gx1 - gx0}" height="${gy1 - gy0}" fill="url(#grid${sfx})"/><rect x="${gx0}" y="${gy0}" width="${gx1 - gx0}" height="${gy1 - gy0}" fill="url(#grid2${sfx})"/>
       </g>
       ${ground.join('')}<g class="shadow" filter="url(#soft${sfx})">${shadows.join('')}</g>
       <g class="slab">${slab.join('')}</g>
       ${floors.join('')}${flat.join('')}${ents.map(e => e.html).join('')}${labels.join('')}
+      ${ed ? `<g id="handles">${handles}</g><g id="scratch" transform="${plane}"></g><g id="scratch-top"></g>` : ''}
     </svg>`;
 }
 // A door: its swing arc drawn on the floor, a threshold across the gap, and (unless it is a wide opening) a leaf standing open at one jamb.
-function isoDoor(d, wall) {
+function isoDoor(d, wall, edit = false) {
   const h = d.dir === 'h', hw = d.w / 2, H = wall ? wall.h : ISO_L, wide = d.open || d.w >= 80;
+  const hit = edit ? `<polygon class="hit" points="${isoPts(h ? [isoP(d.x - hw, d.y - 12), isoP(d.x + hw, d.y - 12), isoP(d.x + hw, d.y + 12), isoP(d.x - hw, d.y + 12)] : [isoP(d.x - 12, d.y - hw), isoP(d.x + 12, d.y - hw), isoP(d.x + 12, d.y + hw), isoP(d.x - 12, d.y + hw)])}"/>` : ''; // editing: the gap is the door's to click, to remove it
   const sill = h ? [isoP(d.x - hw, d.y - 3), isoP(d.x + hw, d.y - 3), isoP(d.x + hw, d.y + 3), isoP(d.x - hw, d.y + 3)] : [isoP(d.x - 3, d.y - hw), isoP(d.x + 3, d.y - hw), isoP(d.x + 3, d.y + hw), isoP(d.x - 3, d.y + hw)];
   const jx = h ? d.x - hw : d.x, jy = h ? d.y : d.y - hw;
   // the swing arc, drawn in plan space inside the transformed group
   const arc = wide ? '' : h ? `M${jx} ${jy + d.w}A${d.w} ${d.w} 0 0 0 ${jx + d.w} ${jy}L${jx} ${jy}Z` : `M${jx + d.w} ${jy}A${d.w} ${d.w} 0 0 1 ${jx} ${jy + d.w}L${jx} ${jy}Z`;
-  const floor = `<g class="door iso" data-door="${d.id}"><g transform="matrix(0.866,0.5,-0.866,0.5,0,0)">${arc ? `<path class="swing" d="${arc}"/>` : ''}</g><polygon class="sill" points="${isoPts(sill)}"/></g>`;
+  const floor = `<g class="door iso" data-door="${d.id}"><g transform="matrix(0.866,0.5,-0.866,0.5,0,0)">${arc ? `<path class="swing" d="${arc}"/>` : ''}</g><polygon class="sill" points="${isoPts(sill)}"/>${hit}</g>`;
   if (wide) return { floor, leaf: '', depth: 0 };
   const leaf = h ? isoBox(jx - 1.5, jy, jx + 1.5, jy + d.w, H, 'leaf') : isoBox(jx, jy - 1.5, jx + d.w, jy + 1.5, H, 'leaf');
   return { floor, leaf: `<g class="door iso" data-door="${d.id}">${leaf}</g>`, depth: h ? jx + jy + d.w / 2 : jx + d.w / 2 + jy };
@@ -2310,7 +2391,7 @@ function renderFaces(faces, cx, cy, z0, facing) {
 }
 function baseZOf(p) { const r = p.a.map.room ? mapData().rooms.find(x => x.floor === p.a.map.floor && roomKey(x) === p.a.map.room) : roomAt({ floor: p.a.map.floor, x: p.x, y: p.y }); return r && r.kind === 'outdoor' ? -SLAB : 0; }
 // Draw one component as a small model to scale, standing at (x, y) with its base at height z0, with its number and a drafting callout.
-function isoObject({ a, x, y, auto, n, shape, up = 40, z0 = 0 }) {
+function isoObject({ a, x, y, auto, n, shape, up = 40, z0 = 0 }, ed = null) {
   const st = assetStatusDeep(a.id); const { kind, w, d, h } = shape;
   const x0 = x - w / 2, x1 = x + w / 2, y0 = y - d / 2, y1 = y + d / 2;
   const hasTv = kind === 'console' && st.parts.some(c => assetShape(c).kind === 'tv'); const top = h + (hasTv ? ft(3.2) : 0);
@@ -2321,10 +2402,11 @@ function isoObject({ a, x, y, auto, n, shape, up = 40, z0 = 0 }) {
     parts = `<g class="tank">${side}<polygon class="ft" points="${isoPts(cap)}"/></g>`;
   } else parts = renderFaces(objectFaces(shape, hasTv), x, y, z0, shape.facing);
   if (kind === 'box' || kind === 'bin') { const size = Math.max(11, Math.min(30, Math.min(w, d) * 0.6)); const G = isoP(x, y, z0 + h); parts += `<text class="glyph" x="${f1(G.X)}" y="${f1(G.Y + size * 0.36)}" text-anchor="middle" font-size="${size}">${shape.icon}</text>`; }
+  if (ed) parts += `<polyline class="front" points="${isoPts(frontChevron(x, y, w, d, shape.facing).map(([u, v]) => isoP(u, v, z0 + top + 1)))}"/>`; // editing: which way it faces, on its top
   const pad = isoPts([isoP(x0 - 4, y0 - 4, z0), isoP(x1 + 4, y0 - 4, z0), isoP(x1 + 4, y1 + 4, z0), isoP(x0 - 4, y1 + 4, z0)]);
   const N = isoP(x1, y0, z0 + top); const Tp = isoP(x, y, z0 + top), T = isoP(x, y, z0 + top + up);
   const name = shortName(a.name, 20).toUpperCase(); const cw = name.length * 9.2 + 34;
-  const body = `<g class="marker obj iso ${st.cls} ${auto ? 'auto' : ''}" data-asset="${a.id}" data-x="${x}" data-y="${y}">
+  const body = `<g class="marker obj iso ${st.cls} ${auto ? 'auto' : ''} ${ed && ed.thing === a.id ? 'sel' : ''}" data-asset="${a.id}" data-x="${x}" data-y="${y}">
       <polygon class="pad" points="${pad}"/>${parts}
       ${st.parts.length ? `<g class="num" aria-label="${st.parts.length} inside"><circle cx="${f1(N.X + 9)}" cy="${f1(N.Y - 9)}" r="10"/><text x="${f1(N.X + 9)}" y="${f1(N.Y - 5)}" text-anchor="middle">${st.parts.length}</text></g>` : ''}
     </g>`;
@@ -2384,7 +2466,12 @@ function bindMap() {
   const wrap = svg.parentElement; const tip = $('#map-tip');
   wrap.classList.add('fitting'); // the rebuilt drawing takes its camera and label sizes at once, without animating from scratch (see the end)
   bindCamera(svg, wrap);
-  const pt = e => svgPoint(svg, e.clientX, e.clientY);
+  // editing works on plan units: in 3D a pointer is taken down onto the floor (z 0) through the projection, so a drag's moves,
+  // sizes and snapping are the plan's; pinning finds a paved area's lower ground and the door tools the wall the eye sees (floorPt, isoWallPoint)
+  const isoView = wrap.classList.contains('iso');
+  const raw = e => svgPoint(svg, e.clientX, e.clientY);
+  const pt = e => isoView ? planOf(raw(e)) : raw(e);
+  const isoShift = (dx, dy) => `${f1((dx - dy) * 0.866)}px ${f1((dx + dy) * 0.5)}px`; // a plan move as a move on the 3D drawing (CSS translate, which adds to any transform an element has)
   const snap = v => Math.round(v / SNAP) * SNAP;
   const clamp = (v, max) => Math.max(0, Math.min(max, v));
   const room = id => mapData().rooms.find(r => r.id === id);
@@ -2468,8 +2555,14 @@ function bindMap() {
     if (d && e.pointerId !== d.pointerId) return; // a second finger does not steer the first one's drag
     if (d) {
       const dx = snap(p.x - d.start.x), dy = snap(p.y - d.start.y);
+      if (isoView && d.type !== 'draw') { // 3D: the piece's floor, walls, name and handle slide; a thing's model and callout; a resize shows the new outline
+        if (d.type === 'room') d.els.forEach(el => { el.style.translate = isoShift(dx, dy); });
+        else if (d.type === 'asset') { const sx = clamp(snap(d.orig.x + dx), MAP_W) - d.orig.x, sy = clamp(snap(d.orig.y + dy), MAP_H) - d.orig.y; d.els.forEach(el => { el.style.translate = isoShift(sx, sy); }); }
+        else if (d.type === 'resize') { const w = Math.max(40, d.orig.w + dx), h = Math.max(40, d.orig.h + dy); if (!d.rect) { d.rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect'); d.rect.setAttribute('class', 'drawing'); d.rect.setAttribute('rx', '6'); $('#scratch', svg).append(d.rect); } d.rect.setAttribute('x', d.orig.x); d.rect.setAttribute('y', d.orig.y); d.rect.setAttribute('width', w); d.rect.setAttribute('height', h); sizeTag(svg, d, d.orig.x, d.orig.y, w, h); d.el.style.translate = isoShift(w - d.orig.w, h - d.orig.h); }
+        return;
+      }
       if (d.type === 'room') { d.el.setAttribute('transform', `translate(${dx},${dy})`); if (d.lbl) d.lbl.setAttribute('transform', `translate(${dx},${dy})`); } // its name, on the layer over the things, goes along
-      else if (d.type === 'asset') d.el.setAttribute('transform', `translate(${clamp(snap(d.orig.x + dx), MAP_W)},${clamp(snap(d.orig.y + dy), MAP_H)})`);
+      else if (d.type === 'asset') { const nx = clamp(snap(d.orig.x + dx), MAP_W), ny = clamp(snap(d.orig.y + dy), MAP_H); d.el.setAttribute('transform', `translate(${nx},${ny})`); for (const el of d.els) if (el.dataset.turn) el.style.translate = `${nx - d.orig.x}px ${ny - d.orig.y}px`; }
       else if (d.type === 'resize') { const w = Math.max(40, d.orig.w + dx), h = Math.max(40, d.orig.h + dy); const fl = d.el.querySelector('rect.floor'); fl.setAttribute('width', w); fl.setAttribute('height', h); const pw = d.el.querySelector('path.wall'); if (pw) pw.setAttribute('d', `M${d.orig.x} ${d.orig.y}h${w}v${h}h${-w}z`); const hd = d.el.querySelector('.handle'); hd.setAttribute('x', d.orig.x + w - 14); hd.setAttribute('y', d.orig.y + h - 14); sizeTag(svg, d, d.orig.x, d.orig.y, w, h); }
       else if (d.type === 'draw') { const x = Math.min(d.start.x, p.x), y = Math.min(d.start.y, p.y), w = Math.abs(snap(p.x) - snap(d.start.x)), h = Math.abs(snap(p.y) - snap(d.start.y)); d.rect.setAttribute('x', snap(x)); d.rect.setAttribute('y', snap(y)); d.rect.setAttribute('width', w); d.rect.setAttribute('height', h); sizeTag(svg, d, snap(x), snap(y), w, h); }
       return;
@@ -2486,21 +2579,23 @@ function bindMap() {
     if (mapState.mode !== 'edit' || e.button !== 0 || mapState.drag) return;
     const p = pt(e);
     if (mapState.placing) {
-      const a = store.assets[mapState.placing]; mapState.placing = null;
-      if (a) { const step = pushUndo({ assets: [{ id: a.id, map: a.map || null }] }); save('assets', { ...a, map: { floor: mapState.floor, x: clamp(snap(p.x), MAP_W), y: clamp(snap(p.y), MAP_H) } }); undoToast(`${a.name} placed`, step); } else render();
+      const a = store.assets[mapState.placing]; mapState.placing = null; const at = isoView ? floorPt(raw(e)) : p;
+      if (a) { const step = pushUndo({ assets: [{ id: a.id, map: a.map || null }] }); save('assets', { ...a, map: { floor: mapState.floor, x: clamp(snap(at.x), MAP_W), y: clamp(snap(at.y), MAP_H), ...(a.map && a.map.facing ? { facing: a.map.facing } : {}) } }); undoToast(`${a.name} placed`, step); } else render();
       return;
     }
+    const turn = e.target.closest('[data-turn]'); if (turn) { e.preventDefault(); turnThing(turn.dataset.turn, 1); return; } // the selected thing's ⟳
     // Select, Door and Wide opening take a door out with a click (the toast can put it back); Draw room draws over doors and all
     const draw = mapState.tool === 'draw', door = !draw && e.target.closest('[data-door]');
     if (door) { saveMap({ doors: mapData().doors.filter(d => d.id !== door.dataset.door) }); undoToast('Door removed'); return; }
-    if (mapState.tool === 'door' || mapState.tool === 'wide') { placeDoor(p, mapState.tool === 'wide' ? 120 : 36); return; }
+    if (mapState.tool === 'door' || mapState.tool === 'wide') { placeDoor(isoView ? isoWallPoint(raw(e)) : p, mapState.tool === 'wide' ? 120 : 36); return; }
     const handle = !draw && e.target.closest('[data-handle]'), marker = !draw && e.target.closest('[data-asset]'), rm = !draw && e.target.closest('[data-room]');
     e.preventDefault(); try { svg.setPointerCapture(e.pointerId); } catch {}
-    const pid = e.pointerId;
+    const pid = e.pointerId, all = sel => [...svg.querySelectorAll(sel)];
     if (handle) mapState.drag = { type: 'resize', id: handle.dataset.handle, start: p, orig: { ...room(handle.dataset.handle) }, el: handle.closest('g'), pointerId: pid };
-    else if (marker) mapState.drag = { type: 'asset', id: marker.dataset.asset, start: p, orig: { x: Number(marker.dataset.x), y: Number(marker.dataset.y) }, el: marker, pointerId: pid };
-    else if (rm) { mapState.selected = rm.dataset.room; mapState.drag = { type: 'room', id: rm.dataset.room, start: p, orig: { ...room(rm.dataset.room) }, el: rm, lbl: svg.querySelector(`[data-label-for="${CSS.escape(rm.dataset.room)}"]`), pointerId: pid }; }
-    else { const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect'); rect.setAttribute('class', 'drawing'); rect.setAttribute('rx', '8'); $('#scratch').append(rect); mapState.selected = null; mapState.drag = { type: 'draw', start: p, rect, pointerId: pid }; }
+    else if (marker) { const id = marker.dataset.asset; mapState.drag = { type: 'asset', id, start: p, orig: { x: Number(marker.dataset.x), y: Number(marker.dataset.y) }, el: marker, els: all(`[data-asset="${CSS.escape(id)}"]`), pointerId: pid }; mapState.selected = null; mapState.thing = id; const th = svg.querySelector('[data-turn]'); if (th && th.dataset.turn !== id) th.remove(); } // pressed, a thing is selected (to turn); its handle goes along with a drag, another's goes
+    else if (rm) { const id = rm.dataset.room; mapState.selected = id; mapState.thing = null; mapState.drag = { type: 'room', id, start: p, orig: { ...room(id) }, el: rm, lbl: svg.querySelector(`[data-label-for="${CSS.escape(id)}"]`), els: [...all(`[data-room="${CSS.escape(id)}"], [data-handle="${CSS.escape(id)}"]`), ...all(`[data-label-for="${CSS.escape(id)}"]`)], pointerId: pid }; }
+    else { const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect'); rect.setAttribute('class', 'drawing'); rect.setAttribute('rx', '8'); $('#scratch', svg).append(rect); mapState.selected = null; mapState.thing = null; mapState.drag = { type: 'draw', start: p, rect, pointerId: pid }; }
+    if (marker) { const th = svg.querySelector(`[data-turn="${CSS.escape(marker.dataset.asset)}"]`); if (th) mapState.drag.els.push(th); }
     // preventDefault keeps focus in a name box, whose rename would then be lost when the redraw removes it: leave it now, so it
     // saves (against its own room, see the change handler). The drag is already set, so the save's redraw waits for pointerup.
     const ae = document.activeElement; if (ae && ae.dataset && ae.dataset.map && /^(INPUT|TEXTAREA)$/.test(ae.tagName)) ae.blur();
@@ -2528,7 +2623,7 @@ function bindMap() {
         await saveMap({ rooms: m.rooms.map(r => r.id === d.id ? nr : r), doors });
       } else render();
     }
-    else if (d.type === 'asset') { const a = store.assets[d.id]; const pos = { floor: mapState.floor, x: clamp(snap(d.orig.x + dx), MAP_W), y: clamp(snap(d.orig.y + dy), MAP_H) }; if (dx || dy || a.map.room) { pushUndo({ assets: [{ id: a.id, map: a.map || null }] }); await save('assets', { ...a, map: pos }); } else render(); }
+    else if (d.type === 'asset') { const a = store.assets[d.id]; const pos = { floor: mapState.floor, x: clamp(snap(d.orig.x + dx), MAP_W), y: clamp(snap(d.orig.y + dy), MAP_H), ...(a.map.facing ? { facing: a.map.facing } : {}) }; if (dx || dy) { pushUndo({ assets: [{ id: a.id, map: a.map || null }] }); await save('assets', { ...a, map: pos }); } else render(); } // a press without a move only selects it (to turn); pinning a room's thing takes a drag. Pinned, it keeps the way it faces
     else if (d.type === 'draw') {
       d.rect.remove();
       const cx = v => clamp(snap(v), MAP_W), cy = v => clamp(snap(v), MAP_H); // a drag that started in the margin still draws on the canvas
@@ -2780,15 +2875,16 @@ function placeDoor(p, w) {
 }
 // While a room is drawn or resized its size in feet stands in its middle, about 13 px tall on screen whatever the drawing's size
 function sizeTag(svg, d, x, y, w, h) {
-  if (!d.tag) { d.tag = document.createElementNS('http://www.w3.org/2000/svg', 'text'); d.tag.setAttribute('class', 'size-tag'); d.tag.setAttribute('text-anchor', 'middle'); d.tag.setAttribute('dominant-baseline', 'central'); $('#scratch', svg).append(d.tag); }
-  const m = svg.getScreenCTM(), u = m && m.a ? 1 / m.a : 1;
-  d.tag.style.fontSize = `${(13 * u).toFixed(1)}px`; d.tag.setAttribute('x', x + w / 2); d.tag.setAttribute('y', y + h / 2); d.tag.textContent = feetOf(w, h);
+  const top = $('#scratch-top', svg); // 3D: the tag stands upright over the projected middle
+  if (!d.tag) { d.tag = document.createElementNS('http://www.w3.org/2000/svg', 'text'); d.tag.setAttribute('class', 'size-tag'); d.tag.setAttribute('text-anchor', 'middle'); d.tag.setAttribute('dominant-baseline', 'central'); (top || $('#scratch', svg)).append(d.tag); }
+  const m = svg.getScreenCTM(), u = m && m.a ? 1 / m.a : 1, c = top ? isoP(x + w / 2, y + h / 2) : { X: x + w / 2, Y: y + h / 2 };
+  d.tag.style.fontSize = `${(13 * u).toFixed(1)}px`; d.tag.setAttribute('x', f1(c.X)); d.tag.setAttribute('y', f1(c.Y)); d.tag.textContent = feetOf(w, h);
 }
 // The selected room's card stands beside its piece on the drawing: right of it, else left, level with its top and inside the
 // drawing; when neither side has room (a wide piece on a narrow screen) it takes the right edge. On a phone it sits under the
 // drawing instead (styles.css), so it keeps no place of its own there.
 function placeRoomCard(svg, wrap) {
-  const c = wrap.querySelector(':scope > .map-room-card'), f = svg.querySelector('.room.sel .floor'); if (!c) return;
+  const c = wrap.querySelector(':scope > .map-room-card'), f = svg.querySelector('.room.sel .floor') || svg.querySelector('.marker.sel .foot, .marker.sel .pad'); if (!c) return; // a room piece's card, or a component's
   if (!f || getComputedStyle(c).position !== 'absolute') { c.style.left = c.style.top = ''; return; }
   const w = wrap.getBoundingClientRect(), s = svg.getBoundingClientRect(), r = f.getBoundingClientRect(), cw = c.offsetWidth, ch = c.offsetHeight, g = 12, lo = s.left - w.left + g, hi = s.right - w.left - g - cw;
   let left = r.right - w.left + g; if (left > hi) left = r.left - w.left - g - cw; if (left < lo) left = hi;
@@ -2808,11 +2904,19 @@ function refocusTool() {
 function bindEdit(svg, wrap) {
   if (mapState.editRo) { mapState.editRo.disconnect(); mapState.editRo = null; }
   refocusTool();
-  const card = mapState.mode === 'edit' && wrap.querySelector(':scope > .map-room-card'); if (!card) { mapState.cardFor = null; return; }
-  if (mapState.cardFor !== mapState.selected) { mapState.cardFor = mapState.selected; const foot = bottomCover(); if (getComputedStyle(card).position !== 'absolute' && card.getBoundingClientRect().bottom > innerHeight - foot) { card.style.scrollMarginBottom = `${foot + 8}px`; card.scrollIntoView({ block: 'nearest' }); } } // on a phone the card is under the drawing: a newly picked piece's card scrolls up just far enough to show whole, above the tab bar and +
-  placeRoomCard(svg, wrap);
-  const ro = mapState.editRo = new ResizeObserver(() => { if (wrap.isConnected) placeRoomCard(svg, wrap); else { ro.disconnect(); if (mapState.editRo === ro) mapState.editRo = null; } }); // the drawing scales with the window
+  if (mapState.mode !== 'edit') { mapState.cardFor = null; return; }
+  const card = wrap.querySelector(':scope > .map-room-card'), key = mapState.selected || mapState.thing;
+  if (!card) mapState.cardFor = null;
+  else if (mapState.cardFor !== key) { mapState.cardFor = key; const foot = bottomCover(); if (getComputedStyle(card).position !== 'absolute' && card.getBoundingClientRect().bottom > innerHeight - foot) { card.style.scrollMarginBottom = `${foot + 8}px`; card.scrollIntoView({ block: 'nearest' }); } } // on a phone the card is under the drawing: a newly picked piece's (or thing's) card scrolls up just far enough to show whole, above the tab bar and +
+  const fit = () => { sizeHandles(svg); if (card) placeRoomCard(svg, wrap); };
+  fit();
+  const ro = mapState.editRo = new ResizeObserver(() => { if (wrap.isConnected) fit(); else { ro.disconnect(); if (mapState.editRo === ro) mapState.editRo = null; } }); // the drawing scales with the window
   ro.observe(wrap);
+}
+// The handles drawn at a constant size on screen (turnHandle, the 3D resize handles): each scaled by the drawing units in a pixel
+function sizeHandles(svg) {
+  const m = svg.getScreenCTM(), u = m && m.a ? 1 / m.a : 1;
+  for (const g of svg.querySelectorAll('[data-at]')) g.setAttribute('transform', `translate(${g.dataset.at}) scale(${u.toFixed(3)})`);
 }
 // Delete a room piece at once; the toast's Undo brings it back, with the things that left the map when the room's last piece went
 async function deleteRoomPiece(piece) {
@@ -2837,11 +2941,11 @@ async function mapBackground(file) {
 document.addEventListener('click', async e => {
   const el = e.target.closest('[data-action^="map-"]'); if (!el) return;
   const a = el.dataset.action; const m = mapData();
-  if (a === 'map-mode') { mapState.mode = el.dataset.value; mapState.selected = null; mapState.placing = null; mapState.tool = null; mapState.cam = null; render(); }
+  if (a === 'map-mode') { mapState.mode = el.dataset.value; mapState.selected = null; mapState.thing = null; mapState.placing = null; mapState.tool = null; mapState.cam = null; render(); }
   else if (a === 'map-reset') { wholeFloor($('#map-svg'), el.parentElement); }
-  else if (a === 'map-tool') { const v = el.dataset.value; mapState.tool = v === 'select' || mapState.tool === v ? null : v; mapState.placing = null; if (mapState.tool) mapState.selected = null; render(); } // the active tool again is Select; another tool puts the room card away; focus stays on the tool (refocusTool)
+  else if (a === 'map-tool') { const v = el.dataset.value; mapState.tool = v === 'select' || mapState.tool === v ? null : v; mapState.placing = null; if (mapState.tool) mapState.selected = mapState.thing = null; render(); } // the active tool again is Select; another tool puts the room card away; focus stays on the tool (refocusTool)
   else if (a === 'map-view') { mapState.view = el.dataset.value; mapState.cam = null; mapState.reclear = true; try { localStorage.setItem('hb.mapview', mapState.view); } catch {} render(); }
-  else if (a === 'map-floor') { mapState.floor = el.dataset.id; mapState.selected = null; mapState.cam = null; render(); }
+  else if (a === 'map-floor') { mapState.floor = el.dataset.id; mapState.selected = null; mapState.thing = null; mapState.cam = null; render(); }
   else if (a === 'map-goto') { mapState.floor = el.dataset.floor; mapState.mode = 'view'; mapState.cam = null; mapState.focus = el.dataset.focus || null; }
   else if (a === 'map-add-floor') { const f = { id: uid(), name: `Floor ${m.floors.length + 1}` }; mapState.floor = f.id; saveMap({ floors: [...m.floors, f] }); const inp = $('[data-map="floor-name"]'); if (inp) { inp.focus(); inp.select(); } }
   else if (a === 'map-del-floor') { if (m.floors.length > 1 && confirm(`Delete ${floorName(mapState.floor)}?`)) { const bg = { ...m.bg }; delete bg[mapState.floor]; const floors = m.floors.filter(f => f.id !== mapState.floor); const doors = m.doors.filter(d => d.floor !== mapState.floor); mapState.floor = floors[0].id; await saveMap({ floors, bg, doors }); } }
@@ -2851,7 +2955,10 @@ document.addEventListener('click', async e => {
   else if (a === 'map-load-house') { await loadHouseLayout(); }
   else if (a === 'map-place') { mapState.placing = el.dataset.id; mapState.tool = null; mapState.mode = 'edit'; if (state.route.view !== 'map') location.hash = '#/map'; else { render(); const w = $('.map-wrap'), r = w && w.getBoundingClientRect(); if (r && (r.top < 0 || r.bottom > innerHeight)) w.scrollIntoView({ block: 'center' }); } } // Pin, in the list under the drawing, brings the drawing back into view to click on
   else if (a === 'map-place-cancel') { mapState.placing = null; render(); }
-  else if (a === 'map-unplace') { const as = store.assets[el.dataset.id]; if (as) { const step = pushUndo({ assets: [{ id: as.id, map: as.map || null }] }); const copy = { ...as }; delete copy.map; store.assets[as.id] = copy; const saving = save('assets', { ...copy, map: null }); undoToast(`${as.name} taken off the map`, step); await saving; } }
+  else if (a === 'map-unplace') { const as = store.assets[el.dataset.id]; if (as) await unplaceThing(as); }
+  else if (a === 'map-turn') { if (mapState.thing) await turnThing(mapState.thing, Number(el.dataset.value) || 1); } // focus stays on the button (refocusTool)
+  else if (a === 'map-face') { if (mapState.thing) await turnThing(mapState.thing, 0, el.dataset.value); }
+  else if (a === 'map-pick') { const id = el.dataset.id, off = mapState.thing === id; if (document.activeElement !== el) el.focus({ preventScroll: true }); Object.assign(mapState, { thing: off ? null : id, selected: null, tool: null, placing: null, refocus: off ? null : { a: 'map-turn', v: '1' } }); render(); if (off) { const b = $(`[data-action="map-pick"][data-id="${CSS.escape(id)}"]`); if (b) b.focus(); } } // from the list beside the drawing: the thing's card opens with focus on Turn right; picked again, it is let go
   else if (a === 'map-bg-remove') { const bg = { ...m.bg }; delete bg[mapState.floor]; const saving = saveMap({ bg }); undoToast('Floor plan image removed'); await saving; }
 });
 document.addEventListener('change', async e => {
@@ -2869,10 +2976,18 @@ document.addEventListener('change', async e => {
 });
 document.addEventListener('keydown', e => {
   if (state.route.view !== 'map' || mapState.mode !== 'edit' || mapState.drag || document.querySelector('dialog[open]')) return;
-  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
+  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName) || e.target.isContentEditable, plain = !typing && !e.ctrlKey && !e.metaKey && !e.altKey;
   if ((e.key === 'Delete' || e.key === 'Backspace') && mapState.selected && !typing) { e.preventDefault(); const piece = mapData().rooms.find(r => r.id === mapState.selected); if (piece) deleteRoomPiece(piece); else { mapState.selected = null; render(); } }
-  // Esc: out of a name box with its name put back (Enter or leaving the box saves), else out of a tool or a pin back to Select, else the room card shuts
-  if (e.key === 'Escape') { if (typing) { if (e.target.dataset.map) { if (e.target.tagName === 'INPUT') e.target.value = e.target.defaultValue; e.target.blur(); } } else if (mapState.placing || mapState.tool) { mapState.placing = null; mapState.tool = null; render(); } else if (mapState.selected) { mapState.selected = null; render(); } }
+  else if ((e.key === 'Delete' || e.key === 'Backspace') && mapState.thing && !typing) { e.preventDefault(); const as = store.assets[mapState.thing]; if (as && as.map) unplaceThing(as); }
+  // R turns the selected thing right (clockwise from above), Shift+R left; [ and ] select the previous, next thing on the floor, as when looking
+  if (plain && e.key.toLowerCase() === 'r' && mapState.thing) { e.preventDefault(); turnThing(mapState.thing, e.shiftKey ? -1 : 1); }
+  if (plain && (e.key === '[' || e.key === ']')) {
+    const placed = resolvePlaced(mapState.floor).filter(p => !p.lost); if (!placed.length) return; e.preventDefault();
+    const cur = placed.findIndex(p => p.a.id === mapState.thing), nx = cur < 0 ? (e.key === ']' ? 0 : placed.length - 1) : (cur + (e.key === ']' ? 1 : placed.length - 1)) % placed.length;
+    Object.assign(mapState, { thing: placed[nx].a.id, selected: null, tool: null, placing: null }); render();
+  }
+  // Esc: out of a name box with its name put back (Enter or leaving the box saves), else out of a tool or a pin back to Select, else the room (or thing) card shuts
+  if (e.key === 'Escape') { if (typing) { if (e.target.dataset.map) { if (e.target.tagName === 'INPUT') e.target.value = e.target.defaultValue; e.target.blur(); } } else if (mapState.placing || mapState.tool) { mapState.placing = null; mapState.tool = null; render(); } else if (mapState.selected || mapState.thing) { mapState.selected = null; mapState.thing = null; render(); } }
 });
 
 // ---------------------------------------------------------------- editor dialog
