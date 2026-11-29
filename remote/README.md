@@ -30,6 +30,10 @@ Set once with `npx wrangler secret put <NAME>` from this folder (it prompts for 
 
 ## Deploy
 
+A push to `main` that changes anything under `remote/` deploys by itself: `.github/workflows/deploy-connector.yml` installs, type-checks and runs `wrangler deploy`. It can also be run by hand from the repository's Actions tab (Deploy connector → Run workflow). It needs one repository secret, `CLOUDFLARE_API_TOKEN`: a Cloudflare API token made from the "Edit Cloudflare Workers" template (dash.cloudflare.com → My Profile → API Tokens), stored with `gh secret set CLOUDFLARE_API_TOKEN --repo dhumphre/HomeBase`, which prompts for the value. If the token expires or is revoked the workflow fails at its last step; make a new token and set the secret again.
+
+By hand, from this machine:
+
 ```powershell
 cd C:\Git\HomeBase\remote
 npm install

@@ -1,0 +1,41 @@
+# Deploys the hosted MCP connector (remote/, the Cloudflare Worker homebase-mcp) whenever a push to main changes it, so the phone
+# never runs an older version than the repo. Needs one repository secret, CLOUDFLARE_API_TOKEN (see remote/README.md, Deploy).
+# The Worker's own secrets (Google client, service account) live in Cloudflare and are untouched by a deploy.
+name: Deploy connector
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'remote/**'
+      - '.github/workflows/deploy-connector.yml'
+  workflow_dispatch: # the Run workflow button, to redeploy by hand
+
+# One deploy at a time, in push order; a newer push waits for the one in flight rather than racing it.
+concurrency:
+  group: deploy-connector
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: remote
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: remote/package-lock.json
+      - run: npm ci
+      # The type check stands in front of the deploy: a tool without a row in TOOLS, or any other type error, stops here.
+      - run: npx wrangler types
+      - run: npm run check
+      - run: npx wrangler deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
