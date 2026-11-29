@@ -11,6 +11,69 @@ import { getFirestore } from 'firebase-admin/firestore';
 
 export const COLLS = ['assets', 'log', 'schedule', 'todos', 'projects', 'pages'];
 export const TITLE = { assets: 'name', log: 'item', schedule: 'task', todos: 'name', projects: 'name', pages: 'title' };
+// Every field the site (app.js SCHEMA and its writes) and the tools read or write, per collection; id, created and updated are the server's.
+// The add and update tools refuse any other key, so a misspelt field (lastDoneMiles for lastMiles) cannot land where nothing reads it.
+// files: the site's attachments on assets, log entries, to-dos and projects, each { name, path, url, type, size, added }, the file
+// itself an object at path in Firebase Storage (the tools leave those objects alone). Keep identical to FIELDS in remote/src/lib.ts.
+export const FIELDS = {
+  assets: ['name', 'area', 'type', 'make', 'serial', 'year', 'purchased', 'life', 'odometer', 'odometerOn', 'specs', 'contact', 'manual', 'notes', 'map', 'parent', 'files'],
+  log: ['item', 'date', 'area', 'asset', 'cost', 'doneBy', 'mileage', 'notes', 'schedule', 'files'],
+  schedule: ['task', 'area', 'asset', 'every', 'unit', 'everyMiles', 'lastMiles', 'nextDue', 'lastDone', 'season', 'notes'],
+  todos: ['name', 'status', 'priority', 'due', 'area', 'asset', 'notes', 'doneOn', 'files'],
+  projects: ['name', 'status', 'started', 'liveUrl', 'repo', 'services', 'tags', 'summary', 'body', 'files'],
+  pages: ['title', 'area', 'body', 'slug'],
+};
+export const SERVER_FIELDS = ['id', 'created', 'updated'];
+// Words that mean a field without being spelt like it, checked before the spelling match, so a log entry's 'miles' means mileage, not files.
+// Keys are lower case with no separators (dueDate and due_date are both duedate). Keep identical to ALIASES in remote/src/lib.ts.
+const ALIASES = {
+  assets: { mileage: 'odometer', miles: 'odometer' },
+  log: { miles: 'mileage', odometer: 'mileage', odo: 'mileage' },
+  schedule: { mileage: 'lastMiles', miles: 'lastMiles', odometer: 'lastMiles', duedate: 'nextDue', due: 'nextDue', interval: 'every' },
+  todos: { done: 'status', completed: 'status', complete: 'status' },
+};
+// Hints shown in place of "did you mean": keys the site keeps inside map, and aliases that need a word on what goes where. Keys as in ALIASES.
+// The facing hint is the one message that differs from remote/src/lib.ts, on purpose: this server has a turn tool, the remote one merges map instead.
+const milesHint = 'lastMiles is the reading when it was last done; everyMiles is the miles between services';
+const doneHint = 'a finished to-do has status "done", with the date in doneOn';
+const ELSEWHERE = {
+  assets: { room: 'a room is kept inside map; place_on_map puts an asset in one', facing: 'facing is kept inside map as map.facing; use place_on_map with facing, or turn' },
+  schedule: { mileage: milesHint, miles: milesHint },
+  todos: { done: doneHint, completed: doneHint, complete: doneHint },
+};
+const own = (o, k) => o && Object.hasOwn(o, k) ? o[k] : undefined; // never Object.prototype's: a key named constructor is just unknown
+const normKey = s => String(s).toLowerCase().replace(/[^a-z0-9]/g, '');
+const editDistance = (a, b) => { let row = Array.from({ length: b.length + 1 }, (_, j) => j); for (let i = 1; i <= a.length; i++) { const next = [i]; for (let j = 1; j <= b.length; j++) next[j] = Math.min(row[j] + 1, next[j - 1] + 1, row[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1)); row = next; } return row[b.length]; };
+const within = (a, b) => { let i = 0; for (const ch of b) if (ch === a[i]) i++; return i === a.length; }; // a's letters appear in b, in order
+const prefixLen = (a, b) => { let i = 0; while (i < a.length && a[i] === b[i]) i++; return i; }; // how many starting letters a and b share
+// The known field a stray key most likely meant, comparing lower case without separators: an alias above; else a few edits away with the same
+// first letter (so miles is not files); one name starting the other, or whole inside it (pageSlug -> slug); or one name's letters in order inside
+// the other when both start alike and the shorter is half the longer or shares its first four letters (lastDoneMiles -> lastMiles, but not
+// intervalMonths -> item). Fewest edits wins; on a tie the field sharing more starting letters with the key (dueOn -> due, not doneOn;
+// state -> status, not started; lifeYears -> life, not year), then the longer, more specific name. null when nothing is close.
+export function nearestField(c, key) {
+  const k = normKey(key); const alias = own(own(ALIASES, c), k); if (alias) return alias;
+  let best = null, bestD = Infinity, bestP = -1;
+  for (const f of own(FIELDS, c) || []) {
+    const n = normKey(f), d = editDistance(k, n), p = prefixLen(k, n), long = Math.max(k.length, n.length), short = Math.min(k.length, n.length);
+    const inOrder = k[0] === n[0] && (short * 2 >= long || k.slice(0, 4) === n.slice(0, 4)) && (within(k, n) || within(n, k));
+    const close = (k[0] === n[0] && d <= Math.max(1, Math.floor(long / 3))) || (short >= 4 && (k.includes(n) || n.includes(k) || inOrder)) || (short >= 3 && (k.startsWith(n) || n.startsWith(k)));
+    if (close && (d < bestD || (d === bestD && (p > bestP || (p === bestP && f.length > best.length))))) { best = f; bestD = d; bestP = p; }
+  }
+  return best;
+}
+// Refuses data with keys that are not fields of collection c (naming each, the nearest field, and the valid ones) or that the server
+// keeps (id, created, updated). A null value is fine: it clears the field. Returns data unchanged when every key is known.
+export function checkFields(c, data) {
+  const known = FIELDS[checkColl(c)]; const keys = Object.keys(data || {});
+  const managed = keys.filter(k => SERVER_FIELDS.includes(k)), unknown = keys.filter(k => !known.includes(k) && !SERVER_FIELDS.includes(k));
+  if (!managed.length && !unknown.length) return data;
+  const why = k => { const moved = own(own(ELSEWHERE, c), normKey(k)); if (moved) return ` (${moved})`; const near = nearestField(c, k); return near ? ` (did you mean ${near}?)` : ''; };
+  const parts = [];
+  if (unknown.length) parts.push(`${c} has no field${unknown.length > 1 ? 's' : ''} ${unknown.map(k => `"${k}"${why(k)}`).join(', ')}.`);
+  if (managed.length) parts.push(`${managed.join(', ')} ${managed.length > 1 ? 'are' : 'is'} kept by the server and cannot be set; leave ${managed.length > 1 ? 'them' : 'it'} out of data.`);
+  throw new Error(`${parts.join(' ')} Nothing was saved. Fields of ${c}: ${known.join(', ')}.`);
+}
 export const keyPath = process.env.HB_SERVICE_ACCOUNT || join(homedir(), '.homebase', 'service-account.json');
 
 export const uid = () => randomUUID().replace(/-/g, '').slice(0, 20);

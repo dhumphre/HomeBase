@@ -7,15 +7,28 @@
 <meta name="description" content="A private logbook for the house, the cars and the projects: what was done, what is due, and where everything lives.">
 <meta name="theme-color" content="#f3f5f2" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#121715" media="(prefers-color-scheme: dark)">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="styles.css">
-<script src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.0.9/purify.min.js"></script>
+<!-- deferred: they download while the page parses and still run, in order, before app.js (a module script, which runs after them) -->
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.0.9/purify.min.js"></script>
 </head>
 <body>
+<!-- The theme chosen in Settings, before the boot wordmark paints (app.js waits on the Firebase modules, so it would come too late for that), and the browser bar with it: both theme-color metas take the page's background, read once styles.css is in. Each keeps its own colour in data-sys for System (app.js syncThemeColor). The only copy of this start-up step. -->
+<script>try { const t = localStorage.getItem('hb.theme'); if (t) { document.documentElement.dataset.theme = t; const bg = getComputedStyle(document.body).backgroundColor; for (const m of document.querySelectorAll('meta[name="theme-color"]')) { m.dataset.sys = m.content; m.content = bg; } } } catch {}</script>
 <div id="app" class="app" data-state="booting">
+
+  <!-- Shown until sign-in is known (styles.css shows it only while data-state="booting"; render() moves the state on) -->
+  <div id="boot" class="boot" role="status">
+    <div class="wordmark"><span class="mark"></span>Home Base</div>
+    <p class="boot-msg">Opening the logbook…</p>
+    <p class="boot-slow">Still opening. If this stays, check the connection and reload.</p>
+  </div>
 
   <!-- Signed-out landing -->
   <section id="landing" class="landing" hidden>
@@ -32,14 +45,21 @@
   <div id="shell" class="shell" hidden>
     <aside class="sidebar">
       <a class="wordmark" href="#/"><span class="mark"></span>Home Base</a>
-      <button class="search-trigger" type="button" data-action="find" aria-label="Search (Ctrl+K)"><span class="ico" aria-hidden="true">⌕</span><span class="lbl">Search</span><kbd>Ctrl K</kbd></button>
+      <button class="search-trigger" type="button" data-action="find" aria-label="Search (Ctrl+K)"><span class="ico" aria-hidden="true">⌕</span><svg class="ni" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="m15 15 5 5"/></svg><span class="lbl">Search</span><kbd>Ctrl K</kbd></button>
       <nav class="nav" id="nav"></nav>
       <div class="sidebar-foot">
         <button id="new-btn" class="btn primary small" type="button">+ New</button>
-        <div class="who"><span id="who"></span><button id="signout" class="link" type="button">sign out</button></div>
+        <button class="link keys-link" type="button" data-action="keys" aria-haspopup="dialog" aria-keyshortcuts="Shift+?">Keyboard shortcuts <kbd>?</kbd></button>
       </div>
     </aside>
     <main class="main" id="main" tabindex="-1"></main>
+    <!-- Phone navigation (760 px and below): tab bar filled by renderNav(), and a round + for the picker -->
+    <nav id="tabbar" class="tabbar" aria-label="Sections"></nav>
+    <button id="fab" class="fab" type="button" aria-label="New" title="New (N)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+    <!-- Shown while there is no signal (app.js setOffline); signed-in only, as it speaks of changes -->
+    <div id="offline" class="offline-chip" role="status" hidden>Offline, changes will sync</div>
+    <!-- After g: waiting for a section's letter (app.js goArm) -->
+    <div id="go-hint" class="go-hint" role="status" hidden><kbd>G</kbd><span>then a letter</span><span id="go-legend" class="go-legend"></span></div>
   </div>
 
   <!-- Generic editor dialog -->
@@ -50,8 +70,9 @@
       <footer>
         <button id="editor-delete" class="btn danger" type="button" hidden>Delete</button>
         <span class="spacer"></span>
+        <span class="save-hint" aria-hidden="true"><kbd>Ctrl</kbd> <kbd>Enter</kbd> saves</span>
         <button class="btn" type="button" data-close>Cancel</button>
-        <button class="btn primary" type="submit">Save</button>
+        <button id="editor-save" class="btn primary" type="submit" aria-keyshortcuts="Control+Enter Meta+Enter">Save</button>
       </footer>
     </form>
   </dialog>
@@ -61,6 +82,13 @@
     <h2>What are you adding?</h2>
     <div class="picker-grid" id="picker-grid"></div>
     <button class="btn" type="button" data-close>Cancel</button>
+  </dialog>
+
+  <!-- Phone: the sections that do not fit the tab bar -->
+  <dialog id="more-sheet" class="more-sheet" aria-labelledby="more-title">
+    <div class="grip" aria-hidden="true"></div>
+    <header><h2 id="more-title">More</h2><button class="icon" type="button" data-close aria-label="Close">×</button></header>
+    <nav id="more-list" class="more-list" aria-label="More sections"></nav>
   </dialog>
 
   <!-- Finder: search everything (Ctrl+K or /) -->
@@ -73,7 +101,48 @@
     </div>
     <div id="finder-chips" class="finder-chips" aria-label="Search one room"></div>
     <ul id="finder-results" class="finder-results" role="listbox" aria-label="Results"></ul>
-    <footer class="finder-foot"><span><kbd>↑</kbd><kbd>↓</kbd> move</span><span><kbd>Enter</kbd> show on map</span><span><kbd>Shift</kbd>+<kbd>Enter</kbd> open page</span><span><kbd>Tab</kbd> look inside a room</span></footer>
+    <footer class="finder-foot"><span><kbd>↑</kbd><kbd>↓</kbd> move</span><span id="finder-enter"><kbd>Enter</kbd> <b>show on map</b></span><span id="finder-alt"><kbd>Shift</kbd>+<kbd>Enter</kbd> <b>open page</b></span><span id="finder-tab" hidden><kbd>Tab</kbd> look inside this room</span></footer>
+  </dialog>
+
+  <!-- Keyboard shortcuts (?): every key the app answers to, by where it works; the Go to and New lists are filled from NAV and PICK_KEYS -->
+  <dialog id="keys" class="keys" aria-labelledby="keys-title">
+    <header><h2 id="keys-title">Keyboard shortcuts</h2><button class="icon" type="button" data-close aria-label="Close">×</button></header>
+    <div class="keys-body">
+      <section><h3>Anywhere</h3><dl>
+        <div><dt><kbd>/</kbd> or <kbd class="mod">Ctrl</kbd> <kbd>K</kbd></dt><dd>Search everything</dd></div>
+        <div><dt><kbd>N</kbd></dt><dd>Add something new</dd></div>
+        <div><dt><kbd>G</kbd> then a letter</dt><dd>Go to a section</dd></div>
+        <div><dt><kbd>?</kbd></dt><dd>This list</dd></div>
+        <div><dt><kbd>Esc</kbd></dt><dd>Close a dialog, menu or card</dd></div>
+      </dl></section>
+      <section><h3>Go to</h3><dl id="keys-go" class="pairs"></dl></section>
+      <section><h3>Log, task and to-do pages</h3><dl>
+        <div><dt><kbd>[</kbd> <kbd>]</kbd></dt><dd>Previous, next in the list</dd></div>
+      </dl></section>
+      <section><h3>Search</h3><dl>
+        <div><dt><kbd>↑</kbd> <kbd>↓</kbd></dt><dd>Move through the results</dd></div>
+        <div><dt><kbd>Enter</kbd></dt><dd>Show it on the map, or open it</dd></div>
+        <div><dt><kbd>Shift</kbd> <kbd>Enter</kbd></dt><dd>Open a thing's page; edit a to-do, task or log entry</dd></div>
+        <div><dt><kbd>Tab</kbd></dt><dd>Look inside the selected room</dd></div>
+        <div><dt><kbd>Backspace</kbd></dt><dd>In an empty box: search the whole house again</dd></div>
+      </dl></section>
+      <section><h3>In the New picker</h3><dl id="keys-new" class="pairs"></dl></section>
+      <section><h3>Editing</h3><dl>
+        <div><dt><kbd class="mod">Ctrl</kbd> <kbd>Enter</kbd></dt><dd>Save (the editor, and a page's text)</dd></div>
+        <div><dt><kbd>Esc</kbd></dt><dd>Close; asks first if anything changed</dd></div>
+        <div><dt><kbd>↑</kbd> <kbd>↓</kbd> <kbd>Enter</kbd></dt><dd>Pick from the asset list</dd></div>
+        <div><dt><kbd>←</kbd> <kbd>→</kbd></dt><dd>Switch Write and Preview</dd></div>
+      </dl></section>
+      <section><h3>Map</h3><dl>
+        <div><dt><kbd>[</kbd> <kbd>]</kbd></dt><dd>Previous, next component</dd></div>
+        <div><dt><kbd>Esc</kbd></dt><dd>Close the card, or the help</dd></div>
+      </dl></section>
+      <section><h3>Map, editing the layout</h3><dl>
+        <div><dt><kbd class="mod">Ctrl</kbd> <kbd>Z</kbd></dt><dd>Undo</dd></div>
+        <div><dt><kbd>Delete</kbd> or <kbd>Backspace</kbd></dt><dd>Remove the selected room piece</dd></div>
+        <div><dt><kbd>Esc</kbd></dt><dd>Back to Select, or let go of the selection</dd></div>
+      </dl></section>
+    </div>
   </dialog>
 
   <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>

@@ -5,8 +5,8 @@
 //   node tools/hb.mjs status                         what is overdue, due soon (by date or by miles), open; each car's odometer and next task
 //   node tools/hb.mjs ls <coll> [key=value ...]      assets | log | schedule | todos | projects | pages  (cars show their odometer)
 //   node tools/hb.mjs get <coll> <id or name> [--asset <name>]   (--asset: whose task, when both cars have one of that name; schedule only)
-//   node tools/hb.mjs add <coll> '<json>'            new document; '@file.json' reads it from a file
-//   node tools/hb.mjs set <coll> <id or name> '<json>' [--asset <name>]   merge fields into a document (e.g. set schedule "Oil and filter change" '{"everyMiles":6000,"lastMiles":58200}' --asset Legacy)
+//   node tools/hb.mjs add <coll> '<json>'            new document; '@file.json' reads it from a file; a key that is not a field of <coll> is refused
+//   node tools/hb.mjs set <coll> <id or name> '<json>' [--asset <name>]   merge fields into a document, refusing unknown keys as add does (e.g. set schedule "Oil and filter change" '{"everyMiles":6000,"lastMiles":58200}' --asset Legacy)
 //   node tools/hb.mjs rm <coll> <id or name> [--asset <name>]
 //   node tools/hb.mjs log "<what>" [--asset <name>] [--date YYYY-MM-DD] [--cost 120] [--mileage 48210] [--by "Dealer or shop"] [--notes "..."]
 //                                                    a mileage on a car's entry also moves its odometer forward
@@ -57,8 +57,8 @@ try {
     }
     case 'ls': { const c = hb.checkColl(rest[0]); const f = Object.fromEntries(rest.slice(1).map(x => x.split('='))); const rows = await hb.list(c, f); rows.forEach(r => console.log(line(c, r))); console.log(`${rows.length} ${c}`); break; }
     case 'get': show(await lookup(hb.checkColl(rest[0]), rest[1])); break;
-    case 'add': { const d = await hb.create(hb.checkColl(rest[0]), json(rest[1])); console.log(`Added ${rest[0]} ${d.id}`); break; }
-    case 'set': { const c = hb.checkColl(rest[0]); const r = await lookup(c, rest[1]); await hb.merge(c, r.id, json(rest[2])); console.log(`Updated ${c} ${r.id}`); break; }
+    case 'add': { const c = hb.checkColl(rest[0]); const d = await hb.create(c, hb.checkFields(c, json(rest[1]))); console.log(`Added ${rest[0]} ${d.id}`); break; }
+    case 'set': { const c = hb.checkColl(rest[0]); const data = hb.checkFields(c, json(rest[2])); const r = await lookup(c, rest[1]); await hb.merge(c, r.id, data); console.log(`Updated ${c} ${r.id}`); break; }
     case 'rm': { const c = hb.checkColl(rest[0]); const r = await hb.remove(c, await lookup(c, rest[1])); console.log(`Deleted ${c} ${r.id} (${r[hb.TITLE[c]]})`); break; }
     case 'log': { const d = warn(await hb.logWork({ item: rest[0], asset: opt.asset, date: opt.date, area: opt.area, cost: opt.cost, doneBy: opt.by, mileage: opt.mileage, notes: opt.notes })); console.log(`Logged "${d.item}" on ${d.date} (${d.id})${d.odometer ? `; odometer ${mi(d.odometer.miles)} as of ${d.odometer.on}` : ''}`); break; }
     case 'done': { const r = warn(await hb.complete(rest[0], { asset: opt.asset, date: opt.date, cost: opt.cost, mileage: opt.mileage, notes: opt.notes, doneBy: opt.by })); const next = [r.nextDue ? `due ${r.nextDue}` : null, r.nextAtMiles != null ? `at ${mi(r.nextAtMiles)}${r.milesLeft != null ? ` (${mi(r.milesLeft)} to go)` : ''}` : null].filter(Boolean).join(' or '); console.log(`Logged "${r.task}"${r.asset ? ` for ${r.asset}` : ''} on ${r.done}; next ${next || 'due: none (no interval)'}${r.odometer ? `; odometer ${mi(r.odometer.miles)} as of ${r.odometer.on}` : ''}`); break; }

@@ -4,6 +4,7 @@
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js';
 import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js';
 import { initializeFirestore, getFirestore, persistentLocalCache, collection, doc, getDoc, setDoc, deleteDoc, onSnapshot, writeBatch } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
+import { getStorage, ref as storageRef, uploadBytesResumable, getDownloadURL, deleteObject } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-storage.js';
 
 const FIREBASE_CONFIG = {
   apiKey: "AIzaSyAw57oCNI8tpI6Lqs7KdoyvI_MGPZDFnYY",
@@ -33,32 +34,68 @@ const dueLabel = s => { const n = daysUntil(s); if (n == null) return ['', 'm'];
 const by = (k, dir = 1) => (a, b) => ((a[k] ?? '') > (b[k] ?? '') ? 1 : (a[k] ?? '') < (b[k] ?? '') ? -1 : 0) * dir;
 
 let toastTimer;
-function toast(msg, isError = false) {
-  const t = $('#toast'); t.textContent = msg; t.className = 'toast' + (isError ? ' error' : ''); t.hidden = false;
-  clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, isError ? 5000 : Math.max(2200, Math.min(7000, msg.length * 45))); // long messages stay long enough to read
+// toast(msg), toast(msg, true) for an error, or toast(msg, { error, action: { label, run } }): an action shows as a button
+// (usually Undo) and keeps the toast up 6 s, longer while the pointer or focus is on it. { actions: [...] } offers several, Undo
+// first (dropFiles reads the first button as the Undo): they sit together, and on a narrow screen go under the message as a pair.
+function toast(msg, opt = false) {
+  const o = opt && typeof opt === 'object' ? opt : { error: !!opt }, acts = (o.actions || [o.action]).filter(a => a && a.run);
+  const t = $('#toast'); t.className = 'toast' + (o.error ? ' error' : '') + (acts.length ? ' has-act' : '') + (acts.length > 1 ? ' has-acts' : ''); t.hidden = false;
+  t.replaceChildren(Object.assign(document.createElement('span'), { textContent: msg }));
+  const ms = acts.length ? 6000 : o.error ? 5000 : Math.max(2200, Math.min(7000, msg.length * 45)); // long messages stay long enough to read
+  const arm = d => { clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, d); };
+  if (acts.length) {
+    const bs = acts.map(a => { const b = Object.assign(document.createElement('button'), { type: 'button', className: 'toast-act', textContent: a.label || 'Undo' });
+      b.onclick = () => { clearTimeout(toastTimer); const kb = document.activeElement === b; t.hidden = true; try { a.run(); } catch (e) { toast(`Couldn't ${(a.label || 'undo').toLowerCase()} (${e.message}).`, true); }
+        if (kb && (document.activeElement === b || document.activeElement === document.body)) $('#main').focus({ preventScroll: true }); }; return b; }); // the hidden button drops focus: the keyboard goes on from the page, not from nowhere
+    if (bs.length > 1) { const g = Object.assign(document.createElement('span'), { className: 'toast-acts' }); g.append(...bs); t.append(g); } else t.append(bs[0]);
+  }
+  t._hold = acts.length ? () => arm(2500) : null; // what letting go of it does: 2.5 s more
+  arm(ms);
 }
+// Held while the pointer or the focus is on it, until both have left. focusin/focusout (which bubble, unlike focus/blur) have no
+// on- properties, so these are listened for once here rather than set per toast.
+for (const ev of ['pointerenter', 'focusin', 'pointerleave', 'focusout']) $('#toast').addEventListener(ev, e => {
+  const t = e.currentTarget; if (!t._hold) return;
+  if (ev === 'pointerenter' || ev === 'focusin') clearTimeout(toastTimer);
+  else if (ev === 'pointerleave' ? !t.contains(document.activeElement) : !t.contains(e.relatedTarget) && !t.matches(':hover')) t._hold();
+});
+// A tick or a Mark done redraws its control away and the focus falls to the page: while the toast offers buttons, Tab (Shift+Tab)
+// goes to them first, not to the top of the page, many stops and six seconds from Undo. Focus on one keeps the toast up.
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Tab' || e.ctrlKey || e.altKey || e.metaKey || (document.activeElement && document.activeElement !== document.body) || $('dialog[open]')) return;
+  const bs = [...document.querySelectorAll('#toast:not([hidden]) .toast-act')]; if (!bs.length) return;
+  e.preventDefault(); bs[e.shiftKey ? bs.length - 1 : 0].focus();
+});
+// No signal: Firestore keeps edits on the device and sends them when it is back, so a chip says so instead of leaving the user
+// to wonder. The class on <html> lifts the toast above the chip.
+const setOffline = off => { document.documentElement.classList.toggle('is-offline', off); $('#offline').hidden = !off; };
+addEventListener('offline', () => setOffline(true)); addEventListener('online', () => setOffline(false));
+if (!navigator.onLine) setOffline(true);
+// Installable: sw.js keeps the app files so Home Base opens with no signal. A relative URL, as the live site sits under /HomeBase/.
+if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(e => console.warn('Service worker not registered:', e.message)));
 
 // ---------------------------------------------------------------- schema
 const AREAS = ['House', 'Car', 'Yard', 'Other'];
 const SCHEMA = {
-  assets: { one: 'Asset', many: 'Assets', title: 'name', blurb: 'A furnace, a car, a mower: anything you maintain.', fields: [
-    { k: 'name', l: 'Name', t: 'text', req: true, wide: true },
-    { k: 'area', l: 'Area', t: 'select', opts: AREAS },
-    { k: 'room', l: 'Room on the map', t: 'room' },
-    { k: 'parent', l: 'Installed in / part of', t: 'asset' },
-    { k: 'facing', l: 'Facing', t: 'facing' },
-    { k: 'type', l: 'Type', t: 'text', ph: 'Furnace, water heater, sedan' },
-    { k: 'make', l: 'Make / model', t: 'text' },
-    { k: 'serial', l: 'Serial / VIN', t: 'text' },
-    { k: 'year', l: 'Year', t: 'number' },
-    { k: 'purchased', l: 'Purchased', t: 'date' },
-    { k: 'life', l: 'Typical life (years)', t: 'number', ph: 'blank: typical for its kind' },
-    { k: 'odometer', l: 'Odometer (mi)', t: 'number', car: true, min: 1 },
-    { k: 'odometerOn', l: 'Odometer read on', t: 'date', car: true },
-    { k: 'specs', l: 'Specs', t: 'text', ph: 'Filter size, oil spec, tire size', wide: true },
-    { k: 'contact', l: 'Contact', t: 'text', ph: 'Plumber, dealer, warranty line', wide: true },
-    { k: 'manual', l: 'Manual URL', t: 'url', wide: true },
-    { k: 'notes', l: 'Notes (markdown)', t: 'md', wide: true } ] },
+  // g: the small heading an asset field sits under in the editor, in the order groups lists them
+  assets: { one: 'Asset', many: 'Assets', title: 'name', blurb: 'A furnace, a car, a mower: anything you maintain.', groups: ['Basics', 'Where it is', 'Purchase and life', 'Reference', 'Notes'], fields: [
+    { k: 'name', l: 'Name', t: 'text', req: true, wide: true, g: 'Basics' },
+    { k: 'area', l: 'Area', t: 'select', opts: AREAS, g: 'Basics' },
+    { k: 'room', l: 'Room on the map', t: 'room', g: 'Where it is' },
+    { k: 'parent', l: 'Installed in / part of', t: 'asset', g: 'Where it is' },
+    { k: 'facing', l: 'Facing', t: 'facing', g: 'Where it is' },
+    { k: 'type', l: 'Type', t: 'text', ph: 'Furnace, water heater, sedan', g: 'Basics' },
+    { k: 'make', l: 'Make / model', t: 'text', g: 'Basics' },
+    { k: 'serial', l: 'Serial / VIN', t: 'text', wide: true, g: 'Reference' },
+    { k: 'year', l: 'Year', t: 'number', g: 'Basics' },
+    { k: 'purchased', l: 'Purchased', t: 'date', g: 'Purchase and life' },
+    { k: 'life', l: 'Typical life (years)', t: 'number', ph: 'blank: typical for its kind', g: 'Purchase and life' },
+    { k: 'odometer', l: 'Odometer (mi)', t: 'number', car: true, min: 1, g: 'Purchase and life' },
+    { k: 'odometerOn', l: 'Odometer read on', t: 'date', car: true, g: 'Purchase and life' },
+    { k: 'specs', l: 'Specs', t: 'long', ph: 'Filter size, oil spec, tire size', wide: true, g: 'Reference' },
+    { k: 'contact', l: 'Contact', t: 'text', ph: 'Plumber, dealer, warranty line', wide: true, g: 'Reference' },
+    { k: 'manual', l: 'Manual URL', t: 'url', wide: true, g: 'Reference' },
+    { k: 'notes', l: 'Notes (markdown)', t: 'md', wide: true, g: 'Notes' } ] },
   log: { one: 'Log entry', many: 'Maintenance log', title: 'item', blurb: 'Something you did or had done.', fields: [
     { k: 'item', l: 'What was done', t: 'text', req: true, wide: true },
     { k: 'date', l: 'Date', t: 'date', req: true, def: today },
@@ -106,7 +143,7 @@ const SCHEMA = {
 const COLLS = Object.keys(SCHEMA);
 
 // ---------------------------------------------------------------- state
-const state = { user: null, owner: null, ready: false, route: { view: 'home', id: null }, filters: {}, editing: {} };
+const state = { user: null, owner: null, ready: false, route: { view: 'home', id: null }, filters: {}, editing: {}, odoWarn: null };
 const store = Object.fromEntries(COLLS.map(c => [c, {}]));
 const list = c => Object.values(store[c]);
 const assetName = id => (store.assets[id] || {}).name || '';
@@ -133,32 +170,59 @@ async function save(coll, data) {
   for (const k of Object.keys(clean)) if (clean[k] === undefined) delete clean[k];
   store[coll][id] = clean; // optimistic
   render();
-  try { await setDoc(userDoc(coll, id), clean); }
-  catch (e) { toast(`Couldn't save (${e.code || e.message}).`, true); }
+  // Not awaited: with the offline cache a write settles only once the server has it, and what follows (a toast and its Undo, the
+  // next page) must not wait for a connection. A refused write still says so when the answer comes.
+  setDoc(userDoc(coll, id), clean).catch(e => toast(`Couldn't save (${e.code || e.message}).`, true));
   return clean;
 }
-async function remove(coll, id) {
+// Delete at once, no "are you sure": the toast offers Undo, which puts the document back as it was. Nothing else is written with a
+// delete (parts, log entries and tasks that point at it keep their links), so the one document is all Undo has to bring back.
+// The toast does not wait for the server either (offline that is not until the device reconnects); a refused delete puts it back.
+// undone(doc): what the caller does after an Undo, like going back to the page the delete left.
+function remove(coll, id, undone) {
+  const gone = store[coll][id]; delete store[coll][id]; render();
+  deleteDoc(userDoc(coll, id)).catch(e => { if (gone && !store[coll][id]) { store[coll][id] = gone; render(); if (undone) undone(gone); } toast(`Couldn't delete (${e.code || e.message}).`, true); });
+  const name = gone && gone[SCHEMA[coll].title];
+  toast(name ? `Deleted “${name}”` : 'Deleted', gone ? { action: { label: 'Undo', run: () => { restore(coll, gone); toast(name ? `“${name}” is back` : 'Restored'); if (undone) undone(gone); } } } : false);
+  if (gone && Array.isArray(gone.files) && gone.files.length) dropFiles(gone.files); // its photos and files leave Storage once that Undo has passed
+}
+// Undo's write: the copy kept from before, word for word (same id, created and updated), so the record is as if nothing happened.
+// Like save(): on screen at once, settled with the server in the background.
+function restore(coll, d) {
+  store[coll][d.id] = d; render();
+  setDoc(userDoc(coll, d.id), d).catch(e => toast(`Couldn't undo (${e.code || e.message}).`, true));
+}
+// Undo's delete, for a record the undone action wrote (the log entry a Done added): gone without a toast of its own.
+function unwrite(coll, id) {
   delete store[coll][id]; render();
-  try { await deleteDoc(userDoc(coll, id)); toast('Deleted'); }
-  catch (e) { toast(`Couldn't delete (${e.code || e.message}).`, true); }
+  deleteDoc(userDoc(coll, id)).catch(e => toast(`Couldn't undo (${e.code || e.message}).`, true));
 }
 
+// Ready (state.ready: the skeletons give way, a kept scroll comes back) once every list and the map layout have answered once, a
+// failed one included, or the page keeps its skeleton for good; Home's drawing sits above the rest, so the layout counts too.
+// synced: the lists whose listener has delivered and not failed since. Only when all have may a file nobody lists leave Storage
+// (flushDrops): a list that did not load could be the one still listing it.
+const synced = new Set();
 function subscribeAll() {
   unsubscribeAll();
-  unsubs.push(onSnapshot(doc(db, 'users', dataUid(), 'map', 'layout'), snap => { store.map = snap.exists() ? snap.data() : null; render(); }, () => {}));
-  let pending = COLLS.length;
+  let pending = COLLS.length + 1, flushSoon = true;
+  const once = () => { let first = true; return () => { if (first) { first = false; if (--pending === 0) state.ready = true; } }; };
+  const mapIn = once();
+  unsubs.push(onSnapshot(doc(db, 'users', dataUid(), 'map', 'layout'), snap => { store.map = snap.exists() ? snap.data() : null; mapIn(); render(); }, () => { mapIn(); render(); }));
   for (const c of COLLS) {
+    const arrived = once();
     const u = onSnapshot(collection(db, 'users', dataUid(), c), snap => {
       const next = {};
       snap.forEach(d => { next[d.id] = d.data(); });
-      store[c] = next;
-      if (pending > 0 && --pending === 0) state.ready = true;
+      store[c] = next; synced.add(c);
+      arrived();
       render();
-    }, e => { toast(`Live sync stopped for ${c} (${e.code || e.message}).`, true); });
+      if (flushSoon && COLLS.every(x => synced.has(x))) { flushSoon = false; setTimeout(flushDrops, 4000); } // removals left from before (closed, offline, signed out); a few seconds, so the server's word can follow the cache's
+    }, e => { synced.delete(c); toast(`Live sync stopped for ${c} (${e.code || e.message}).`, true); arrived(); render(); });
     unsubs.push(u);
   }
 }
-function unsubscribeAll() { for (const u of unsubs) u(); unsubs = []; }
+function unsubscribeAll() { for (const u of unsubs) u(); unsubs = []; synced.clear(); }
 
 async function signIn() {
   const msg = $('#landing-msg'); msg.hidden = true;
@@ -183,7 +247,9 @@ async function signIn() {
   catch (e) { msg.textContent = `Sign-in failed (${e.code || e.message}).`; msg.hidden = false; }
 })();
 
+let authed = false; // sign-in is known (either way): until then render() leaves the boot wordmark up rather than flash the sign-in card
 onAuthStateChanged(auth, async user => {
+  authed = true;
   state.user = user; state.owner = null; state.ready = false;
   for (const c of COLLS) store[c] = {};
   store.map = null;
@@ -201,30 +267,171 @@ onAuthStateChanged(auth, async user => {
       const msg = $('#landing-msg'); msg.textContent = `${user.email || 'That account'} isn't on the household list, so there is nothing to show. Ask the owner to add it.`; msg.hidden = false;
       return;
     }
-    state.owner = owner; $('#who').textContent = user.displayName || user.email || ''; subscribeAll();
+    state.owner = owner; subscribeAll();
   }
   render();
 });
 
 // ---------------------------------------------------------------- markdown
+// [[Title]] or [[Title|shown text]] leads to the wiki page with that title, else to the asset, else the project, of that name (any
+// case, accents and spacing aside), so [[Water heater]] works with no page written for it. Nothing by that name: a missing link.
+const WIKI_RE = /\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g;
+const wikiKey = s => fnorm(s).trim().replace(/\s+/g, ' ');
+function wikiTarget(target) {
+  const k = wikiKey(target); if (!/[\p{L}\p{N}]/u.test(k)) return null; // [[ ]] or [[?]] is no name, not the name of a thing that has none (nor slugify's fallback "page")
+  const page = pageBySlug(slugify(target)); if (page) return { kind: 'pages', id: page.id, href: `#/pages/${page.slug || slugify(page.title)}` };
+  const a = list('assets').find(x => wikiKey(x.name) === k); if (a) return { kind: 'assets', id: a.id, href: `#/assets/${a.id}`, tip: `Asset: ${a.name}` };
+  const p = list('projects').find(x => wikiKey(x.name) === k); return p ? { kind: 'projects', id: p.id, href: `#/projects/${p.id}`, tip: `Project: ${p.name}` } : null;
+}
+// Each [[ ]] goes through marked as a placeholder and comes back as a link, so marked decides what is code: in a code span or block
+// (fenced, indented or typed as <code>) and inside a tag it is put back as written, and a link in a table row keeps its | out of the
+// cell split. links[i].live: it was drawn as a link (all mentionsOf counts). The label is marked inline, as when it went with the text.
+function wikiParse(text) {
+  const links = [], src = String(text).replace(/[]/g, '').replace(WIKI_RE, (raw, target, label) => `${links.push({ raw, target, label, to: wikiTarget(target) }) - 1}`);
+  const html = marked.parse(src, { gfm: true, breaks: true }).replace(/<code\b[\s\S]*?<\/code>|<[^>]*>|(\d+)/gi, (m, n) => {
+    if (n == null) return m.replace(/(\d+)/g, (_, i) => esc(links[i].raw));
+    const l = links[n], to = l.to; if (!to && !/[\p{L}\p{N}]/u.test(wikiKey(l.target))) return esc(l.raw); l.live = true; // [[ ]] or [[?]] names nothing: left as typed, not a link to slugify's "page"
+    return `<a class="wiki${to ? '' : ' missing'}" href="${esc(to ? to.href : `#/pages/${slugify(l.target)}`)}" data-title="${esc(l.target.trim())}"${to && to.tip ? ` title="${esc(to.tip)}"` : ''}>${marked.parseInline(esc(l.label || l.target), { gfm: true, breaks: true })}</a>`;
+  });
+  return { html, links };
+}
+// "Mentioned in" on an asset's or a project's page, and "Linked from" on a page: the pages, projects and asset notes whose [[links]]
+// lead to it as md() draws them (so a page titled the same as the asset takes the link, and the asset does not list it)
+function mentionsOf(kind, id) {
+  const to = t => String(t || '').includes('[[') && wikiParse(t).links.some(l => l.live && l.to && l.to.kind === kind && l.to.id === id);
+  const of = (coll, name, body, what, href) => list(coll).filter(x => !(coll === kind && x.id === id) && to(x[body])).map(x => ({ name: x[name], what, href: href(x) })).sort((p, q) => String(p.name).localeCompare(String(q.name)));
+  return [...of('pages', 'title', 'body', 'Page', p => `#/pages/${p.slug || slugify(p.title)}`), ...of('projects', 'name', 'body', 'Project', p => `#/projects/${p.id}`), ...of('assets', 'name', 'notes', 'Asset notes', a => `#/assets/${a.id}`)];
+}
 function md(text) {
   if (!text) return '';
-  const linked = String(text).replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (m, target, label) => {
-    const slug = slugify(target); const page = pageBySlug(slug);
-    return `<a class="wiki${page ? '' : ' missing'}" href="#/pages/${page ? page.slug : slug}" data-title="${esc(target.trim())}">${esc(label || target)}</a>`;
-  });
-  const html = marked.parse(linked, { gfm: true, breaks: true });
-  return DOMPurify.sanitize(html, { ADD_ATTR: ['target'] });
+  return DOMPurify.sanitize(shortLinks(wikiParse(text).html), { ADD_ATTR: ['target'] });
+}
+// A link whose text is its own address reads as host/…/last-part, with the whole address in the tooltip, so a list of manual
+// URLs fits a phone. Done before sanitizing, on an inert template.
+function shortLinks(html) {
+  if (!html.includes('://')) return html;
+  const t = document.createElement('template'); t.innerHTML = html; const bare = s => s.replace(/^https?:\/\//i, '').replace(/\/$/, '');
+  for (const a of t.content.querySelectorAll('a[href]')) {
+    const href = a.getAttribute('href'); if (!/^https?:\/\//i.test(href) || a.children.length || bare(a.textContent.trim()) !== bare(href)) continue;
+    try {
+      const u = new URL(href); const seg = u.pathname.split('/').filter(Boolean); let last = seg.length ? seg[seg.length - 1] : ''; try { last = decodeURIComponent(last); } catch {}
+      a.textContent = [u.hostname.replace(/^www\./, ''), seg.length > 1 ? '…' : '', last].filter(Boolean).join('/') + (u.search ? '?…' : ''); a.title = a.title ? `${a.title}\n${href}` : href; // keep a title the author gave
+    } catch {}
+  }
+  return t.innerHTML;
 }
 
 // ---------------------------------------------------------------- routing
-function parseHash() {
-  const h = location.hash.replace(/^#\/?/, '');
-  const [view = 'home', ...rest] = h.split('/');
-  return { view: view || 'home', id: rest.length ? decodeURIComponent(rest.join('/')) : null };
+// A list's filters ride in the hash's query, so a reload, Back and a copied link show the same list: #/log?area=Car&q=oil. Each list
+// names the keys it keeps, in URL order, and what each may hold: one of a fixed set, an asset that still exists, or any text.
+// Anything else is dropped, and so is a default, so a plain #/log stays plain. A hash with a query, even an empty one (#/todos? from
+// a Home tile), sets that list's filters exactly, and so does any hash Back, Forward or a reload lands on (the hash was kept in step
+// while that entry was current, so plain there means no filter); a new entry with a plain hash keeps the filters in memory and the
+// hash is rewritten to show them, so a sidebar link back to a list does not wipe its filter. A new list (or a new filter key) joins
+// by adding its line here; a key without one stays in memory only, and the hash leaves it alone.
+const HASH_FILTERS = {
+  log: { area: AREAS, asset: 'asset', by: 'text', q: 'text' },
+  schedule: { area: AREAS, when: ['overdue', 'soon', 'setup'], asset: 'asset', group: ['season'], q: 'text' },
+  todos: { area: [...AREAS, 'Projects'], q: 'text' },
+  assets: { area: AREAS, group: ['room'], q: 'text' },
+  pages: { q: 'text' },
+  costs: { year: 'text' } // a year, or COST_UNDATED; costs() ignores one that has no costs
+};
+// a filter value the list would use, or '' (an asset id is only checked once the data is in: before that, nothing is known)
+const filterOk = (kind, v) => typeof v !== 'string' || !v ? '' : Array.isArray(kind) ? (kind.includes(v) ? v : '') : kind === 'asset' && state.ready && !store.assets[v] ? '' : v;
+const readFilters = (view, p) => { const out = {}; for (const [k, kind] of Object.entries(HASH_FILTERS[view])) { const v = filterOk(kind, p.get(k)); if (v) out[k] = v; } return out; };
+const filterQuery = view => { const f = state.filters[view] || {}, p = new URLSearchParams(); for (const [k, kind] of Object.entries(HASH_FILTERS[view])) { const v = filterOk(kind, f[k]); if (v) p.set(k, v); } return p.toString(); };
+const urlFilters = (view, query) => { const f = { ...state.filters[view] }; for (const k in HASH_FILTERS[view]) delete f[k]; return { ...f, ...readFilters(view, new URLSearchParams(query || '')) }; }; // the keys the hash owns, exactly
+// The hash in parts: path ('log/abc'), view, id (decoded; a bad escape is kept as typed rather than stopping the app) and the query
+// (null when there is no '?'). Ids and slugs never hold a '?', so a query never leaks into one.
+function hashParts() {
+  const raw = location.hash.replace(/^#\/?/, ''), i = raw.indexOf('?'), path = i < 0 ? raw : raw.slice(0, i);
+  const [view = 'home', ...rest] = path.split('/'); let id = null;
+  if (rest.length) { id = rest.join('/'); try { id = decodeURIComponent(id); } catch {} }
+  return { path, view: view || 'home', id, query: i < 0 ? null : raw.slice(i + 1) };
 }
-window.addEventListener('hashchange', () => { state.route = parseHash(); render(); window.scrollTo(0, 0); const main = $('#main'); if (main && !$('#editor').open) main.focus({ preventScroll: true }); });
-state.route = parseHash();
+function parseHash(known) { // known: an entry seen before (Back, Forward), whose hash is the list's filters even when plain
+  const { view, id, query } = hashParts();
+  if ((query != null || known) && !id && HASH_FILTERS[view]) state.filters[view] = urlFilters(view, query);
+  return { view, id };
+}
+// After a render the hash says what the list shows, rewritten in place (no history entry, no hashchange). While a search box is
+// typed in, only once typing pauses or the box is left, so a word is one write rather than one a key (Safari refuses more than
+// 100 in 30 s). Nothing is written while the hash already names another place: a move is on its way (location.hash changes at
+// once, hashchange runs later) and must not be overwritten. want/got: a hash the browser spells its own way is written once.
+// at: the hash as last seen here (popstate below).
+const hashSync = { t: 0, want: '', got: '', at: location.hash, late: {} };
+// late: an entry left before its write came (Back from the box, a reload: neither can rewrite the entry being left), by entry key in
+// sessionStorage too; its hash is put right on the way back to it.
+try { hashSync.late = JSON.parse(sessionStorage.getItem('hb.late') || '{}') || {}; } catch {}
+const lateSave = () => { try { sessionStorage.setItem('hb.late', JSON.stringify(hashSync.late)); } catch {} };
+function noteLate() { const r = state.route; if (!hashSync.t || r.id || !HASH_FILTERS[r.view]) return; const qs = filterQuery(r.view); hashSync.late[scrollMemo.key] = `#/${r.view}${qs ? `?${qs}` : ''}`; lateSave(); }
+function takeLate(k) { const h = k && hashSync.late[k]; if (!h) return; delete hashSync.late[k]; lateSave(); try { history.replaceState(history.state, '', h); } catch {} }
+function syncHash() {
+  clearTimeout(hashSync.t); hashSync.t = 0;
+  const h = hashParts(), { view, id } = state.route;
+  if (id || !HASH_FILTERS[view] || h.view !== view || h.id !== id) return; // a detail page, a page without filters, or a move under way
+  if (hashSync.late[scrollMemo.key]) { delete hashSync.late[scrollMemo.key]; lateSave(); } // the entry is written now (back from the bfcache after a pagehide)
+  const qs = filterQuery(view), want = `#/${h.path}${qs ? `?${qs}` : ''}`;
+  if (want === location.hash || (want === hashSync.want && location.hash === hashSync.got)) return;
+  try { history.replaceState(history.state, '', want); hashSync.want = want; hashSync.got = hashSync.at = location.hash; } catch {}
+}
+const typingFilter = () => { const a = document.activeElement; return !!a && a.matches('input[data-filter]'); };
+document.addEventListener('focusout', e => { if (hashSync.t && !keep.swapping && e.target.matches && e.target.matches('input[data-filter]')) syncHash(); }); // left the box: write now, before a click moves on
+
+// Back and Forward land where the page was left, and a reload where it was. Each history entry gets a key in history.state (a new
+// entry, from a link or location.hash, arrives with none), and scrollY is kept under that key, in sessionStorage too. A new entry
+// starts at the top, as before. A kept position goes back once, after the render that follows the move, or, when the data is not
+// in yet (a reload), after the first render that has it; later snapshots leave the scroll alone.
+try { history.scrollRestoration = 'manual'; } catch {}
+const scrollMemo = { key: '', at: {}, pending: null, t: 0 };
+try { scrollMemo.at = JSON.parse(sessionStorage.getItem('hb.scroll') || '{}') || {}; } catch {}
+const entryKey = () => { const st = history.state && typeof history.state === 'object' ? history.state : null; if (st && st.hb) return st.hb; const k = `e${uid().slice(0, 12)}`; try { history.replaceState({ ...(st || {}), hb: k }, ''); } catch {} return k; };
+function saveScroll() {
+  const m = scrollMemo; if (!m.key) return; delete m.at[m.key]; m.at[m.key] = Math.round(scrollY); // re-added, so the trim below keeps the entries used last
+  const ks = Object.keys(m.at); for (const k of ks.slice(0, Math.max(0, ks.length - 80))) delete m.at[k]; // the last 80 entries are plenty
+  try { sessionStorage.setItem('hb.scroll', JSON.stringify(m.at)); } catch {}
+}
+const applyScroll = () => { const m = scrollMemo; if (m.pending == null || (m.pending && !state.ready)) return; const y = m.pending; m.pending = null; window.scrollTo(0, y); };
+addEventListener('scroll', () => { if (!scrollMemo.t) scrollMemo.t = setTimeout(() => { scrollMemo.t = 0; saveScroll(); }, 200); }, { passive: true });
+addEventListener('pagehide', () => { noteLate(); saveScroll(); }); // a word still waiting for its write is kept for the reload
+// What render() does last: the tab's title, the hash's filters and, once, the scroll a move brought back.
+function settleRoute(view, id) {
+  document.title = pageTitle(view, id);
+  if (typingFilter()) { clearTimeout(hashSync.t); hashSync.t = setTimeout(syncHash, 400); } else syncHash();
+  hashSync.at = location.hash; applyScroll();
+}
+// The tab says where you are: a record's own name on its page ("Furnace · Home Base"), a list's name on a list.
+function pageTitle(view, id) {
+  const s = SCHEMA[view]; if (view === 'home') return 'Home Base';
+  let name = s ? s.many : view[0].toUpperCase() + view.slice(1);
+  if (id && s) { const d = view === 'pages' ? pageBySlug(id) : store[view][id]; name = d ? String(d[s.title] || '').trim() || s.one : view === 'pages' ? id.replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase()) : state.ready ? 'Not found' : name; } // a wiki link to a page not yet written is named as its page is
+  return `${name} · Home Base`;
+}
+window.addEventListener('hashchange', () => {
+  saveScroll(); // the page being left, before the new one changes the height
+  noteLate(); clearTimeout(hashSync.t); hashSync.t = 0;
+  const back = history.state && typeof history.state === 'object' && history.state.hb; takeLate(back);
+  state.route = parseHash(!!back); state.odoWarn = null; scrollMemo.key = back || entryKey();
+  scrollMemo.pending = back ? scrollMemo.at[back] ?? 0 : 0; // Back or Forward: where it was; a new entry: the top
+  render(); applyScroll(); hashSync.at = location.hash;
+  const main = $('#main'); if (main && !$('#editor').open) main.focus({ preventScroll: true });
+});
+// Back or Forward between two entries with the same hash fires popstate but no hashchange (a script set a list's plain hash while
+// the hash carried its filters). Same list, same filters: only the entry changes, so its scroll comes back and saves go under it.
+addEventListener('popstate', () => {
+  const k = history.state && typeof history.state === 'object' && history.state.hb; if (!k || k === scrollMemo.key || location.hash !== hashSync.at) return; // a different hash: hashchange follows
+  saveScroll(); scrollMemo.key = k; scrollMemo.pending = scrollMemo.at[k] ?? 0; applyScroll();
+});
+// A list's own link (the sidebar's Log while on the Log) is a plain #/log while the hash may carry the list's filters: followed, it
+// would push a second entry for the same page. Like tapping the current tab, it goes back to the top instead.
+document.addEventListener('click', e => {
+  const a = e.target.closest && e.target.closest('a[href^="#/"]'); if (!a || e.defaultPrevented || e.button || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+  const href = a.getAttribute('href'); if (href.includes('?') || href.slice(2) !== hashParts().path) return;
+  e.preventDefault(); window.scrollTo(0, 0);
+});
+scrollMemo.key = entryKey(); takeLate(scrollMemo.key); state.route = parseHash(); hashSync.at = location.hash;
+scrollMemo.pending = scrollMemo.at[scrollMemo.key] ?? null; // a reload: back where it was once the data is in
 
 const NAV = [
   ['home', 'Home', '⌂'], ['map', 'Map', 'M'], ['log', 'Log', 'L'], ['schedule', 'Schedule', 'S'], ['todos', 'To-dos', 'T'],
@@ -234,29 +441,204 @@ const NAV = [
 // ---------------------------------------------------------------- render
 function render() {
   const appEl = $('#app');
-  if (!state.user) { appEl.dataset.state = 'out'; $('#landing').hidden = false; $('#shell').hidden = true; return; }
+  if (!state.user) { if (!authed) return; appEl.dataset.state = 'out'; $('#landing').hidden = false; $('#shell').hidden = true; return; }
   if (mapState.drag) { if (state.route.view === 'map') { mapState.pendingRender = true; return; } mapState.drag = null; mapState.pendingRender = false; } // never re-render mid-drag; leaving the map drops the drag
   appEl.dataset.state = 'in'; $('#landing').hidden = true; $('#shell').hidden = false;
   renderNav();
   const { view, id } = state.route;
-  const views = { home, map, log, schedule, todos, assets, projects, pages, settings };
+  const views = { home, map, log, costs, schedule, todos, assets, projects, pages, settings };
   const fn = views[view] || home;
-  const ta0 = $('#page-editor'); const draft = ta0 ? { id: state.editing.page, value: ta0.value, s: ta0.selectionStart, e: ta0.selectionEnd, focused: document.activeElement === ta0 } : null; // a live update must not wipe what is being typed
-  $('#main').innerHTML = fn(id); $('#main').classList.toggle('wide', view === 'map');
-  if (draft && state.editing.page === draft.id) { const ta = $('#page-editor'); if (ta) { ta.value = draft.value; if (draft.focused) { ta.focus(); ta.setSelectionRange(draft.s, draft.e); } } }
+  const main = $('#main'), html = state.ready ? fn(id) : skeleton(view, id), kept = keepState(main); // a live update must not wipe what is being typed
+  keep.swapping = true; main.innerHTML = html; keep.swapping = false; main.classList.toggle('wide', view === 'map');
+  restoreState(main, kept);
   if (view === 'map') bindMap();
   const svc = $('[data-svc-filter]'); if (svc && svc.value) applySvcFilter(svc); // a live update keeps the history filtered
-  document.title = `${view === 'home' ? 'Home Base' : (SCHEMA[view] ? SCHEMA[view].many : view[0].toUpperCase() + view.slice(1)) + ' · Home Base'}`;
+  settleRoute(view, id); // the tab's title, the filters in the hash, the scroll Back brings back
 }
 
+// Until the first snapshots are in (state.ready) a route shows its outline in bars, not zeros and "Nothing due". A section's name
+// is known without data, so its heading shows at once (a detail page's is not). Each snapshot rebuilds #main, so the fade-in and
+// the pulse take their timing from a clock kept across rebuilds (negative delays), or every rebuild would start them over.
+const skel = { t0: 0, map: null };
+const hadMap = () => { try { return localStorage.getItem('hb.homemap') !== '0'; } catch { return true; } }; // homeModel() notes it; unknown (first visit, new device) draws the sheet
+function skeleton(view, id) {
+  const now = performance.now(); if (!$('#main > .skel')) skel.t0 = now;
+  const v = NAV.some(n => n[0] === view) || view === 'costs' ? view : 'home', bar = w => `<span class="sk" style="width:${w}"></span>`; // costs: a view render() knows that the sidebar does not list
+  const rows = n => `<ul class="rows">${Array.from({ length: n }, (_, i) => `<li>${bar(`${[58, 42, 66, 50, 36, 62][i % 6]}%`)}<span class="spacer"></span>${bar('12%')}</li>`).join('')}</ul>`;
+  const card = n => `<section class="card"><header>${bar('34%')}</header>${rows(n)}</section>`;
+  const title = id ? bar('min(420px, 60vw)') : v === 'home' ? 'Home Base' : esc(SCHEMA[v] ? SCHEMA[v].many : navLabel(v));
+  const eyebrow = id ? '' : v === 'home' ? new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }) : bar('120px');
+  const tile = `<div class="tile"><div class="n">${bar('2.2ch')}</div><div class="l">${bar('72%')}</div></div>`;
+  const body = id ? `<div class="grid">${card(5)}${card(3)}</div>`
+    : v === 'home' ? `${hadMap() ? '<div class="sk-sheet home"></div>' : ''}<div class="tiles">${tile.repeat(4)}</div><div class="grid">${card(6)}${card(6)}${card(5)}${card(5)}</div>`
+    : v === 'map' ? '<div class="sk-sheet map"></div>'
+    : v === 'settings' ? `<div class="grid">${card(1)}${card(2)}${card(4)}</div>`
+    : v === 'costs' ? `<div class="tiles">${tile.repeat(2)}</div>${card(5)}<div class="cost-grid alone">${card(4)}${card(6)}</div>` // the two totals, by year, then by area over by asset
+    : `<div class="toolbar">${bar('min(360px, 100%)')}${bar('min(420px, 100%)')}${bar('min(200px, 100%)')}</div>${card(8)}`; // the search box, the area buttons and a select, wrapping as they do
+  return `<div class="skel" aria-busy="true" style="--sk-in:${Math.round(skel.t0 + 200 - now)}ms;--sk-t:${-Math.round(now % 2800)}ms">
+    ${id || v === 'costs' ? `<div class="crumbs">${bar(id ? '140px' : '3em')}</div>` : ''}<div class="page-head"><div>${eyebrow ? `<span class="eyebrow">${eyebrow}</span>` : ''}<h1>${title}</h1></div><div class="actions">${v === 'settings' ? '' : bar(v === 'home' && !id ? '196px' : '110px')}</div></div>
+    ${body}<p class="vh">Loading the logbook…</p></div>`; // read where the content will be; not a live region, or each rebuild would say it again
+}
+
+// Every snapshot (another device, or Claude through the MCP tools) rebuilds #main under whoever is typing. So the box being typed
+// in keeps its text, caret and scroll, a box edited and left keeps its text, <details data-keep="key"> keeps open or shut for the
+// session, and an element with data-keep-scroll="key" keeps its scroll. Boxes and scroll carry over only within the same route.
+const keep = { open: new Map(), route: null, swapping: false }; // swapping: a focused box removed by the rebuild blurs, which is not leaving it
+const routeKey = () => `${state.route.view}/${state.route.id || ''}`;
+const keepable = el => /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) && !/^(checkbox|radio|file|button|submit|reset|image|hidden)$/.test(el.type);
+// A name for a box that survives the rebuild: data-keep, its id, or the attributes the app's own handlers already key on.
+function keepKey(el) {
+  const d = el.dataset, odo = el.closest('form[data-odo]');
+  return d.keep || (el.id && `#${el.id}`) || (d.filter && `filter:${d.filter}:${d.key}`) || (d.svcFilter && `svc:${d.svcFilter}`) || (odo && `odo:${odo.dataset.odo}`) || (d.map && `map:${d.map}:${d.id || ''}`) || (el.name && `name:${el.name}`) || '';
+}
+// Chrome fires change (then blur) on a typed-in box as the rebuild removes it, which would save a half-typed room name from inside
+// render(). Swallow it: the restored box fires change itself when it is really left (restoreState).
+window.addEventListener('change', e => { if (keep.swapping) e.stopImmediatePropagation(); }, true);
+function keepState(main) {
+  const out = { focus: null, values: [], scroll: [] };
+  for (const d of main.querySelectorAll('details[data-keep]')) keep.open.set(d.dataset.keep, d.open);
+  if (keep.route !== routeKey()) return out;
+  const act = document.activeElement;
+  if (act && act.dataset && act.dataset.keepFocus && main.contains(act)) out.btn = act.dataset.keepFocus; // a button the keyboard is on (data-keep-focus="key") keeps focus too
+  out.here = [...main.querySelectorAll('details[data-keep-here][open]')].map(d => d.dataset.keepHere); // a menu left open (a row's ⋯) stays open through a redraw of the same page, never into a later visit
+  for (const el of main.querySelectorAll('input, textarea, select')) {
+    const k = keepable(el) && keepKey(el); if (!k) continue;
+    if (el === act) out.focus = { k, value: el.value, s: el.selectionStart, e: el.selectionEnd, dir: el.selectionDirection, top: el.scrollTop };
+    else if (el.tagName !== 'SELECT' && el.value !== el.defaultValue) out.values.push([k, el.value]); // typed into, then left
+  }
+  for (const el of main.querySelectorAll('[data-keep-scroll]')) out.scroll.push([el.dataset.keepScroll, el.scrollTop]);
+  return out;
+}
+function restoreState(main, kept) {
+  keep.route = routeKey();
+  for (const d of main.querySelectorAll('details[data-keep]')) if (keep.open.has(d.dataset.keep)) d.open = keep.open.get(d.dataset.keep);
+  for (const [k, top] of kept.scroll) { const el = main.querySelector(`[data-keep-scroll="${CSS.escape(k)}"]`); if (el) el.scrollTop = top; }
+  for (const k of kept.here || []) { const d = main.querySelector(`details[data-keep-here="${CSS.escape(k)}"]`); if (d) { d.open = true; if (d.matches('.row-menu')) placeMenu(d); } } // before focus, so a button inside can take it back
+  if (kept.btn) { const b = main.querySelector(`[data-keep-focus="${CSS.escape(kept.btn)}"]`); if (b) b.focus({ preventScroll: true }); }
+  if (!kept.focus && !kept.values.length) return;
+  const boxes = new Map(); for (const el of main.querySelectorAll('input, textarea, select')) { const k = keepable(el) && keepKey(el); if (k && !boxes.has(k)) boxes.set(k, el); }
+  const put = (el, v) => { if (el.tagName !== 'SELECT' || [...el.options].some(o => o.value === v)) el.value = v; };
+  for (const [k, v] of kept.values) { const el = boxes.get(k); if (el) put(el, v); }
+  const f = kept.focus, el = f && boxes.get(f.k); if (!el) return;
+  put(el, f.value); el.focus({ preventScroll: true });
+  if (f.s != null) try { el.setSelectionRange(f.s, f.e, f.dir || 'none'); } catch {} // number and date boxes have no caret to set
+  el.scrollTop = f.top;
+  // A value set from script never fires change on blur, so a rename typed across a rebuild would never save: fire it by hand.
+  if (el.tagName !== 'SELECT' && el.value !== el.defaultValue) { let fired = false; el.addEventListener('change', () => { fired = true; }, { once: true }); el.addEventListener('blur', () => { if (!fired && !keep.swapping && el.value !== el.defaultValue) el.dispatchEvent(new Event('change', { bubbles: true })); }, { once: true }); }
+}
+
+// On a phone (760 px and below) the sidebar's links give way to a tab bar for the four places used most, and More opens a sheet
+// with the rest. Line icons, drawn in currentColor so they follow the theme.
+const TABS = ['home', 'map', 'schedule', 'todos'], MORE = ['log', 'costs', 'assets', 'projects', 'pages', 'settings']; // costs: not in the sidebar, where the Log's header links to it
+const NAV_ICO = {
+  home: '<path d="M4 10.5 12 4l8 6.5V20h-5.5v-5.5h-5V20H4z"/>',
+  map: '<path d="M9 4.5 3.5 6.8v12.7L9 17.2l6 2.3 5.5-2.3V4.5L15 6.8zM9 4.5v12.7M15 6.8v12.7"/>',
+  schedule: '<rect x="4" y="5.5" width="16" height="14.5" rx="2"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/>',
+  todos: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="m8.5 12.2 2.4 2.4 4.6-5"/>',
+  more: '<circle cx="5.5" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="18.5" cy="12" r="1.6" fill="currentColor"/>',
+  log: '<rect x="5" y="3.5" width="14" height="17" rx="2"/><path d="M9 8h6M9 12h6M9 16h3.5"/>',
+  costs: '<path d="M4 20h16M6.5 20v-6M11 20V9M15.5 20v-8.5M20 20V5"/>',
+  assets: '<path d="M12 3.5 20 8v8l-8 4.5L4 16V8zM4 8l8 4.5L20 8M12 12.5v8"/>',
+  projects: '<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>',
+  pages: '<path d="M7 3.5h7l4.5 4.5v11a1.5 1.5 0 0 1-1.5 1.5H7A1.5 1.5 0 0 1 5.5 19V5A1.5 1.5 0 0 1 7 3.5zM14 3.5V8h4.5"/>',
+  settings: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>'
+};
+const navIco = k => `<svg class="ni" viewBox="0 0 24 24" aria-hidden="true">${NAV_ICO[k]}</svg>`;
+const navLabel = v => (NAV.find(n => n[0] === v) || [])[1] || v[0].toUpperCase() + v.slice(1); // a view not in the sidebar (Costs) by its route
+const navKey = x => x.getAttribute('href') || x.dataset.action;
+// Unchanged nav is left alone; when a live update does change it (a count moved), focus goes back to the same link.
+const setHtml = (el, h) => {
+  if (!el || el._html === h) return;
+  const f = el.contains(document.activeElement) && navKey(document.activeElement);
+  el.innerHTML = h; el._html = h;
+  if (f) { const x = [...el.querySelectorAll('a, button')].find(x => navKey(x) === f); if (x) x.focus(); }
+};
+const moreExpanded = () => { const b = $('#tabbar [data-action="more"]'); if (b) b.setAttribute('aria-expanded', $('#more-sheet').open); }; // set outside the markup, so opening does not rewrite the bar
 function renderNav() {
   const openTodos = list('todos').filter(t => t.status !== 'done').length;
-  const dueSoon = list('schedule').filter(s => { const n = dueInfo(s).eff; return n != null && n <= 30; }).length;
-  $('#nav').innerHTML = NAV.map(([v, label, k]) => {
+  let dueSoon = 0, overdue = 0; for (const s of list('schedule')) { const n = dueInfo(s).eff; if (n != null && n <= 30) { dueSoon++; if (n < 0) overdue++; } }
+  const cur = state.route.view;
+  setHtml($('#nav'), NAV.map(([v, label, k]) => {
     const count = v === 'todos' ? openTodos : v === 'schedule' ? dueSoon : 0;
-    return `<a href="#/${v === 'home' ? '' : v}" ${state.route.view === v ? 'aria-current="page"' : ''}><span class="k">${k}</span>${label}${count ? `<span class="count">${count}</span>` : ''}</a>`;
-  }).join('');
+    return `<a href="#/${v === 'home' ? '' : v}" ${cur === v || (cur === 'costs' && v === 'log') ? 'aria-current="page"' : ''}><span class="k"${goKey(v, k) ? ` data-go="${goKey(v, k)}"` : ''}>${k}</span>${label}${count ? `<span class="count">${count}</span>` : ''}</a>`;
+  }).join(''));
+  // Tab bar: the count rides on the icon (red while anything is overdue) and is spelled out for screen readers.
+  setHtml($('#tabbar'), TABS.map(v => {
+    const n = v === 'todos' ? openTodos : v === 'schedule' ? dueSoon : 0, label = navLabel(v);
+    const say = !n ? '' : v === 'todos' ? `${label}, ${n} open` : `${label}, ${n} due within 30 days${overdue ? `, ${overdue} overdue` : ''}`;
+    return `<a href="#/${v === 'home' ? '' : v}" ${cur === v ? 'aria-current="page"' : ''}${say ? ` aria-label="${say}"` : ''}><span class="ti">${navIco(v)}${n ? `<span class="count${v === 'schedule' && overdue ? ' over' : ''}">${n}</span>` : ''}</span><span class="tl">${label}</span></a>`;
+  }).join('') + `<button type="button" data-action="more" aria-haspopup="dialog" ${MORE.includes(cur) ? `aria-current="true" aria-label="More (current: ${navLabel(cur)})"` : ''}><span class="ti">${navIco('more')}</span><span class="tl">More</span></button>`);
+  setHtml($('#more-list'), MORE.map(v => { const n = store[v] ? list(v).length : 0; return `<a href="#/${v}" ${cur === v ? 'aria-current="page"' : ''}>${navIco(v)}<span class="t">${navLabel(v)}</span>${n ? `<span class="m">${n}</span>` : ''}</a>`; }).join(''));
+  moreExpanded();
 }
+// More: opens on the current section (or the first), arrow keys move, and a pick, Esc, a tap on the backdrop or growing past
+// phone width closes it.
+document.addEventListener('click', e => {
+  if (!e.target.closest('[data-action="more"]')) return;
+  const d = $('#more-sheet'); if (!d.open) d.showModal(); (d.querySelector('.more-list a[aria-current]') || d.querySelector('.more-list a')).focus(); moreExpanded();
+});
+$('#more-sheet').addEventListener('click', e => { if (e.target === e.currentTarget || e.target.closest('.more-list a')) e.currentTarget.close(); });
+// Closed: if a live update replaced the More button while the sheet was up, focus has nowhere to return, so give it the new one.
+$('#more-sheet').addEventListener('close', () => { moreExpanded(); if (document.activeElement === document.body) { const b = $('#tabbar [data-action="more"]'); if (b) b.focus(); } });
+// While the sheet is up it owns the keyboard: page shortcuts underneath (n, /, [ ], Delete on the map, the map's Esc) wait until
+// it closes. Caught on document, so a key still counts when focus has dropped to <body>; Esc still closes the dialog natively.
+document.addEventListener('keydown', e => {
+  const d = $('#more-sheet'); if (!d.open) return;
+  e.stopPropagation(); if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') e.preventDefault(); // Ctrl+K waits too, rather than go to the browser
+  if (!/^(ArrowDown|ArrowUp|Home|End)$/.test(e.key)) return;
+  const links = [...d.querySelectorAll('.more-list a')], i = links.indexOf(document.activeElement), last = links.length - 1;
+  const j = e.key === 'Home' ? 0 : e.key === 'End' ? last : i < 0 ? (e.key === 'ArrowDown' ? 0 : last) : (i + (e.key === 'ArrowDown' ? 1 : last)) % links.length;
+  e.preventDefault(); links[j].focus();
+}, true);
+window.addEventListener('hashchange', () => { const d = $('#more-sheet'); if (d.open) d.close(); }); // Back while it is open
+matchMedia('(min-width: 761px)').addEventListener('change', e => { const d = $('#more-sheet'); if (e.matches && d.open) d.close(); });
+// How far the phone's fixed foot reaches up into the window: the tab bar, and the round + standing over its right end (0 where
+// neither shows). Whatever opens or scrolls into view near the bottom (a row's ⋯ menu, the map's cards) stops above it.
+function bottomCover() { let top = innerHeight; for (const el of [$('#tabbar'), $('#fab')]) { const r = el && el.getBoundingClientRect(); if (r && r.height) top = Math.min(top, r.top); } return Math.max(0, innerHeight - top); }
+
+// G then a section's letter goes there: the sidebar's mono letters, and H for Home (whose mark is ⌂). Taken from NAV, so a section
+// added there gets its key. G arms for 1.5 s and lights the letters; the next key goes, or disarms and then does what it always
+// does (Esc only disarms). Never while typing or under a dialog. ? opens the list of every shortcut.
+const goKey = (v, k) => v === 'home' ? 'H' : /^[A-Z]$/.test(k) ? k : '';
+const goKeys = () => Object.fromEntries(NAV.map(([v, , k]) => [goKey(v, k).toLowerCase(), v]).filter(([k]) => k));
+const typingIn = t => (t.tagName === 'INPUT' ? !/^(checkbox|radio|button|submit|reset|file|image|range|color)$/.test(t.type) : /^(TEXTAREA|SELECT)$/.test(t.tagName)) || t.isContentEditable; // a ticked to-do's checkbox keeps focus, and is no box to type in
+let goTimer = 0;
+function goArm(on) {
+  clearTimeout(goTimer); $('#app').classList.toggle('go-armed', on); $('#go-hint').hidden = !on;
+  if (on) { $('#go-legend').innerHTML = Object.entries(goKeys()).map(([k, v]) => `<span><kbd>${k.toUpperCase()}</kbd>${esc(navLabel(v))}</span>`).join(''); goTimer = setTimeout(() => goArm(false), 1500); }
+}
+document.addEventListener('keydown', e => {
+  if (e.isComposing || /^(Shift|Control|Alt|Meta|CapsLock|AltGraph)$/.test(e.key)) return; // Shift on its way to a ? or a capital
+  if ($('#app').classList.contains('go-armed')) {
+    if (e.repeat) return; // G held down
+    goArm(false);
+    if (e.key === 'Escape') { if (!typingIn(e.target) && !document.querySelector('dialog[open]')) { e.preventDefault(); e.stopImmediatePropagation(); } return; } // not also the map card or a menu; a dialog opened meanwhile still closes
+    const v = !e.ctrlKey && !e.metaKey && !e.altKey && !typingIn(e.target) && !document.querySelector('dialog[open]') && goKeys()[e.key.toLowerCase()];
+    if (v) { e.preventDefault(); e.stopImmediatePropagation(); if (hashParts().path === (v === 'home' ? '' : v)) window.scrollTo(0, 0); else location.hash = v === 'home' ? '#/' : `#/${v}`; return; } // the list already shown (filtered or not): to its top, as its own link does
+  }
+  if (e.ctrlKey || e.metaKey || e.altKey || e.repeat || !state.user || typingIn(e.target) || document.querySelector('dialog[open]')) return;
+  if (e.key === 'g' || e.key === 'G') { e.preventDefault(); goArm(true); }
+  else if (e.key === '?') { e.preventDefault(); openKeys(); }
+});
+addEventListener('blur', () => goArm(false));
+// The list (index.html #keys): Go to and New item are filled from NAV and PICK_KEYS, so they cannot drift from the keys that work.
+// While it is up it owns the keyboard like the More sheet (page shortcuts underneath wait); Esc, ? again or the backdrop close it.
+function openKeys() {
+  const d = $('#keys'); if (d.open) return;
+  const mac = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+  $('#keys-go').innerHTML = Object.entries(goKeys()).map(([k, v]) => `<div><dt><kbd>G</kbd> <kbd>${k.toUpperCase()}</kbd></dt><dd>${esc(navLabel(v))}</dd></div>`).join('');
+  $('#keys-new').innerHTML = Object.entries(PICK_KEYS).filter(([c]) => SCHEMA[c]).map(([c, k]) => `<div><dt><kbd>${k}</kbd></dt><dd>${esc(SCHEMA[c].one)}</dd></div>`).join('');
+  for (const m of d.querySelectorAll('kbd.mod')) m.textContent = mac ? '⌘' : 'Ctrl';
+  d._back = document.activeElement; d.showModal(); d.querySelector('.keys-body').scrollTop = 0;
+}
+document.addEventListener('keydown', e => {
+  const d = $('#keys'); if (!d.open) return;
+  e.stopPropagation(); if (e.key === '?' && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); d.close(); }
+  else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') e.preventDefault(); // the finder waits, and the browser's own Ctrl+K does not take it
+}, true);
+document.addEventListener('click', e => { if (e.target.closest('[data-action="keys"]')) openKeys(); });
+$('#keys').addEventListener('click', e => { if (e.target === e.currentTarget) e.currentTarget.close(); }); // the backdrop
+$('#keys').addEventListener('close', e => { const d = e.currentTarget, b = d._back, a = document.activeElement; d._back = null; if (a !== document.body && !d.contains(a)) return; if (b && b.isConnected) b.focus(); else $('#main').focus({ preventScroll: true }); }); // the browser hands focus back itself; this is for one that leaves it on the page, or still on the closed dialog's × when a redraw replaced the opener
 
 const head = (title, { eyebrow = '', actions = '', crumbs = '' } = {}) => `
   ${crumbs ? `<div class="crumbs">${crumbs}</div>` : ''}
@@ -270,29 +652,34 @@ function home() {
   const sched = list('schedule').map(s => ({ s, eff: dueInfo(s).eff })).filter(x => x.eff != null).sort((a, b) => a.eff - b.eff);
   const due = sched.filter(x => x.eff <= 30).map(x => x.s);
   const overdue = sched.filter(x => x.eff < 0).length;
-  const todos = list('todos').filter(t => t.status !== 'done').sort((a, b) => (a.due || '9999') > (b.due || '9999') ? 1 : -1).slice(0, 8);
+  const todos = list('todos').filter(t => t.status !== 'done').sort(todoOrder).slice(0, 8);
   const recent = list('log').sort(by('date', -1)).slice(0, 6);
   const projects = list('projects').filter(p => ['live', 'active'].includes(p.status)).sort(by('name'));
   const pages = list('pages').sort(by('updated', -1)).slice(0, 5);
   const empty = COLLS.every(c => !list(c).length);
+  // The tiles are links to the list each counts: Schedule narrowed to overdue or to the next 30 days (its "soon" is the tile's 0 to
+  // 30 days), and To-dos and the log with their filters cleared (the empty query), so the list opens on what the number counted.
+  // A card's "all" clears them the same way, so all means all.
   return `
     ${head('Home Base', { eyebrow: new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }), actions: btn('+ Log work', 'new', 'data-coll="log"', 'btn primary small') + btn('+ To-do', 'new', 'data-coll="todos"') })}
     ${empty && state.ready ? `<div class="callout"><p><b>Fresh start.</b> Add starter content to get a typical house schedule, your three current projects and a how-to page, or begin from a blank slate.</p>${btn('Add starter content', 'seed', '', 'btn primary small')}</div>` : ''}
     ${homeModel()}
     <div class="tiles">
-      <div class="tile ${overdue ? 'warn' : ''}"><div class="n">${overdue}</div><div class="l">overdue</div></div>
-      <div class="tile ${due.length - overdue ? 'soon' : ''}"><div class="n">${due.length - overdue}</div><div class="l">due in 30 days</div></div>
-      <div class="tile"><div class="n">${list('todos').filter(t => t.status !== 'done').length}</div><div class="l">open to-dos</div></div>
-      <div class="tile"><div class="n">${list('log').filter(l => daysUntil(l.date) >= -90).length}</div><div class="l">logged, 90 days</div></div>
+      <a class="tile ${overdue ? 'warn' : ''}" href="#/schedule?when=overdue"><div class="n">${overdue}</div><div class="l">overdue</div></a>
+      <a class="tile ${due.length - overdue ? 'soon' : ''}" href="#/schedule?when=soon"><div class="n">${due.length - overdue}</div><div class="l">due in 30 days</div></a>
+      <a class="tile" href="#/todos?"><div class="n">${list('todos').filter(t => t.status !== 'done').length}</div><div class="l">open to-dos</div></a>
+      <a class="tile" href="#/log?"><div class="n">${list('log').filter(l => { const n = daysUntil(l.date); return n != null && n >= -90; }).length}</div><div class="l">logged, 90 days</div></a>
     </div>
     <div class="grid">
-      <section class="card"><header><h2>Due soon</h2><a class="more" href="#/schedule">all</a></header>
+      <section class="card"><header><h2>Due soon</h2><a class="more" href="#/schedule?">all</a></header>
         ${due.length ? `<ul class="rows wrap">${due.map(s => { const [lbl, cls] = dueText(s); const where = assetName(s.asset) || s.area || ''; return `<li><a class="t" href="#/schedule/${s.id}">${esc(s.task)}<span class="sub"><span class="${cls}">${lbl}</span>${where ? ` · ${esc(where)}` : ''}</span></a>${doneBtn(s)}</li>`; }).join('')}</ul>` : `<div class="empty">Nothing due in the next month.</div>`}
+        ${seasonLine()}
       </section>
-      <section class="card"><header><h2>Open to-dos</h2><a class="more" href="#/todos">all</a></header>
+      ${setupCard()}
+      <section class="card"><header><h2>Open to-dos</h2><a class="more" href="#/todos?">all</a></header>
         ${todos.length ? `<ul class="rows">${todos.map(todoRow).join('')}</ul>` : `<div class="empty">No open to-dos.</div>`}
       </section>
-      <section class="card"><header><h2>Recent work</h2><a class="more" href="#/log">all</a></header>
+      <section class="card"><header><h2>Recent work</h2><a class="more" href="#/log?">all</a></header>
         ${recent.length ? `<ul class="rows">${recent.map(l => `<li><a class="t" href="#/log/${l.id}">${esc(l.item)}<span class="sub">${esc(assetName(l.asset) || l.area || '')}${l.cost ? ' · ' + money(l.cost) : ''}</span></a><span class="m">${fmtDate(l.date)}</span></li>`).join('')}</ul>` : `<div class="empty">No work logged yet.</div>`}
       </section>
       <section class="card"><header><h2>Projects</h2><a class="more" href="#/projects">all</a></header>
@@ -300,71 +687,357 @@ function home() {
       </section>
       ${(() => { const aging = list('assets').map(a => ({ a, lf: lifespan(a) })).filter(x => x.lf && x.lf.pct >= .7).sort((x, y) => y.lf.pct - x.lf.pct).slice(0, 6); return aging.length ? `<section class="card"><header><h2>Getting on in years</h2><a class="more" href="#/assets">assets</a></header>
         <ul class="rows">${aging.map(({ a, lf }) => `<li><a class="t" href="#/assets/${a.id}">${esc(a.name)}<span class="sub">${esc(a.make || a.type || '')}</span>${lifeBar(lf)}</a><span class="m ${lf.pct >= 1 ? 'due' : ''}">${lf.pct >= 1 ? 'past typical life' : `${lf.age.years} of ~${lf.years} yrs`}</span></li>`).join('')}</ul></section>` : ''; })()}
-      <section class="card"><header><h2>Recently edited pages</h2><a class="more" href="#/pages">all</a></header>
+      <section class="card"><header><h2>Recently edited pages</h2><a class="more" href="#/pages?">all</a></header>
         ${pages.length ? `<ul class="rows">${pages.map(p => `<li><a class="t" href="#/pages/${p.slug}">${esc(p.title)}</a>${chip(p.area)}<span class="m">${new Date(p.updated).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</span></li>`).join('')}</ul>` : `<div class="empty">No pages yet. Pages are free-form notes: a house overview, a car's quirks, a contractor list.</div>`}
       </section>
     </div>`;
+}
+
+// Tasks the schedule cannot place yet, each with the one thing that fixes it: a car with no odometer reading (one row for the car,
+// since one reading serves all its mileage tasks), a mileage task on no car or on something that is not one (Set car…), a task with
+// no baseline (Set last done…), a task with no date (Set date…). Labels as dueText's, buttons as doneBtn's (ghost for a setup step).
+// Six rows show; the rest fold under "more". No card when every task has a footing.
+function setupCard() {
+  const cars = new Map(), rows = [], name = s => `${assetName(s.asset) || s.area || '~'} ${s.task}`, KIND = { car: 0, base: 1, date: 2 };
+  for (const s of list('schedule')) {
+    const i = dueInfo(s), car = s.asset && store.assets[s.asset]; if (i.eff != null) continue;
+    if (i.needsOdometer && isCar(car)) { if (!cars.has(car.id)) cars.set(car.id, []); cars.get(car.id).push(s); }
+    else rows.push({ s, kind: i.needsOdometer ? 'car' : noBasis(s, i) ? 'base' : 'date' }); // needsOdometer off a car: no reading can ever come
+  }
+  const ghost = 'btn small ghost';
+  const odoRow = ([id, ts]) => `<li><a class="t" href="#/assets/${id}">${esc(assetName(id))}<span class="sub"><span class="m need">no odometer reading</span> · ${ts.length === 1 ? esc(ts[0].task) : `${ts.length} tasks wait on it`}</span></a>${btn('Add reading…', 'odo-go', `data-id="${id}"`, ghost)}</li>`;
+  const taskRow = ({ s, kind }) => {
+    const where = kind === 'car' ? (s.asset ? `${assetName(s.asset)} has no odometer` : 'no car') : assetName(s.asset) || s.area || '';
+    const [label, cls] = kind === 'car' ? ['needs odometer', 'need'] : kind === 'base' ? ['no baseline', 'need'] : ['no date', ''];
+    const fix = kind === 'car' ? btn('Set car…', 'edit-car', `data-id="${s.id}"`, ghost) : kind === 'base' ? btn('Set last done…', 'baseline', `data-id="${s.id}"`, ghost) : btn('Set date…', 'edit-due', `data-id="${s.id}"`, ghost);
+    return `<li><a class="t" href="#/schedule/${s.id}">${esc(s.task)}<span class="sub"><span class="m ${cls}">${label}</span>${where ? ` · ${esc(where)}` : ''}</span></a>${fix}</li>`;
+  };
+  const all = [...[...cars].sort((p, q) => assetName(p[0]).localeCompare(assetName(q[0]))).map(odoRow), ...rows.sort((p, q) => (KIND[p.kind] - KIND[q.kind]) || name(p.s).localeCompare(name(q.s))).map(taskRow)];
+  if (!all.length) return '';
+  return `<section class="card setup"><header><h2>Needs setup</h2><span class="more">${all.length}</span></header>
+    <ul class="rows wrap">${all.slice(0, 6).join('')}</ul>
+    ${all.length > 6 ? `<details class="setup-more" data-keep="home-setup"><summary>${all.length - 6} more</summary><ul class="rows wrap">${all.slice(6).join('')}</ul></details>` : ''}</section>`;
 }
 
 // The house on the Home page: the same model as the map, smaller and quiet (no callouts), its pads coloured by status.
 // Clicking a component opens the map with that component selected; clicking a room name frames the room; anywhere else opens the map.
 function homeModel() {
   const m = mapData(); const floor = m.floors.find(f => f.id === mapState.floor) || m.floors[0]; const rooms = m.rooms.filter(r => r.floor === floor.id);
+  if (skel.map !== !!rooms.length) try { localStorage.setItem('hb.homemap', (skel.map = !!rooms.length) ? '1' : '0'); } catch {} // the next start-up's skeleton draws the sheet only if there was a drawing
   if (!rooms.length) return '';
   const doors = m.doors.filter(d => d.floor === floor.id); const placed = resolvePlaced(floor.id).filter(p => !p.lost); placed.forEach((p, i) => { p.n = i + 1; });
-  const summary = roomSummary(placed, rooms); const counts = { over: 0, soon: 0, todo: 0, need: 0 };
-  for (const p of placed) { const st = assetStatusDeep(p.a.id); if (counts[st.cls] != null) counts[st.cls]++; if (st.needs) counts.need++; }
-  const line = [counts.over ? `${counts.over} overdue` : '', counts.soon ? `${counts.soon} due soon` : '', counts.todo ? `${counts.todo} with to-dos` : '', counts.need ? `${counts.need} need${counts.need > 1 ? '' : 's'} a reading` : ''].filter(Boolean).join(' · ') || 'all quiet';
+  const summary = roomSummary(placed, rooms); const counts = { over: 0, soon: 0, todo: 0, need: 0, base: 0 };
+  for (const p of placed) { const st = assetStatusDeep(p.a.id); if (counts[st.cls] != null) counts[st.cls]++; if (st.needs === 'odometer') counts.need++; else if (st.needs) counts.base++; }
+  const line = [counts.over ? `${counts.over} overdue` : '', counts.soon ? `${counts.soon} due soon` : '', counts.todo ? `${counts.todo} with to-dos` : '', counts.need ? `${counts.need} need${counts.need > 1 ? '' : 's'} a reading` : '', counts.base ? `${counts.base} with no baseline` : ''].filter(Boolean).join(' · ') || 'all quiet';
   return `<div class="map-wrap iso mini home-model" data-action="home-map" role="link" tabindex="0" aria-label="Open the map">
       ${isoSvg(rooms, doors, placed, m.bg[floor.id], summary, { id: 'home-svg', mini: true })}
-      <div class="sheet-title"><b>${esc(floor.name)}</b><span>${placed.length} component${placed.length === 1 ? '' : 's'} · ${esc(line)}</span><span>Click to open the map</span></div>
+      <div class="sheet-title"><b>${esc(floor.name)}</b><span>${placed.length} component${placed.length === 1 ? '' : 's'} · ${esc(line)}</span><span>Open the map ›</span></div>
     </div>`;
 }
 
+// The checkbox sits in a label (.tick) that grows to a 44 px target on a phone without moving anything; the priority is a word, not a
+// colour alone; on a phone the chips and due date (.tmeta) stack in at most half the row so the name is never squeezed to a word.
 function todoRow(t) {
   const [lbl, cls] = t.due ? dueLabel(t.due) : ['', 'm'];
-  return `<li class="${t.status === 'done' ? 'done' : ''}"><input type="checkbox" data-action="toggle-todo" data-id="${t.id}" ${t.status === 'done' ? 'checked' : ''} aria-label="Mark done: ${esc(t.name)}">
-    <a class="t" href="#/todos/${t.id}">${esc(t.name)}<span class="sub">${esc(assetName(t.asset) || t.area || '')}</span></a>${t.priority === 'high' ? chip('high') : ''}${t.status === 'waiting' || t.status === 'doing' ? chip(t.status) : ''}<span class="${cls}">${lbl}</span></li>`;
+  const pri = Object.hasOwn(PRI, t.priority) ? `<span class="chip ${t.priority}" title="${esc(t.priority)} priority">${esc(t.priority)}<span class="vh"> priority</span></span>` : '';
+  return `<li class="${t.status === 'done' ? 'done' : ''}"><label class="tick"><input type="checkbox" data-action="toggle-todo" data-id="${t.id}" data-keep-focus="todo:${t.id}" ${t.status === 'done' ? 'checked' : ''} aria-label="Mark done: ${esc(t.name)}"></label>
+    <a class="t" href="#/todos/${t.id}">${esc(t.name)}<span class="sub">${esc(assetName(t.asset) || t.area || '')}</span></a><span class="tmeta">${pri}${t.status === 'waiting' || t.status === 'doing' ? chip(t.status) : ''}<span class="${cls}">${lbl}</span></span></li>`;
 }
+// Open to-dos, most pressing first: high, medium, then low or none; within a priority the soonest due (undated last), then by name.
+const PRI = { high: 0, medium: 1, low: 2 }, priRank = p => Object.hasOwn(PRI, p) ? PRI[p] : 2;
+const todoOrder = (a, b) => priRank(a.priority) - priRank(b.priority) || String(a.due || '9999').localeCompare(String(b.due || '9999')) || String(a.name || '').localeCompare(String(b.name || ''));
 
 // ----- log
+// Newest first, a group per year whose header carries its count and spend; entries with no date (old service records that only
+// have a mileage) come last as "undated", by asset, highest mileage first. Filters: area, search, asset (a thing and its parts, as on
+// Schedule) and done by (state.filters.log.asset, .by; LOG_NOBY for entries that do not say). Stacked rows up to 1100 px: a phone,
+// and a tablet or narrow window, where beside the sidebar the six columns would squeeze names to three lines or scroll sideways.
+const LOG_NOBY = '-';
+const logNarrow = matchMedia('(max-width: 1100px)');
+logNarrow.addEventListener('change', () => { if (state.user && state.route.view === 'log' && !state.route.id) render(); }); // crossing the line swaps table and rows
+const logYear = r => { const d = parseDate(r.date); return d ? String(d.getFullYear()) : ''; }; // '' = undated
+const logMi = r => { const n = Number(r.mileage); return r.mileage != null && r.mileage !== '' && Number.isFinite(n) ? n : null; };
+const logDay = r => { const d = parseDate(r.date); return d ? d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '<span class="undated">undated</span>'; }; // the year is the group's
 function log(id) {
   if (id) return detail('log', id);
-  const f = state.filters.log || {};
-  let rows = list('log').sort(by('date', -1));
+  const f = state.filters.log || {}; const asset = f.asset && store.assets[f.asset] ? f.asset : ''; // a deleted asset filters nothing
+  const all = list('log'); const dated = r => parseDate(r.date) ? r.date : '';
+  let rows = all.slice().sort((a, b) => dated(b).localeCompare(dated(a)) || (!dated(a) && !dated(b) ? assetName(a.asset).localeCompare(assetName(b.asset)) : 0) || (logMi(b) ?? -1) - (logMi(a) ?? -1) || String(a.item).localeCompare(String(b.item))); // undated: a car's paper log reads as one run, not mixed with another car's readings
   if (f.area) rows = rows.filter(r => r.area === f.area);
-  if (f.q) rows = rows.filter(r => `${r.item} ${r.notes || ''} ${assetName(r.asset)}`.toLowerCase().includes(f.q.toLowerCase()));
-  const total = rows.reduce((a, r) => a + (Number(r.cost) || 0), 0);
+  if (asset) { const mine = withParts(asset); rows = rows.filter(r => mine.has(r.asset)); }
+  if (f.by) rows = rows.filter(r => f.by === LOG_NOBY ? !r.doneBy : r.doneBy === f.by);
+  if (f.q) rows = rows.filter(r => `${r.item} ${r.notes || ''} ${assetName(r.asset)} ${r.doneBy || ''}`.toLowerCase().includes(f.q.toLowerCase()));
+  const sum = rs => rs.reduce((a, r) => a + (Number(r.cost) || 0), 0), total = sum(rows);
+  const groups = []; for (const r of rows) { const y = logYear(r), g = groups[groups.length - 1]; if (g && g.y === y) g.rows.push(r); else groups.push({ y, rows: [r] }); } // sorted, so a year's entries are together
+  const yrNote = g => `${g.rows.length} entr${g.rows.length === 1 ? 'y' : 'ies'}${sum(g.rows) ? ` · ${money(sum(g.rows))}` : ''}`;
+  // the things with entries (on themselves or a part), in the chosen area; the chosen one stays listed whatever the area
+  const owners = list('assets').filter(a => a.id === asset || ((!f.area || a.area === f.area) && all.some(r => r.asset && isInside(store.assets[r.asset], a.id)))).sort(by('name'));
+  const opts = SCHEMA.log.fields.find(x => x.k === 'doneBy').opts, rank = v => opts.includes(v) ? opts.indexOf(v) : opts.length;
+  const bys = [...new Set([...all.map(r => r.doneBy), f.by !== LOG_NOBY && f.by].filter(Boolean))].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b)); // the form's order, then anyone typed in
+  const extra = `<div class="toolbar-more"><select data-filter="log" data-key="asset" aria-label="Asset"><option value="">All assets</option>${owners.map(a => `<option value="${a.id}" ${a.id === asset ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select>
+    <select data-filter="log" data-key="by" aria-label="Done by"><option value="">Done by anyone</option>${bys.map(v => `<option value="${esc(v)}" ${v === f.by ? 'selected' : ''}>Done by ${esc(v)}</option>`).join('')}${all.some(r => !r.doneBy) || f.by === LOG_NOBY ? `<option value="${LOG_NOBY}" ${f.by === LOG_NOBY ? 'selected' : ''}>Done by (not recorded)</option>` : ''}</select></div>`;
+  const narrowed = f.q || f.area || asset || f.by;
+  const body = !rows.length ? `<div class="card"><div class="empty">${all.length ? 'No entries match.' : 'Nothing logged. Use “Log work” to add the first entry.'}${all.length && narrowed ? `<div class="row" style="margin-top:10px">${btn('Show all entries', 'log-clear')}</div>` : ''}</div></div>`
+    : logNarrow.matches ? groups.map(g => `<section class="section log-year"><h2>${g.y || 'Undated'} <span class="n">${yrNote(g)}</span></h2><div class="card"><ul class="rows log-rows">${g.rows.map(r => logItem(r, asset)).join('')}</ul></div></section>`).join('')
+    : logTable(groups, yrNote, rows.some(r => logMi(r) != null));
   return `
-    ${head('Maintenance log', { eyebrow: `${rows.length} entries${total ? ' · ' + money(total) : ''}`, actions: btn('+ Log work', 'new', 'data-coll="log"', 'btn primary small') })}
-    ${toolbar('log', f)}
-    <div class="card table-wrap">${rows.length ? `<table class="table"><thead><tr><th>Date</th><th>What</th><th>Asset</th><th>By</th><th class="num">Cost</th></tr></thead><tbody>
-      ${rows.map(r => `<tr><td class="num">${fmtDate(r.date)}</td><td><a href="#/log/${r.id}">${esc(r.item)}</a>${r.notes ? `<div class="sub" style="color:var(--ink-3);font-size:12.5px">${esc(r.notes.split('\n')[0].slice(0, 90))}</div>` : ''}</td><td>${assetLink(r.asset) || chip(r.area)}</td><td>${esc(r.doneBy || '')}</td><td class="num">${money(r.cost)}</td></tr>`).join('')}
-    </tbody></table>` : `<div class="empty">Nothing logged${f.q || f.area ? ' that matches' : ''}. Use “Log work” to add the first entry.</div>`}</div>`;
+    ${head('Maintenance log', { eyebrow: `${rows.length === all.length ? '' : `${rows.length} of `}${all.length} entr${all.length === 1 ? 'y' : 'ies'}${total ? ' · ' + money(total) : ''}`, actions: '<a class="btn small" href="#/costs">Costs</a>' + btn('+ Log work', 'new', 'data-coll="log"', 'btn primary small') })}
+    ${toolbar('log', f, all.length ? extra : '')}
+    ${body}`;
 }
+// The wide table: one tbody per year under a header row, so the columns line up across years. Odometer only when an entry shown has one.
+function logTable(groups, yrNote, odo) {
+  const cols = odo ? 6 : 5;
+  return `<div class="card table-wrap"><table class="table log-table"><thead><tr><th>Date</th><th>What</th>${odo ? '<th class="num">Odometer</th>' : ''}<th>Asset</th><th>By</th><th class="num">Cost</th></tr></thead>
+    ${groups.map(g => `<tbody><tr class="log-yr"><th colspan="${cols}" scope="rowgroup">${g.y || 'Undated'} <span class="n">${yrNote(g)}</span></th></tr>
+      ${g.rows.map(r => { const note = plainText(r.notes), mi = logMi(r); return `<tr data-row-href="#/log/${r.id}"><td class="num">${logDay(r)}</td><td class="what"><a href="#/log/${r.id}">${esc(r.item)}</a>${note ? `<div class="note">${esc(note)}</div>` : ''}</td>${odo ? `<td class="num">${mi != null ? `${miles(mi)} mi` : ''}</td>` : ''}<td class="asset"${assetName(r.asset) ? ` title="${esc(assetName(r.asset))}"` : ''}>${assetLink(r.asset) || chip(r.area)}</td><td class="by">${esc(r.doneBy || '')}</td><td class="num">${money(r.cost)}</td></tr>`; }).join('')}</tbody>`).join('')}
+  </table></div>`;
+}
+// A stacked row for a phone: the title (the link), then date, mileage, asset and who on one wrapping line, then the notes; cost at
+// the right. shown: the asset the list is filtered to, not repeated on every row (a part's name still is).
+function logItem(r, shown = '') {
+  const note = plainText(r.notes), mi = logMi(r);
+  const meta = [`<span class="m">${logDay(r)}</span>`, mi != null && `<span class="m">${miles(mi)} mi</span>`, esc(shown && r.asset === shown ? '' : assetName(r.asset) || r.area || ''), esc(r.doneBy || '')].filter(Boolean).join(' · '); // date and miles in mono, names in the body face (narrower)
+  return `<li data-row-href="#/log/${r.id}"><div class="t"><a href="#/log/${r.id}">${esc(r.item)}</a><span class="sub">${meta}</span>${note ? `<span class="note">${esc(note)}</span>` : ''}</div>${r.cost ? `<span class="m">${money(r.cost)}</span>` : ''}</li>`;
+}
+// A log row opens its entry wherever it is clicked. The title stays the link that the keyboard, a middle click and Ctrl+click use;
+// a click on another link (the asset) goes there, and one that ends a text selection is left alone so the notes can be copied.
+document.addEventListener('click', e => {
+  const row = e.target.closest('[data-row-href]'); if (!row || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+  if (e.target.closest('a, button, input, select, textarea, summary, label') || String(getSelection() || '')) return;
+  location.hash = row.dataset.rowHref;
+});
+document.addEventListener('click', e => { const el = e.target.closest('[data-action="log-clear"]'); if (el) { state.filters.log = {}; render(); } });
 
-function toolbar(coll, f) {
+// ----- costs
+// Spend from log.cost, reached from the Log's header (and More on a phone). Per year, newest first, undated last; then, for the year
+// picked (state.filters.costs.year: '' for all, a year, or COST_UNDATED), per area and per asset, a part's spend counted in the
+// thing it is installed in (the row the Assets page gives it), whose row unfolds to its parts. Biggest first; asset rows past
+// COST_TOP fold under "Show all". Every row is a link to the Log filtered to it (the listener below); amounts as the Log's money().
+const COST_UNDATED = '-', COST_TOP = 8;
+const logCost = r => { const n = Number(r.cost); return r.cost != null && r.cost !== '' && Number.isFinite(n) ? n : null; }; // null: no cost given (0 is one)
+const topAsset = a => { for (let i = 0; a && !isTopAsset(a) && i < 12; i++) a = store.assets[a.parent]; return a; };
+const costYearLabel = y => y === COST_UNDATED ? 'Undated' : y;
+function costs() {
+  const all = list('log'), costed = all.filter(r => logCost(r) != null), f = state.filters.costs || {};
+  const sum = rs => rs.reduce((s, r) => s + logCost(r), 0), entries = n => `${n} entr${n === 1 ? 'y' : 'ies'}`;
+  const groupBy = (rs, key) => { const m = new Map(); for (const r of rs) { const k = key(r); if (!m.has(k)) m.set(k, []); m.get(k).push(r); } return m; };
+  const hd = head('Costs', { crumbs: '<a href="#/log">Log</a>', eyebrow: all.length ? `${costed.length} of ${entries(all.length)} with a cost` : 'from the maintenance log', actions: btn('+ Log work', 'new', 'data-coll="log"', 'btn primary small') });
+  if (!costed.length) return `${hd}<div class="card"><div class="empty">${all.length ? `No entry in the log has a cost yet. Give one a cost and it is added up here by year, area and asset.<div class="row" style="margin-top:10px"><a class="btn small" href="#/log">Open the log</a></div>` : 'Nothing logged yet. Log work with its cost and it is added up here by year, area and asset.'}</div></div>`;
+  const byYear = groupBy(costed, r => logYear(r) || COST_UNDATED);
+  const years = [...byYear.keys()].sort((a, b) => (a === COST_UNDATED) - (b === COST_UNDATED) || b.localeCompare(a));
+  const yr = years.includes(f.year) ? f.year : '', inYr = yr ? byYear.get(yr) : costed, yrTotal = sum(inYr); // a year left with no costs shows them all
+  const share = v => { const p = yrTotal > 0 && v > 0 ? v / yrTotal * 100 : 0; return p ? ` · ${p < 1 ? '&lt;1' : Math.round(p)}%` : ''; }; // of the year picked; a sliver is "<1%", not 0%
+  // A row: a link to the Log (go: its href, the Log with its filters in the query, and the year the listener scrolls to; none for a
+  // row the Log cannot filter to), a bar against the card's biggest, the amount. The bar is decoration: the link's text carries the
+  // amount (the spaces keep a screen reader's words apart).
+  const to = (k, v) => `href="${esc(`#/log?${k ? new URLSearchParams({ [k]: v }) : ''}`)}"`; // #/log? alone: the whole Log, its filters cleared
+  const line = (label, sub, v, max, go, cls = '') => { const tag = go ? 'a' : 'div', w = max > 0 && v > 0 ? Math.max(1, Math.round(v / max * 1000) / 10) : 0;
+    return `<${tag} class="cost-line${cls}"${go ? ` data-cost-log ${go}` : ''}><span class="t">${label}${sub ? ` <span class="sub">${sub}</span>` : ''}</span> <span class="cbar" aria-hidden="true"><i style="width:${w}%"></i></span> <span class="amt">${money(v)}</span></${tag}>`; };
+  const yMax = Math.max(...years.map(y => sum(byYear.get(y)))), thisYear = today().slice(0, 4);
+  // Every year from this one (or a later dated entry) back to the first, so a year with nothing spent shows as such; a run of them is one row.
+  const yearRows = [], gap = (hi, lo) => yearRows.push(`<li>${line(hi === lo ? String(hi) : `${hi}–${lo}`, 'no costs', 0, yMax, '', ' yr none gap')}</li>`), dated = years.filter(y => y !== COST_UNDATED).map(Number);
+  for (let y = Math.max(Number(thisYear), ...dated), run = null; dated.length && y >= Math.min(...dated); y--) {
+    if (!byYear.has(String(y))) { run ??= y; continue; }
+    if (run != null) { gap(run, y + 1); run = null; }
+    yearRows.push(`<li>${line(String(y), entries(byYear.get(String(y)).length), sum(byYear.get(String(y))), yMax, `${to()} data-year="${y}"`, ' yr')}</li>`);
+  }
+  if (byYear.has(COST_UNDATED)) yearRows.push(`<li>${line('<span class="undated">Undated</span>', entries(byYear.get(COST_UNDATED).length), sum(byYear.get(COST_UNDATED)), yMax, `${to()} data-year="${COST_UNDATED}"`, ' yr')}</li>`);
+  const areas = [...groupBy(inYr, r => r.area || '')].map(([k, rs]) => ({ k, rs, v: sum(rs) })).sort((p, q) => (p.k === '') - (q.k === '') || q.v - p.v || p.k.localeCompare(q.k));
+  const aMax = Math.max(...areas.map(x => x.v));
+  const areaRows = areas.map(({ k, rs, v }) => `<li>${k ? line(esc(k), entries(rs.length) + share(v), v, aMax, `${to('area', k)} data-year="${yr}"`) : line('No area', entries(rs.length) + share(v), v, aMax, '', ' none')}</li>`).join('');
+  const hosts = [...groupBy(inYr, r => { const a = r.asset && store.assets[r.asset]; return a ? topAsset(a).id : ''; })].map(([id, rs]) => ({ id, rs, v: sum(rs) }))
+    .sort((p, q) => (!p.id) - (!q.id) || q.v - p.v || assetName(p.id).localeCompare(assetName(q.id))); // "No asset" last, as "No area" is
+  const hMax = Math.max(...hosts.map(x => x.v));
+  // A host's fold: each part installed in it straight (with whatever sits in that part, as the Log's asset filter counts it),
+  // then the host's own spend, which has no Log filter of its own. Bars on the hosts' scale, so a part reads against the list.
+  const hostRow = ({ id, rs, v }) => {
+    if (!id) return `<li>${line('No asset', entries(rs.length) + share(v), v, hMax, '', ' none')}</li>`;
+    const a = store.assets[id], row = line(esc(a.name), `${esc(assetArea(a))} · ${entries(rs.length)}${share(v)}`, v, hMax, `${to('asset', id)} data-year="${yr}"`);
+    const kids = parts(id).filter(c => !isTopAsset(c)).map(c => { const mine = withParts(c.id), krs = rs.filter(r => mine.has(r.asset)); return { c, rs: krs, v: sum(krs) }; }).filter(x => x.rs.length).sort((p, q) => q.v - p.v || p.c.name.localeCompare(q.c.name));
+    if (!kids.length) return `<li>${row}</li>`;
+    const own = rs.filter(r => r.asset === id), n = kids.length;
+    return `<li>${row}<details class="cost-parts" data-keep="cost-parts-${id}"><summary data-keep-focus="cost-parts:${id}" aria-label="${esc(a.name)}: ${n} part${n === 1 ? '' : 's'} with costs"><span class="chev" aria-hidden="true">▸</span>${n} part${n === 1 ? '' : 's'}</summary><ul class="rows cost-rows">${kids.map(k => `<li>${line(esc(k.c.name), entries(k.rs.length), k.v, hMax, `${to('asset', k.c.id)} data-year="${yr}"`)}</li>`).join('')}${own.length ? `<li>${line(`${esc(a.name)} itself`, entries(own.length), sum(own), hMax, '', ' none')}</li>` : ''}</ul></details></li>`;
+  };
+  const tail = hosts.slice(COST_TOP), period = yr ? costYearLabel(yr) : 'all years';
+  const yearSeg = years.length > 1 ? `<div class="toolbar cost-filter"><div class="seg cost-years" role="group" aria-label="Year for the area and asset totals"><span class="seg-l" aria-hidden="true">Year</span>${['', ...years].map(y => `<button type="button" aria-pressed="${yr === y}" data-filter="costs" data-key="year" data-value="${y}" data-keep-focus="costs-year:${y}">${y ? costYearLabel(y) : 'All'}</button>`).join('')}</div></div>` : '';
+  const total = sum(costed);
+  return `
+    ${hd}
+    <div class="tiles">
+      <div class="tile"><div class="n">${money(total)}</div><div class="l">spent in all</div></div>
+      <div class="tile"><div class="n">${money(byYear.has(thisYear) ? sum(byYear.get(thisYear)) : 0)}</div><div class="l">spent in ${thisYear}</div></div>
+    </div>
+    <section class="card"><header><h2>By year</h2><span class="more amt">${money(total)}</span></header><ul class="rows cost-rows years">${yearRows.join('')}</ul></section>
+    ${yearSeg}
+    <div class="cost-grid${yearSeg ? '' : ' alone'}">
+      <section class="card"><header><h2>By area</h2><span class="more amt">${esc(period)} · ${money(yrTotal)}</span></header><ul class="rows cost-rows">${areaRows}</ul></section>
+      <section class="card"><header><h2>By asset</h2><span class="more amt">${esc(period)} · ${money(yrTotal)}</span></header><ul class="rows cost-rows">${hosts.slice(0, COST_TOP).map(hostRow).join('')}</ul>
+        ${tail.length ? `<details class="setup-more cost-more" data-keep="cost-all"><summary data-keep-focus="cost-all"><span class="closed">Show all ${hosts.length}</span><span class="opened">Show the top ${COST_TOP}</span></summary><ul class="rows cost-rows">${tail.map(hostRow).join('')}</ul></details>` : ''}</section>
+    </div>`;
+}
+// A costs row opens the Log filtered to it, by its href: its asset (with its parts, as the Log's asset filter counts them) or its
+// area, the filter in the hash as the Log keeps it, so Back, a reload and a new tab show the same list. With a year picked, the Log
+// then opens at that year's group, once the route change has rendered it and scrolled to the top.
+document.addEventListener('click', e => {
+  const a = e.target.closest('a[data-cost-log]'); if (!a || e.button !== 0 || e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
+  const { year } = a.dataset;
+  if (year) addEventListener('hashchange', () => requestAnimationFrame(() => { const want = costYearLabel(year), h = [...document.querySelectorAll('.log-year > h2, .log-yr > th')].find(x => x.firstChild && x.firstChild.textContent.trim() === want); if (h) h.scrollIntoView({ block: 'start' }); }), { once: true });
+});
+
+function toolbar(coll, f, extra = '') { // extra: more filter controls after the area buttons (a page's own seg or select)
   const areas = coll === 'todos' ? [...AREAS, 'Projects'] : AREAS;
   return `<div class="toolbar">
     <input type="search" placeholder="Search" value="${esc(f.q || '')}" data-filter="${coll}" data-key="q">
-    <div class="seg">${['', ...areas].map(a => `<button type="button" aria-pressed="${(f.area || '') === a}" data-filter="${coll}" data-key="area" data-value="${a}">${a || 'All'}</button>`).join('')}</div>
+    <div class="seg">${['', ...areas].map(a => `<button type="button" aria-pressed="${(f.area || '') === a}" data-filter="${coll}" data-key="area" data-value="${a}">${a || 'All'}</button>`).join('')}</div>${extra}
   </div>`;
 }
 
 // ----- schedule
+// Tasks grouped by their due estimate (dueInfo().eff, by date or by miles): overdue, the next 30 days (counted as Home's "due in
+// 30 days" tile counts them: today to 30 days out), later, and needs setup (no estimate at all). When narrows to one group
+// (state.filters.schedule.when: '', 'overdue', 'soon', 'setup'); the asset select keeps a thing's tasks and its parts'.
+const whenOf = eff => eff == null ? 'setup' : eff < 0 ? 'overdue' : eff <= 30 ? 'soon' : 'later';
+const SCHED_GROUPS = [['overdue', 'Overdue', 'Nothing overdue.'], ['soon', 'Next 30 days', 'Nothing due in the next 30 days.'], ['later', 'Later', ''], ['setup', 'Needs setup', 'Every task has a due date.']];
+// Group by (state.filters.schedule.group): '' by due estimate, as above, or 'season' by the task's season field: the season we are
+// in first, then round the year from it, then the tasks with no season as "Any time". Seasons go by month, northern hemisphere:
+// winter Dec–Feb, spring Mar–May, summer Jun–Aug, fall Sep–Nov. The filters apply either way; within a season, soonest due first.
+const SEASONS = ['Winter', 'Spring', 'Summer', 'Fall']; // in this order so that the index is Math.floor(((month + 1) % 12) / 3)
+const seasonNow = (d = new Date()) => SEASONS[Math.floor(((d.getMonth() + 1) % 12) / 3)];
+const seasonOf = s => { const v = String(s.season || '').trim().toLowerCase(); return v === 'autumn' ? 'Fall' : SEASONS.find(x => x.toLowerCase() === v) || ''; }; // as the editor stores it, or as a tool typed it
+const seasonMonths = n => { const i = SEASONS.indexOf(n), m = k => new Date(2000, (i * 3 + 11 + k) % 12, 1).toLocaleDateString(undefined, { month: 'short' }); return `${m(0)}–${m(2)}`; };
+const seasonEnd = (d = new Date()) => { const m = d.getMonth(); return ymd(new Date(d.getFullYear() + (m === 11 ? 1 : 0), [1, 4, 7, 10][SEASONS.indexOf(seasonNow(d))] + 1, 0)); }; // the last day of the season we are in (Dec's winter ends next Feb)
+// A section per season, with its months; one with no tasks still shows (a line saying how to fill it) while nothing narrows the list.
+function seasonGroups(rows, whole) {
+  const now = seasonNow(), i = SEASONS.indexOf(now);
+  const out = [0, 1, 2, 3].map(k => SEASONS[(i + k) % 4]).map(n => [`season ${n.toLowerCase()}${n === now ? ' now' : ''}`, n, rows.filter(s => seasonOf(s) === n), `<span class="months">${seasonMonths(n)}${n === now ? ' · now' : ''}</span>`, `No ${n.toLowerCase()} tasks. Set a task’s Season in its editor to list it here.`]);
+  out.push(['season any', 'Any time', rows.filter(s => !seasonOf(s)), '<span class="months">no season set</span>', '']);
+  return rows.length ? out.filter(g => g[2].length || (whole && g[4])) : [];
+}
+// Home's pointer to this season's checklist, when the season has tasks: how many, and how many are still due before it ends (or
+// have no date yet). It opens Schedule grouped by season with nothing else narrowing it (the hash's query sets the filters exactly).
+function seasonLine() {
+  const now = seasonNow(), mine = list('schedule').filter(s => seasonOf(s) === now); if (!mine.length) return '';
+  const toEnd = daysUntil(seasonEnd()), left = mine.filter(s => { const e = dueInfo(s).eff; return e == null || e <= toEnd; }).length, n = mine.length;
+  return `<a class="season-line" href="#/schedule?group=season"><span class="l">This season</span> <span>${now} · ${seasonMonths(now)}: ${n} task${n === 1 ? '' : 's'}, ${left ? `${left} still to do` : 'none left to do'}</span></a>`;
+}
 function schedule(id) {
   if (id) return detail('schedule', id);
-  const f = state.filters.schedule || {};
-  const eff = new Map(list('schedule').map(s => [s.id, dueInfo(s).eff]));
-  let rows = list('schedule').sort((a, b) => (eff.get(a.id) ?? 1e9) - (eff.get(b.id) ?? 1e9) || String(a.task).localeCompare(String(b.task)));
+  const f = state.filters.schedule || {}; const asset = f.asset && store.assets[f.asset] ? f.asset : ''; // a deleted asset filters nothing
+  const all = list('schedule'); const eff = new Map(all.map(s => [s.id, dueInfo(s).eff]));
+  let rows = all.sort((a, b) => (eff.get(a.id) ?? 1e9) - (eff.get(b.id) ?? 1e9) || String(a.task).localeCompare(String(b.task)));
   if (f.area) rows = rows.filter(r => r.area === f.area);
+  if (asset) { const mine = withParts(asset); rows = rows.filter(r => mine.has(r.asset)); }
   if (f.q) rows = rows.filter(r => `${r.task} ${r.notes || ''} ${assetName(r.asset)}`.toLowerCase().includes(f.q.toLowerCase()));
-  const undated = rows.filter(s => eff.get(s.id) == null).length;
+  if (f.when) rows = rows.filter(r => whenOf(eff.get(r.id)) === f.when);
+  const groups = f.group === 'season' ? seasonGroups(rows, !(f.q || f.area || asset || f.when)) : SCHED_GROUPS.map(([k, label]) => [k, label, rows.filter(s => whenOf(eff.get(s.id)) === k)]).filter(g => g[2].length);
+  // the things that have tasks (on themselves or a part), in the chosen area; the chosen one stays listed whatever the area
+  const owners = list('assets').filter(a => a.id === asset || ((!f.area || a.area === f.area) && all.some(s => s.asset && isInside(store.assets[s.asset], a.id)))).sort(by('name'));
+  const extra = `<div class="toolbar-more"><div class="seg" role="group" aria-label="When">${[['', 'All'], ['overdue', 'Overdue'], ['soon', 'Soon'], ['setup', 'Needs setup']].map(([v, l]) => `<button type="button" aria-pressed="${(f.when || '') === v}" data-filter="schedule" data-key="when" data-value="${v}">${l}</button>`).join('')}</div>
+    <select data-filter="schedule" data-key="asset" aria-label="Asset"><option value="">All assets</option>${owners.map(a => `<option value="${a.id}" ${a.id === asset ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select>
+    <div class="seg group-by" role="group" aria-label="Group by"><span class="seg-l" aria-hidden="true">Group by</span>${[['', 'Due date'], ['season', 'Season']].map(([v, l]) => `<button type="button" aria-pressed="${(f.group === 'season' ? 'season' : '') === v}" data-filter="schedule" data-key="group" data-value="${v}" data-keep-focus="sched-group:${v}">${l}</button>`).join('')}</div></div>`;
+  const narrowed = f.q || f.area || asset; const none = !all.length ? 'No scheduled tasks yet.' : (!narrowed && (SCHED_GROUPS.find(g => g[0] === f.when) || [])[2]) || 'No tasks match.';
   return `
-    ${head('Schedule', { eyebrow: `recurring upkeep${undated ? ` · ${undated} without a date yet` : ''}`, actions: btn('+ Scheduled task', 'new', 'data-coll="schedule"', 'btn primary small') })}
-    ${toolbar('schedule', f)}
-    <div class="card">${rows.length ? `<ul class="rows">${rows.map(s => { const [lbl, cls] = dueText(s); return `<li><a class="t" href="#/schedule/${s.id}">${esc(s.task)}<span class="sub">${esc(assetName(s.asset) || s.area || '')} · ${esc(intervalText(s))}${s.lastDone ? ' · last ' + fmtDate(s.lastDone) : ''}${s.lastMiles != null && s.lastMiles !== '' ? ` at ${miles(s.lastMiles)} mi` : ''}</span></a><span class="${cls}">${lbl}</span>${doneBtn(s)}</li>`; }).join('')}</ul>` : `<div class="empty">No scheduled tasks yet.</div>`}</div>`;
+    ${head('Schedule', { eyebrow: `recurring upkeep · ${rows.length === all.length ? '' : `${rows.length} of `}${all.length} task${all.length === 1 ? '' : 's'}`, actions: (all.length || list('todos').some(t => t.status !== 'done' && parseDate(t.due)) ? btn('Add to calendar (.ics)', 'sched-ics', 'title="Download a calendar file with every due date and a reminder for each, the day before when there is still time"') : '') + btn('+ Scheduled task', 'new', 'data-coll="schedule"', 'btn primary small') })}
+    ${toolbar('schedule', f, extra)}
+    ${groups.length ? groups.map(([k, label, g, note = '', empty = '']) => `<section class="section sched-group ${k}"><h2>${label} <span class="n">${g.length}</span>${note && ` ${note}`}</h2>
+      ${g.length ? `<div class="card"><ul class="rows wrap">${g.map(s => schedRow(s, asset)).join('')}</ul></div>` : `<p class="season-empty">${empty}</p>`}</section>`).join('')
+    : `<div class="card"><div class="empty">${none}${all.length && (narrowed || f.when) ? `<div class="row" style="margin-top:10px">${btn('Show all tasks', 'sched-clear')}</div>` : ''}</div></div>`}`;
 }
+// A schedule row as on Home (status first on the sub line, so a phone squeezes the details, not the title), with the interval bar
+// the car page shows and, for a task with a date, the skip/snooze menu beside Done. shown: the asset the list is filtered to, not
+// repeated on every row (a part's name still is).
+function schedRow(s, shown = '') {
+  const [lbl, cls] = dueText(s); const mi = s.lastMiles != null && s.lastMiles !== '' ? `${miles(s.lastMiles)} mi` : '';
+  const last = s.lastDone ? `last ${fmtDate(s.lastDone)}${mi ? ` at ${mi}` : ''}` : mi ? `last at ${mi}` : '';
+  return `<li><a class="t" href="#/schedule/${s.id}">${esc(s.task)}<span class="sub"><span class="${cls}">${esc(lbl)}</span>${[shown && s.asset === shown ? '' : assetName(s.asset) || s.area || '', intervalText(s), last].filter(Boolean).map(x => ` · ${esc(x)}`).join('')}</span>${intervalBar(s)}</a>${laterMenu(s)}${doneBtn(s)}</li>`;
+}
+// Skip and snooze move a task's date without logging anything. Skip: one interval on from the date it has. Snooze: a week or a
+// month on from that date, or from today when the date is already past, so a snoozed task is not still overdue. A snooze that lands
+// on the skip's date (a monthly or weekly task) is left out, so the menu never offers the same date twice.
+function laterOpts(s) {
+  const from = daysUntil(s.nextDue) < 0 ? today() : s.nextDue, every = Number(s.every);
+  const skip = every > 0 && s.unit !== 'miles' ? addInterval(s.nextDue, every, s.unit || 'months') : '';
+  return [skip && ['skip', 'Skip this one', skip], ['week', 'Snooze 1 week', addDays(from, 7)], ['month', 'Snooze 1 month', nextMonth(from)]].filter(o => o && (o[0] === 'skip' || o[2] !== skip));
+}
+// A month on, kept inside the next month: Jan 31 snoozes to Feb 28, not Mar 3 as setMonth would make it.
+const nextMonth = s => { const d = parseDate(s) || parseDate(today()), day = d.getDate(); d.setDate(1); d.setMonth(d.getMonth() + 1); d.setDate(Math.min(day, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate())); return ymd(d); };
+const laterMenu = s => !parseDate(s.nextDue) ? '' : `<details class="row-menu" data-id="${s.id}" data-keep-here="later:${s.id}"><summary class="btn small ghost" title="Skip or snooze" aria-label="Skip or snooze: ${esc(s.task)}" data-keep-focus="later:${s.id}">⋯</summary><div class="menu">
+  ${laterOpts(s).map(([k, l, to]) => `<button type="button" data-action="sched-later" data-id="${s.id}" data-by="${k}" data-keep-focus="later:${s.id}:${k}">${l}<span class="m">${fmtDate(to)}</span></button>`).join('')}${dueInfo(s).everyMiles ? '<p>Moves the date only; the mileage still counts.</p>' : ''}</div></details>`;
+document.addEventListener('click', e => {
+  for (const d of document.querySelectorAll('details.row-menu[open]')) if (!d.contains(e.target)) d.open = false; // a click elsewhere shuts it
+  const el = e.target.closest('[data-action]'); if (!el) return;
+  if (el.dataset.action === 'sched-clear') { state.filters.schedule = { group: (state.filters.schedule || {}).group }; render(); return; } // keeps the grouping, as Assets' does
+  if (el.dataset.action !== 'sched-later') return;
+  const s = store.schedule[el.dataset.id]; const o = s && laterOpts(s).find(x => x[0] === el.dataset.by); if (!o) return;
+  const was = s.nextDue, id = s.id, task = s.task, d = el.closest('details'); d.open = false;
+  if (!e.detail) d.querySelector('summary').focus(); // chosen by keyboard: back on the row's ⋯, which data-keep-focus carries through this redraw and the snapshot's
+  save('schedule', { ...s, nextDue: o[2] }); // redraws at once; a failed write replaces this toast with its own
+  toast(o[0] === 'skip' ? `Skipped “${task}”: next due ${fmtDate(o[2])}` : `Snoozed “${task}” to ${fmtDate(o[2])}`, { action: { label: 'Undo', run: () => {
+    const cur = store.schedule[id]; if (!cur) { toast(`“${task}” was deleted, so there is nothing to undo`); return; }
+    if (cur.nextDue !== o[2]) { toast(`“${task}” has changed since, so it was left as it is`); return; } // done or edited meanwhile: keep that
+    save('schedule', { ...cur, nextDue: was }); toast(`“${task}” is due ${fmtDate(was)} again`); } } });
+});
+// One menu open at a time; it opens upward when there is no room below, and slides right rather than off a narrow screen's left
+// edge. Esc shuts it and puts focus back on its button. A redraw that reopens it places it at once (restoreState), not a frame late.
+function placeMenu(d) {
+  const m = d.querySelector('.menu'); d.classList.remove('up'); m.style.right = '';
+  if (m.getBoundingClientRect().bottom > innerHeight - 8 - bottomCover()) d.classList.add('up'); // a phone's tab bar and + count as the window's foot
+  const left = m.getBoundingClientRect().left; if (left < 8) m.style.right = `${Math.floor(left - 8)}px`;
+}
+document.addEventListener('toggle', e => {
+  const d = e.target; if (!d.matches || !d.matches('details.row-menu') || !d.open) return;
+  for (const o of document.querySelectorAll('details.row-menu[open]')) if (o !== d) o.open = false;
+  placeMenu(d);
+}, true);
+document.addEventListener('keydown', e => { if (e.key !== 'Escape') return; const d = e.target.closest && e.target.closest('details.row-menu[open]'); if (d) { e.preventDefault(); d.open = false; d.querySelector('summary').focus(); } });
+
+// Add to calendar: an iCalendar file (RFC 5545) with an all-day event for each task that has a due estimate and each open to-do with
+// a due date, each with a reminder (icsAlarm). A task due by miles goes on the day the car's pace projects (dueInfo), marked "est.";
+// anything already overdue goes on today, with its reminder still ahead of the export. UIDs are the items' ids and SEQUENCE grows with
+// the export time, so importing a newer file moves the same events rather than adding copies. A snapshot: download it again to refresh.
+const icsText = s => String(s ?? '').replace(/\\/g, '\\\\').replace(/;/g, '\\;').replace(/,/g, '\\,').replace(/\r\n?|\n/g, '\\n');
+const icsBytes = s => new TextEncoder().encode(s).length;
+const icsFold = line => { const out = []; let cur = '', n = 0; for (const ch of line.match(/\\.|[\s\S]/gu) || []) { const b = icsBytes(ch); if (n + b > (out.length ? 74 : 75)) { out.push(cur); cur = ''; n = 0; } cur += ch; n += b; } out.push(cur); return out.join('\r\n '); }; // 75 octets a line, a continuation's leading space included; never inside a character or an escape such as \,
+const icsDay = s => ymd(parseDate(s)).replace(/-/g, ''); // a day as a DATE value
+const longDate = s => { const d = parseDate(s); return d ? d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : ''; }; // with the year: a calendar outlives this one
+// When an all-day event's reminder fires, as a TRIGGER from the day's midnight: 9:00 the day before; once that has passed at the export,
+// 9:00 on the day; on today after 9:00, the next quarter hour at least 5 minutes off. Calendars skip a reminder whose time has passed.
+const icsAlarm = (day, now) => { const min = Math.round((now - parseDate(day)) / 60000), m = min < -900 ? -900 : min < 540 ? 540 : Math.min(1439, Math.ceil((min + 5) / 15) * 15); return m < 0 ? `-PT${-m / 60}H` : `PT${Math.floor(m / 60)}H${m % 60 ? `${m % 60}M` : ''}`; };
+function icsFile() {
+  const now = new Date(), stamp = now.toISOString().replace(/[-:]/g, '').replace(/\.\d+/, ''), seq = Math.floor(now / 60000), t0 = today(), base = location.origin + location.pathname;
+  const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Home Base//Schedule//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'X-WR-CALNAME:Home Base', `X-WR-CALDESC:${icsText('Upkeep and to-dos from Home Base')}`];
+  const event = (id, day, summary, desc, url) => lines.push('BEGIN:VEVENT', `UID:${id}@homebase`, `DTSTAMP:${stamp}`, `SEQUENCE:${seq}`, `DTSTART;VALUE=DATE:${icsDay(day)}`, `DTEND;VALUE=DATE:${icsDay(addDays(day, 1))}`,
+    `SUMMARY:${icsText(summary)}`, `DESCRIPTION:${icsText([...desc, `Open in Home Base: ${url}`].filter(Boolean).join('\n'))}`, `URL:${url}`, 'TRANSP:TRANSPARENT',
+    'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${icsText(summary)}`, `TRIGGER:${icsAlarm(day, now)}`, 'END:VALARM', 'END:VEVENT');
+  const note = s => { const t = [...plainText(s)]; return t.length > 400 ? t.slice(0, 399).join('') + '…' : t.join(''); }; // cut by characters, never inside an emoji
+  let nTasks = 0, nTodos = 0;
+  for (const s of list('schedule').sort(by('task'))) {
+    const i = dueInfo(s); if (!Number.isFinite(i.eff)) continue; // needs setup (no date to give), or a mileage that is not a number
+    // By miles, "over" is known only when the last reading is past the interval; when miles were left then but the pace says the day
+    // has come, the task goes on today as "about now", still an estimate (the Schedule row says "in N mi · about now").
+    const est = i.basis === 'miles', over = i.eff < 0, milesOver = est && i.milesLeft < 0, day = over ? t0 : est ? addDays(t0, i.eff) : s.nextDue, where = assetName(s.asset) || s.area || '';
+    const iv = intervalText(s), mi = s.lastMiles != null && s.lastMiles !== '' ? ` at ${miles(s.lastMiles)} mi` : '', last = s.lastDone ? `Last done ${longDate(s.lastDone)}${mi}` : mi ? `Last done${mi}` : '';
+    const reading = est ? `the last odometer reading (${miles(i.odo.miles)} mi on ${longDate(i.odo.on)})` : '', pace = est ? `the car’s pace (about ${miles(Math.round(i.odo.perDay))} mi a day${i.odo.estimated ? ', a guess until there are more readings' : ''})` : '';
+    const when = milesOver ? `${miles(-i.milesLeft)} mi over by ${reading}: overdue, so it is on today.`
+      : est ? `About ${miles(i.milesLeft)} mi were left at ${reading}. ${over ? `By ${pace} it is due about now, so it is on today. ` : ''}The date is an estimate from ${over ? 'that pace' : pace}.`
+      : over ? `Was due ${longDate(s.nextDue)}: overdue, so it is on today.` : '';
+    event(s.id, day, `${milesOver || (over && !est) ? 'Overdue: ' : over ? 'Due about now: ' : ''}${s.task}${where ? ` · ${where}` : ''}${est && !milesOver ? ' (est.)' : ''}`, [when, iv === 'no interval' ? '' : `${iv[0].toUpperCase()}${iv.slice(1)}.`, last, note(s.notes)], `${base}#/schedule/${s.id}`); nTasks++;
+  }
+  for (const t of list('todos').filter(t => t.status !== 'done' && parseDate(t.due)).sort(by('due'))) {
+    const over = daysUntil(t.due) < 0, where = assetName(t.asset) || t.area || '';
+    event(t.id, over ? t0 : t.due, `${over ? 'Overdue to-do' : 'To-do'}: ${t.name}${where ? ` · ${where}` : ''}`, [over ? `Was due ${longDate(t.due)}: overdue, so it is on today.` : '', [t.priority && `Priority: ${t.priority}`, t.status && t.status !== 'open' && `Status: ${t.status}`].filter(Boolean).join(' · '), note(t.notes)], `${base}#/todos/${t.id}`); nTodos++;
+  }
+  lines.push('END:VCALENDAR');
+  return { text: lines.map(icsFold).join('\r\n') + '\r\n', nTasks, nTodos };
+}
+document.addEventListener('click', e => {
+  if (!e.target.closest('[data-action="sched-ics"]')) return;
+  const { text, nTasks, nTodos } = icsFile(), plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+  if (!nTasks && !nTodos) { toast('Nothing has a due date yet, so there is nothing to put in a calendar'); return; }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type: 'text/calendar;charset=utf-8' })); a.download = 'home-base.ics'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  toast(`Saved home-base.ics: ${plural(nTasks, 'task')}${nTodos ? ` and ${plural(nTodos, 'to-do')}` : ''}. Open it to add them to your calendar; a newer file updates the same events.`);
+});
 
 // ----- todos
 function todos(id) {
@@ -373,7 +1046,7 @@ function todos(id) {
   let rows = list('todos');
   if (f.area) rows = rows.filter(r => r.area === f.area);
   if (f.q) rows = rows.filter(r => `${r.name} ${r.notes || ''}`.toLowerCase().includes(f.q.toLowerCase()));
-  const open = rows.filter(t => t.status !== 'done').sort((a, b) => (a.due || '9999') > (b.due || '9999') ? 1 : -1);
+  const open = rows.filter(t => t.status !== 'done').sort(todoOrder);
   const done = rows.filter(t => t.status === 'done').sort(by('updated', -1)).slice(0, 25);
   return `
     ${head('To-dos', { eyebrow: `${open.length} open`, actions: btn('+ To-do', 'new', 'data-coll="todos"', 'btn primary small') })}
@@ -383,16 +1056,78 @@ function todos(id) {
 }
 
 // ----- assets
+// A row per top-level thing with a status dot and what is next (assetStatusDeep: the worst of the thing and its parts); its parts
+// fold away beneath it. Filters (state.filters.assets): q searches name, type, make, serial and specs (every word, on the thing or
+// the names of what it sits in; case and accents ignored), area, and group: '' by area or 'room' by where it stands on the map (placeOf). A fold opens by itself while a part is
+// due or overdue, or while the search found a part. That reason, with the parts it names, is in its data-keep key, so a fold shut
+// by hand stays shut while they are the same, and another search's finds or another part falling due opens it again.
+const isTopAsset = a => !a.parent || !store.assets[a.parent] || isInside(store.assets[a.parent], a.id); // a part of a deleted host, or of a loop, is a row of its own
+const assetHay = a => fnorm([a.name, a.type, a.make, a.serial, a.specs].filter(Boolean).join(' '));
+const hostHay = a => { const n = []; for (let p = a, i = 0; p && p.parent && i < 12; i++) { p = store.assets[p.parent]; if (p) n.push(p.name); } return fnorm(n.join(' ')); }; // the names of what it sits in: "pc gpu" finds the PC's GPU, as the finder does
+const assetArea = a => AREAS.includes(a.area) ? a.area : 'Other';
+const hasWord = (hay, w) => hay.includes(w) || hay.includes(stem(w)); // "filters" finds a filter, as the finder's marks do
+// everything installed in a thing, however deep, but not a thing that is a row of its own (the other half of a parent loop)
+const partIds = id => { const out = []; const walk = pid => { for (const c of parts(pid)) if (!isTopAsset(c) && !out.includes(c.id)) { out.push(c.id); walk(c.id); } }; walk(id); return out; };
+const idsKey = ids => { let h = 7; for (const c of [...ids].sort().join()) h = (h * 31 + c.charCodeAt(0)) | 0; return (h >>> 0).toString(36); }; // a short stand-in for a set of ids
+// What a row says about its upkeep: [text, class, the task (a tooltip), the part it is on]. The worst state, as assetStatusDeep
+// words it, or when all is well, when the next task is due. Nothing for a thing with nothing scheduled: the grey dot says it.
+function assetDue(id, st) {
+  const on = st.from ? st.from.name : '', label = st.from ? assetStatus(st.from.id).label : st.label; // "24d overdue on GPU", not "GPU: 24d overdue": the coloured part first, where a phone does not cut it
+  if (st.cls === 'over' || st.cls === 'soon') return [label, st.cls === 'over' ? 'm over' : 'm due', '', on];
+  if (st.cls === 'ok') { const mine = withParts(id); const next = list('schedule').filter(s => mine.has(s.asset)).map(s => ({ s, e: dueInfo(s).eff })).filter(x => x.e != null).sort((p, q) => p.e - q.e)[0]; return next ? [`next ${dueText(next.s)[0]}`, 'm', next.s.task, next.s.asset !== id ? assetName(next.s.asset) : ''] : [label, 'm', '', on]; }
+  return st.cls === 'todo' ? [label, 'm', '', on] : st.needs ? [label, 'm need', '', on] : st.items.length ? [label, 'm', '', on] : ['', '', '', '']; // an open to-do (purple dot) is not in the amber that says a task needs setting up
+}
+// A row: dot, name, then status first on the sub line (a phone cuts the type, not the status). While searching, the words are
+// marked, and a hit in specs or serial, which the row does not show, gets a line of its own saying where it was.
+function assetRow(a, cx, depth = 0) {
+  const st = cx.stOf(a.id), [due, cls, task, on] = assetDue(a.id, st), lf = lifespan(a), what = [a.type, a.make].filter(Boolean).join(' · '), w = cx.words;
+  const vis = fnorm(`${a.name} ${what}`), unseen = w.filter(x => !hasWord(vis, x)), where = unseen.length ? [['specs', a.specs], ['serial', a.serial]].map(([k, v]) => [k, whyMatched([v], unseen, 72)]).find(x => x[1]) : null;
+  const life = lf && lf.pct >= .8 ? `${lf.pct >= 1 ? 'past typical life' : `${lf.age.years} of ~${lf.years} yrs`}` : '', lc = lf && lf.pct >= 1 ? 'due' : ''; // at the right; on a phone, a line of its own (CSS), so the title keeps the width
+  return `<li${depth ? ` class="part" style="--depth:${depth}"` : ''}><i class="dot ${st.cls}" title="${esc(st.label)}"></i><a class="t" href="#/assets/${a.id}">${hl(a.name, w)}<span class="sub">${due ? `<span class="${cls}"${task ? ` title="${esc(task)}"` : ''}>${esc(due)}</span>${on ? ` on ${esc(on)}` : ''}${what ? ' · ' : ''}` : ''}${hl(what, w)}</span>${life ? `<span class="m life-s ${lc}">${life}</span>` : ''}${where ? `<span class="why"><i>${where[0]}</i> ${hl(where[1], w)}</span>` : ''}</a>${life ? `<span class="m life ${lc}">${life}</span>` : ''}${a.year ? `<span class="m yr">${esc(a.year)}</span>` : ''}</li>`;
+}
+// A host's parts, indented by depth. only: while searching, the parts that matched; a part shows when it matched or leads to one that did.
+function assetPartRows(pid, depth, only, cx, seen) {
+  let html = '';
+  for (const c of parts(pid)) { if (seen.has(c.id) || isTopAsset(c)) continue; seen.add(c.id); const below = assetPartRows(c.id, depth + 1, only, cx, seen); if (!only || only.has(c.id) || below) html += assetRow(c, cx, depth) + below; }
+  return html;
+}
 function assets(id) {
   if (id) return assetDetail(id);
-  const rows = list('assets').sort(by('name'));
-  const groups = {};
-  for (const a of rows) (groups[a.area || 'Other'] ||= []).push(a);
+  const f = state.filters.assets || {}; const all = list('assets'), m = mapData(), byRoom = f.group === 'room' && m.rooms.length > 0;
+  const words = fnorm(f.q).split(/\s+/).filter(Boolean), hay = new Map(all.map(a => [a.id, assetHay(a)])), up = new Map(all.map(a => [a.id, hostHay(a)]));
+  // every word on the thing or on what it sits in, and one at least on the thing itself, so "pc" does not open the PC's fold
+  const hit = x => words.some(w => hasWord(hay.get(x), w)) && words.every(w => hasWord(hay.get(x), w) || hasWord(up.get(x), w));
+  const sts = new Map(), stOf = x => sts.get(x) || sts.set(x, assetStatusDeep(x)).get(x), cx = { stOf, words };
+  const tops = all.filter(isTopAsset).sort(by('name')), rows = [];
+  for (const a of tops) {
+    if (f.area && assetArea(a) !== f.area) continue;
+    const inside = partIds(a.id), found = words.length ? new Set(inside.filter(hit)) : null;
+    if (words.length && !hit(a.id) && !found.size) continue;
+    rows.push({ a, inside, found: found && found.size ? found : null });
+  }
+  // By area in the app's order; by room floor by floor, then the things pinned outside any room, then those not on the map.
+  const groupOf = a => { if (!byRoom) { const ar = assetArea(a); return { key: ar, label: ar, rank: AREAS.indexOf(ar) }; }
+    const pl = placeOf(a); if (pl.room) return { key: pl.key, label: pl.path.join(' › '), room: pl.room, rank: m.floors.findIndex(x => x.id === pl.room.floor) };
+    return a.map ? { key: '~pinned', label: 'Pinned on the map', rank: 1e6 } : { key: '~none', label: 'Not on the map', rank: 1e7 }; };
+  const groups = new Map(); for (const r of rows) { const g = groupOf(r.a); if (!groups.has(g.key)) groups.set(g.key, { ...g, rows: [] }); groups.get(g.key).rows.push(r); }
+  const hostRow = ({ a, inside, found }) => {
+    if (!inside.length) return assetRow(a, cx);
+    const due = inside.filter(x => ['over', 'soon'].includes(stOf(x).cls)), n = inside.length, count = `${found ? `${found.size} of ${n} part${n === 1 ? '' : 's'} match` : `${n} part${n === 1 ? '' : 's'}`}`;
+    const why = found ? `:q-${idsKey(found)}` : due.length ? `:due-${idsKey(due)}` : ''; // which parts opened it: other finds or another part falling due open it again
+    return assetRow(a, cx) + `<li class="aparts"><details data-keep="aparts-${a.id}${why}"${why ? ' open' : ''}><summary data-keep-focus="aparts:${a.id}" aria-label="${esc(a.name)} · ${count}"><span class="chev" aria-hidden="true">▸</span>${count}</summary><ul class="rows wrap">${assetPartRows(a.id, 1, found, cx, new Set([a.id]))}</ul></details></li>`;
+  };
+  const card = g => `<section class="card"><header><h2>${esc(g.label)} <span class="n">${g.rows.length}</span></h2>${g.room ? `<a class="more" href="#/map" data-action="map-goto" data-floor="${esc(g.room.floor)}" data-focus="${esc(roomKey(g.room))}" title="Show ${esc(g.room.name)} on the map">map</a>` : ''}</header><ul class="rows wrap asset-rows">${g.rows.map(hostRow).join('')}</ul></section>`;
+  const extra = m.rooms.length ? `<div class="seg group-by" role="group" aria-label="Group by"><span class="seg-l" aria-hidden="true">Group by</span>${[['', 'Area'], ['room', 'Room']].map(([v, l]) => `<button type="button" aria-pressed="${(byRoom ? 'room' : '') === v}" data-filter="assets" data-key="group" data-value="${v}">${l}</button>`).join('')}</div>` : '';
+  const nParts = all.length - tops.length, eyebrow = !all.length ? 'things you maintain' : words.length || f.area ? `${rows.length} of ${tops.length} things you maintain`
+    : `${tops.length} thing${tops.length === 1 ? '' : 's'} you maintain${nParts ? ` · ${nParts} part${nParts === 1 ? '' : 's'}` : ''}`; // short enough for one line on a phone
   return `
-    ${head('Assets', { eyebrow: 'things you maintain', actions: btn('+ Asset', 'new', 'data-coll="assets"', 'btn primary small') })}
-    ${rows.length ? `<div class="grid">${Object.entries(groups).map(([area, items]) => `<section class="card"><header><h2>${esc(area)}</h2><span class="more">${items.length}</span></header><ul class="rows">${items.map(a => { const lf = lifespan(a); return `<li><a class="t" href="#/assets/${a.id}">${esc(a.name)}<span class="sub">${esc([a.type, a.make].filter(Boolean).join(' · '))}</span></a>${lf && lf.pct >= .8 ? `<span class="m ${lf.pct >= 1 ? 'due' : ''}">${lf.pct >= 1 ? 'past typical life' : `${lf.age.years} of ~${lf.years} yrs`}</span>` : ''}<span class="m">${esc(a.year || '')}</span></li>`; }).join('')}</ul></section>`).join('')}</div>`
+    ${head('Assets', { eyebrow, actions: btn('+ Asset', 'new', 'data-coll="assets"', 'btn primary small') })}
+    ${all.length ? toolbar('assets', f, extra) : ''}
+    ${rows.length ? `<div class="grid asset-groups">${[...groups.values()].sort((x, y) => x.rank - y.rank || x.label.localeCompare(y.label)).map(card).join('')}</div>`
+    : all.length ? `<div class="card"><div class="empty">No assets match.<div class="row" style="margin-top:10px">${btn('Show all assets', 'assets-clear')}</div></div></div>`
     : `<div class="card"><div class="empty">No assets yet. Start with the furnace, the water heater and each car. Put the filter size or oil spec in Specs and it's one tap away at the store.<div class="row" style="margin-top:10px">${btn('Add my cars', 'seed-cars', '', 'btn primary small')}</div></div></div>`}`;
 }
+document.addEventListener('click', e => { if (e.target.closest('[data-action="assets-clear"]')) { state.filters.assets = { group: (state.filters.assets || {}).group }; render(); } }); // clears the search and area, keeps the grouping
 
 function assetDetail(id) {
   const a = store.assets[id];
@@ -400,26 +1135,244 @@ function assetDetail(id) {
   const mine = withParts(id); const onPart = x => x.asset !== id && mine.has(x.asset); // rows that belong to something installed in this
   const history = serviceOrder(list('log').filter(l => mine.has(l.asset)));
   const sched = (() => { const all = list('schedule').filter(s => mine.has(s.asset)).map(s => ({ s, i: dueInfo(s) })); const dated = all.filter(x => x.i.eff != null).sort((p, q) => p.i.eff - q.i.eff); return [...dated, ...all.filter(x => x.i.eff == null)].map(x => x.s); })();
-  const open = list('todos').filter(t => mine.has(t.asset) && t.status !== 'done');
+  const open = list('todos').filter(t => mine.has(t.asset) && t.status !== 'done').sort(todoOrder);
   const spent = history.reduce((s, l) => s + (Number(l.cost) || 0), 0);
   const room = assetRoom(a); const host = a.parent ? store.assets[a.parent] : null; const inside = parts(id); const carrier = hostOf(a); const carrierRoom = carrier && assetRoom(carrier);
-  const props = [['Area', chip(a.area)], ['Installed in', host ? `<a href="#/assets/${host.id}">${esc(host.name)}</a>` : ''], ['Contains', inside.length ? inside.map(c => `<a href="#/assets/${c.id}">${esc(c.name)}</a>`).join(', ') : ''], ['Type', esc(a.type)], ['Make / model', esc(a.make)], ['Serial / VIN', a.serial ? `<code>${esc(a.serial)}</code>` : ''], ['Year', esc(a.year)], ['Purchased', fmtDate(a.purchased)], ['Age', (() => { const age = ageOf(a), lf = lifespan(a); return age ? `${ageText(age)} · ${esc(age.since)}${lf ? `${lifeBar(lf)}<span class="sub">${esc(lf.text)}</span>` : ''}` : ''; })()], ['Specs', esc(a.specs)], ['Contact', esc(a.contact)], ['Manual', a.manual ? `<a href="${esc(a.manual)}" target="_blank" rel="noopener">${/\.pdf(\?|$)/i.test(a.manual) ? 'PDF' : 'open'} ↗</a>` : ''], ['On map', a.map && (room || a.map.x != null) ? `<a href="#/map" data-action="map-goto" data-floor="${esc(a.map.floor)}" data-focus="${esc(room ? roomKey(room) : '')}">${esc(room ? room.name : floorName(a.map.floor))}</a>` : carrier ? `<a href="#/map" data-action="map-goto" data-floor="${esc(carrier.map.floor)}" data-focus="${esc(carrierRoom ? roomKey(carrierRoom) : '')}">with ${esc(carrier.name)}${carrierRoom ? ` in ${esc(carrierRoom.name)}` : ''}</a>` : btn('Place on map', 'map-place', `data-id="${id}"`, 'btn small')], ['Spent', spent ? money(spent) : '']].filter(([, v]) => v);
+  const props = [['Area', chip(a.area)], ['Installed in', host ? `<a href="#/assets/${host.id}">${esc(host.name)}</a>` : ''], ['Type', esc(a.type)], ['Make / model', esc(a.make)], ['Year', esc(a.year)], ['Purchased', fmtDate(a.purchased)], ['Age', (() => { const age = ageOf(a), lf = lifespan(a); return age ? `${ageText(age)} · ${esc(age.since)}${lf ? `${lifeBar(lf)}<span class="sub">${esc(lf.text)}</span>` : ''}` : ''; })()], ['Contact', esc(a.contact)], ['Manual', a.manual ? `<a href="${esc(a.manual)}" target="_blank" rel="noopener">${/\.pdf(\?|$)/i.test(a.manual) ? 'PDF' : 'open'} ↗</a>` : ''], ['On map', a.map && (room || a.map.x != null) ? `<a href="#/map" data-action="map-goto" data-floor="${esc(a.map.floor)}" data-focus="${esc(room ? roomKey(room) : '')}">${esc(room ? room.name : floorName(a.map.floor))}</a>` : carrier ? `<a href="#/map" data-action="map-goto" data-floor="${esc(carrier.map.floor)}" data-focus="${esc(carrierRoom ? roomKey(carrierRoom) : '')}">with ${esc(carrier.name)}${carrierRoom ? ` in ${esc(carrierRoom.name)}` : ''}</a>` : btn('Place on map', 'map-place', `data-id="${id}"`, 'btn small')], ['Spent', spent ? money(spent) : '']].filter(([, v]) => v);
+  const car = isCar(a);
+  // Status first on each row's sub line (rows wrap), so on a phone the task name keeps the width and the status is never cut off.
+  const schedHtml = `<div class="section"><h2>${car ? 'Service intervals' : 'Schedule'}</h2>
+          <div class="card">${sched.length ? `<ul class="rows wrap intervals">${sched.map(s => { const [lbl, cls] = dueText(s); return `<li><a class="t" href="#/schedule/${s.id}">${esc(s.task)}<span class="sub"><span class="${cls}">${esc(lbl)}</span> · ${onPart(s) ? `${esc(assetName(s.asset))} · ` : ''}${esc(intervalText(s))}${s.lastDone ? ` · last ${fmtDate(s.lastDone)}` : ''}${s.lastMiles != null && s.lastMiles !== '' ? ` at ${miles(s.lastMiles)} mi` : ''}</span>${intervalBar(s)}</a>${doneBtn(s)}</li>`; }).join('')}</ul>` : `<div class="empty">Nothing scheduled for this.</div>`}</div></div>`;
+  const todosHtml = open.length ? `<div class="section"><h2>Open to-dos</h2><div class="card"><ul class="rows">${open.map(todoRow).join('')}</ul></div></div>` : '';
+  const historyHtml = `<details class="section svc" ${svcOpen() ? 'open' : ''}><summary><h2>Service history <span class="more" id="svc-count">${history.length}</span></h2></summary>
+          ${car && history.length > 1 ? `<input type="search" class="svc-search" data-svc-filter="${id}" placeholder="Search: oil, tires, 2024, >90k" value="${esc((state.filters.svc || {})[id] || '')}" aria-label="Search service history">` : ''}
+          <div class="card">${history.length ? `<ul class="rows" id="svc-rows">${history.map(l => `<li data-q="${esc(svcText(l))}" data-cost="${Number(l.cost) || 0}" data-mi="${esc(l.mileage ?? '')}"><a class="t" href="#/log/${l.id}">${esc(l.item)}<span class="sub">${[onPart(l) ? assetName(l.asset) : '', l.doneBy || '', l.mileage ? `${miles(l.mileage)} mi` : ''].filter(Boolean).map(esc).join(' · ')}</span></a><span class="m">${money(l.cost)}</span><span class="m">${fmtDate(l.date)}</span></li>`).join('')}</ul><div class="empty" id="svc-none" hidden>No service matches that.</div>` : `<div class="empty">No work logged for this yet.</div>`}</div></details>`;
+  // A car's notes are mostly links to manuals, read once in a while: they go last, under a heading. Anything else keeps its notes on top.
+  const notesHtml = !a.notes ? '' : car ? `<div class="section"><h2>Notes</h2><div class="page-body prose">${md(a.notes)}</div></div>` : `<div class="page-body prose">${md(a.notes)}</div>`;
+  // What is installed in it, one row each with its status dot (the worst of the part and anything inside it), linking to the part.
+  const filesHtml = filesBlock('assets', a); // after the notes, which often say what photo or label to add
+  const containsHtml = inside.length ? `<section class="card contains"><header><h2>Contains</h2><span class="more">${inside.length}</span></header><ul class="rows wrap">${inside.map(c => { const st = assetStatusDeep(c.id); return `<li><span class="dot ${st.cls}" title="${esc(st.label)}" aria-hidden="true"></span><a class="t" href="#/assets/${c.id}">${esc(c.name)}<span class="sub">${esc(st.label)}</span></a></li>`; }).join('')}</ul></section>` : '';
+  const said = mentionsOf('assets', id), mentionsHtml = said.length ? `<section class="card contains mentions"><header><h2>Mentioned in</h2><span class="more">${said.length}</span></header><ul class="rows wrap">${said.map(m => `<li><a class="t" href="${esc(m.href)}">${esc(m.name)}<span class="sub">${m.what}</span></a></li>`).join('')}</ul></section>` : ''; // the wiki links that lead here
   return `
     ${head(esc(a.name), { crumbs: `<a href="#/assets">Assets</a> / ${esc(a.area || '')}`, actions: btn('+ Log work', 'new', `data-coll="log" data-asset="${id}" data-area="${esc(a.area || '')}"`, 'btn primary small') + btn('+ Schedule', 'new', `data-coll="schedule" data-asset="${id}" data-area="${esc(a.area || '')}"`) + btn('+ To-do', 'new', `data-coll="todos" data-asset="${id}" data-area="${esc(a.area || '')}"`) + btn('Edit', 'edit', `data-coll="assets" data-id="${id}"`) })}
+    ${refBlock(a)}
+    ${car ? carDash(a) : ''}
     <div class="detail">
-      <div>
-        ${isCar(a) ? carDash(a) : ''}
-        ${a.notes ? `<div class="page-body prose">${md(a.notes)}</div>` : ''}
-        <div class="section"><h2>${isCar(a) ? 'Service intervals' : 'Schedule'}</h2>
-          <div class="card">${sched.length ? `<ul class="rows">${sched.map(s => { const [lbl, cls] = dueText(s); return `<li><a class="t" href="#/schedule/${s.id}">${esc(s.task)}<span class="sub">${onPart(s) ? `${esc(assetName(s.asset))} · ` : ''}${esc(intervalText(s))}${s.lastDone ? ` · last ${fmtDate(s.lastDone)}` : ''}${s.lastMiles != null && s.lastMiles !== '' ? ` at ${miles(s.lastMiles)} mi` : ''}</span>${intervalBar(s)}</a><span class="${cls}">${lbl}</span>${doneBtn(s)}</li>`; }).join('')}</ul>` : `<div class="empty">Nothing scheduled for this.</div>`}</div></div>
-        ${open.length ? `<div class="section"><h2>Open to-dos</h2><div class="card"><ul class="rows">${open.map(todoRow).join('')}</ul></div></div>` : ''}
-        <details class="section svc" ${svcOpen() ? 'open' : ''}><summary><h2>Service history <span class="more" id="svc-count">${history.length}</span></h2></summary>
-          ${isCar(a) && history.length > 1 ? `<input type="search" class="svc-search" data-svc-filter="${id}" placeholder="Search: oil, tires, 2024, >90k" value="${esc((state.filters.svc || {})[id] || '')}" aria-label="Search service history">` : ''}
-          <div class="card">${history.length ? `<ul class="rows" id="svc-rows">${history.map(l => `<li data-q="${esc(svcText(l))}" data-cost="${Number(l.cost) || 0}" data-mi="${esc(l.mileage ?? '')}"><a class="t" href="#/log/${l.id}">${esc(l.item)}<span class="sub">${[onPart(l) ? assetName(l.asset) : '', l.doneBy || '', l.mileage ? `${miles(l.mileage)} mi` : ''].filter(Boolean).map(esc).join(' · ')}</span></a><span class="m">${money(l.cost)}</span><span class="m">${fmtDate(l.date)}</span></li>`).join('')}</ul><div class="empty" id="svc-none" hidden>No service matches that.</div>` : `<div class="empty">No work logged for this yet.</div>`}</div></details>
-      </div>
-      <aside class="card"><dl class="props">${props.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl></aside>
+      <div>${car ? schedHtml + todosHtml + historyHtml + notesHtml + filesHtml : notesHtml + filesHtml + schedHtml + todosHtml + historyHtml}</div>
+      <aside class="side"><div class="card"><dl class="props">${props.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl></div>${containsHtml}${mentionsHtml}</aside>
     </div>`;
 }
+// Specs and the serial or VIN: what gets read off at a parts counter or typed into a form, so they sit full width under the title,
+// each with a Copy button. Line breaks in Specs are kept; a VIN stays on one line.
+const refBlock = a => { const items = [['Specs', a.specs, 'specs'], ['Serial / VIN', a.serial, 'serial']].filter(([, v]) => v != null && String(v).trim() !== ''); return items.length ? `<section class="ref card">${items.map(([l, v, k]) => `<div class="ref-item ref-${k}"><div class="ref-head"><span class="lbl">${l}</span>${btn('Copy', 'copy', `data-copy="ref-${k}" data-what="${l}" aria-label="Copy ${k === 'specs' ? 'specs' : 'serial or VIN'}"`, 'btn tiny')}</div>${k === 'serial' ? `<code class="ref-text" id="ref-${k}">${esc(v)}</code>` : `<p class="ref-text" id="ref-${k}">${esc(String(v).trim())}</p>`}</div>`).join('')}</section>` : ''; };
+// Copy: the text of the element data-copy names, to the clipboard. Where the browser refuses (no clipboard access, an old browser)
+// the text is selected instead, so the phone's own Copy or Ctrl+C finishes the job.
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-action="copy"]'); const el = b && document.getElementById(b.dataset.copy); if (!el) return;
+  const what = b.dataset.what || 'Text', text = el.textContent.trim();
+  const pick = () => { const r = document.createRange(); r.selectNodeContents(el); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); toast("Couldn't reach the clipboard, so the text is selected, ready to copy."); };
+  if (!navigator.clipboard || !navigator.clipboard.writeText) { pick(); return; }
+  navigator.clipboard.writeText(text).then(() => toast(`${what} copied`), pick);
+});
+
+// Files: photos, receipts and manuals on an asset, log entry, to-do or project, kept in Firebase Storage. The record lists them,
+// files: [{ name, path, url, type, size, added }]; each object sits in the household's folder, users/<owner>/files/<collection>/
+// <id>/<time>-<name>, which storage.rules opens to the access list only. url is the download URL, which carries its own token, so
+// an <img> shows it with no signed-in request. Uploads in flight live in `uploads`, not on the record, so a live update redraws
+// them with their progress; the record gets a file once it is in Storage.
+const FILE_MAX = 25 * 1024 * 1024, FILE_PX = 2400; // the cap storage.rules sets; a photo's long side once downscaled
+const FILE_ACCEPT = 'image/*,.pdf,.txt,.md,.csv,.rtf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.odt,.ods,.odp';
+const FILE_EXT = { pdf: 'application/pdf', txt: 'text/plain', md: 'text/markdown', csv: 'text/csv', rtf: 'application/rtf', doc: 'application/msword', docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', xls: 'application/vnd.ms-excel', xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', ppt: 'application/vnd.ms-powerpoint', pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation', odt: 'application/vnd.oasis.opendocument.text', ods: 'application/vnd.oasis.opendocument.spreadsheet', odp: 'application/vnd.oasis.opendocument.presentation', jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', heic: 'image/heic', heif: 'image/heif' };
+// The content types storage.rules lets in (keep the two the same): photos, PDF, plain text and office documents. Not SVG: it can
+// carry script, which would run when its thumbnail opens full size.
+const FILE_OK = /^(image\/(jpeg|png|gif|webp|avif|bmp|heic|heif|tiff)|application\/pdf|text\/(plain|markdown|csv|rtf)|application\/(rtf|msword|vnd\.ms-(excel|powerpoint)|vnd\.openxmlformats-officedocument\.[\w.-]+|vnd\.oasis\.opendocument\.[\w.-]+))$/;
+const fileExt = n => ((String(n || '').match(/\.([a-z0-9]{1,5})$/i) || [])[1] || '').toLowerCase();
+const fileType = f => { const t = FILE_OK.test(f.type || '') ? f.type : FILE_EXT[fileExt(f.name)] || ''; return FILE_OK.test(t) ? t : null; }; // the browser's type, or the extension's when it has none (a .heic on Windows, a .md)
+const fileSize = v => { const n = Number(v); return !(n > 0 && n < Infinity) ? '' : n >= 1048576 ? `${(n / 1048576).toFixed(n >= 10485760 ? 0 : 1)} MB` : n >= 1024 ? `${Math.round(n / 1024)} KB` : `${Math.round(n)} B`; }; // '' unless a size: the MCP tools can write anything there
+const fileShows = f => /^image\/(jpeg|png|gif|webp|avif|bmp)$/.test(f.type || ''); // a thumbnail; HEIC and TIFF most browsers cannot draw, so they are chips (as is an SVG an agent listed)
+// Which entry an × removes: its Storage path, or, for a link an agent listed through the MCP tools with no path, its URL.
+const fileKey = f => String(f.path || f.url || '');
+const fileName = f => { if (f.name) return String(f.name); const s = String(f.url || '').split(/[?#]/)[0].split('/').pop(); try { return decodeURIComponent(s) || 'File'; } catch { return s || 'File'; } }; // a link with no name: the end of its URL
+const fileHref = u => /^(https:|blob:)/i.test(String(u || '')) ? String(u) : ''; // the record's URL (the MCP tools can write one) opens only as a web or in-page address
+const safeName = n => { const m = String(n || '').normalize('NFKD').replace(/\p{M}/gu, '').match(/^(.*?)(\.[a-z0-9]{1,5})?$/is); return (m[1].replace(/[^\w-]+/g, '-').replace(/-{2,}/g, '-').replace(/^-|-$/g, '').slice(0, 72) || 'file') + (m[2] || '').toLowerCase(); }; // a Storage path's name: plain letters, accents dropped, extension kept
+let fileStamp = 0; const stamp = () => (fileStamp = Math.max(Date.now(), fileStamp + 1)); // two "image.jpg" from one pick never share a path
+let bucket_ = null; const bucket = () => bucket_ || (bucket_ = getStorage(app));
+const uploads = new Map(); // "coll/id" -> [{ key, name, pct, task, stop, prep }]
+// An upload's bar, or a word while it has none yet: waiting its turn, or a photo being downscaled first.
+const upState = u => u.task ? 'up' : u.prep ? 'prep' : 'wait';
+const upBar = u => { const p = Math.round(u.pct * 100); return u.task ? `<span class="ibar" role="progressbar" aria-label="Uploading ${esc(u.name)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${p}"><i style="width:${p}%"></i></span>` : `<span class="up-wait">${u.prep ? 'preparing' : 'waiting'}</span>`; };
+// One helper for every page that has files: thumbnails for photos (lazy, full size in a new tab), a chip with type and size for
+// anything else, a progress row per upload, and Add file (the input behind it takes several at once; desktop can drop them on).
+// With nothing attached it is the heading and one line, so it does not push the schedule and history down. A thumbnail's image has
+// no alt text: the caption beside it in the same link names the file, so a screen reader says it once.
+function filesBlock(coll, d) {
+  const k = `${coll}/${d.id}`, files = (Array.isArray(d.files) ? d.files : []).filter(f => f && typeof f === 'object' && (f.path || /^https:/i.test(String(f.url || '')))), ups = uploads.get(k) || [];
+  const pics = files.filter(f => fileShows(f) && fileHref(f.url)), docs = files.filter(f => !pics.includes(f));
+  const x = f => `<button type="button" class="file-x" data-action="file-remove" data-coll="${coll}" data-id="${esc(d.id)}" data-file="${esc(fileKey(f))}" aria-label="Remove ${esc(fileName(f))}" title="Remove">×</button>`;
+  const meta = f => { const sz = fileSize(f.size); return `<span class="nm">${esc(fileName(f))}</span>${sz ? `<span class="sz">${esc(sz)}</span>` : ''}`; };
+  const open = (f, inner, cls) => { const h = fileHref(f.url), sz = fileSize(f.size); return h ? `<a class="${cls}" href="${esc(h)}" target="_blank" rel="noopener" title="${esc(fileName(f))}${sz ? ` · ${esc(sz)}` : ''}">${inner}</a>` : `<span class="${cls}">${inner}</span>`; };
+  const pct = u => u.task ? `${Math.round(u.pct * 100)}%` : '';
+  const drop = '<span class="drop-word">, or drop them here</span>';
+  return `<section class="section files" data-files="${esc(k)}" aria-labelledby="files-h">
+    <h2><span id="files-h">Files</span>${files.length ? ` <span class="more">${files.length}</span>` : ''}${btn('+ Add file', 'file-add', 'data-keep-focus="files-add" aria-describedby="files-hint"')}</h2>
+    ${files.length || ups.length ? `<div class="card files-card">
+      ${pics.length ? `<ul class="thumbs">${pics.map(f => `<li>${open(f, `<img src="${esc(fileHref(f.url))}" alt="" loading="lazy" decoding="async"><span class="cap">${meta(f)}</span>`, 'thumb')}${x(f)}</li>`).join('')}</ul>` : ''}
+      ${docs.length ? `<ul class="fchips">${docs.map(f => `<li>${open(f, `<span class="ext">${esc(fileExt(fileName(f)).toUpperCase() || 'FILE')}</span>${meta(f)}`, 'fchip')}${x(f)}</li>`).join('')}</ul>` : ''}
+      ${ups.length ? `<ul class="uploads">${ups.map(u => `<li data-upload="${u.key}" data-st="${upState(u)}"><span class="nm">${esc(u.name)}</span>${upBar(u)}<span class="pct">${pct(u)}</span><button type="button" class="file-x" data-action="file-cancel" data-key="${u.key}" aria-label="Stop uploading ${esc(u.name)}" title="Stop">×</button></li>`).join('')}</ul>` : ''}
+      <p class="files-hint" id="files-hint">Photos, PDFs and documents up to 25 MB${drop}.</p>
+    </div>` : `<p class="files-hint solo" id="files-hint">Nothing attached yet: a photo of the label, a receipt, the manual. Up to 25 MB each${drop}.</p>`}
+    <input type="file" multiple hidden accept="${FILE_ACCEPT}" data-files-input data-coll="${coll}" data-id="${esc(d.id)}">
+  </section>`;
+}
+// Between redraws only the bar moves; when an upload starts (or its photo starts downscaling) the word gives way to the bar.
+const showPct = u => {
+  const li = document.querySelector(`[data-upload="${u.key}"]`); if (!li) return; const p = Math.round(u.pct * 100), st = upState(u);
+  if (li.dataset.st !== st) { li.dataset.st = st; li.children[1].outerHTML = upBar(u); } // the × keeps focus: only the bar cell is redrawn
+  else if (u.task) { li.querySelector('i').style.width = `${p}%`; li.querySelector('[role="progressbar"]').setAttribute('aria-valuenow', p); }
+  li.querySelector('.pct').textContent = u.task ? `${p}%` : '';
+};
+const unrow = (k, u) => { const a = (uploads.get(k) || []).filter(x => x !== u); if (a.length) uploads.set(k, a); else uploads.delete(k); };
+// An editor open on the record saves from the copy it opened with: keep that copy's files current, or its Save would drop them.
+const filesBase = (coll, id, files) => { const d = $('#editor'); if (d.open && d.dataset.coll === coll && d.dataset.id === id && d._base) d._base = { ...d._base, files }; };
+// A photo longer than FILE_PX on its long side goes up as a JPEG of that size (a phone's 4 MB shot comes to well under 1 MB, and its
+// EXIF, location included, stays behind). GIFs (they may move), HEIC (most browsers cannot draw it) and smaller photos go as they are.
+const shrinks = type => /^image\/(jpeg|png|webp)$/.test(type);
+async function shrinkPhoto(file, type) {
+  if (!shrinks(type)) return null;
+  const url = URL.createObjectURL(file), img = new Image(); img.src = url;
+  try {
+    await img.decode(); const s = FILE_PX / Math.max(img.naturalWidth, img.naturalHeight); if (!(s < 1)) return null; // turned upright by the browser, as an <img> is
+    const c = Object.assign(document.createElement('canvas'), { width: Math.round(img.naturalWidth * s), height: Math.round(img.naturalHeight * s) }), g = c.getContext('2d');
+    g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); g.imageSmoothingQuality = 'high'; g.drawImage(img, 0, 0, c.width, c.height); // white under a transparent PNG
+    const blob = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.86));
+    return blob && blob.size < file.size ? { blob, name: file.name.replace(/\.[^.]*$/, '') + '.jpg', type: 'image/jpeg' } : null;
+  } catch { return null; } finally { URL.revokeObjectURL(url); }
+}
+// Why an upload failed, in words. A bucket that was never created answers 404 (storage/unknown); one whose rules were never
+// deployed, or that refuses the file, answers storage/unauthorized.
+const storageWhy = e => { const c = String((e && e.code) || ''); return c === 'gone' ? 'its record was deleted while it went up' : c === 'signed-out' ? 'you were signed out' : !navigator.onLine || c === 'storage/retry-limit-exceeded' ? `the connection dropped (${c || 'offline'})` : /unauthorized|unauthenticated/.test(c) ? `Storage may not be set up yet, or its rules refused the file (${c})` : /unknown|bucket-not-found|project-not-found|no-default-bucket|invalid-default-bucket/.test(c) ? `Storage may not be set up yet (${c})` : c === 'storage/quota-exceeded' ? `the Storage quota is used up (${c})` : c || (e && e.message) || 'unknown error'; };
+// Add picked or dropped files to a record: each checked (type, size), a large photo downscaled (one at a time, so twenty phone
+// shots do not decode at once), then sent up while the next one is prepared. Each joins the record as it lands; one toast at the
+// end says what was added and what was not, and why.
+async function addFiles(coll, id, picked) {
+  const fs = [...picked]; if (!fs.length || !store[coll] || !store[coll][id]) return;
+  if (!navigator.onLine) { toast(`You're offline. Files go up only with a connection, so ${fs.length === 1 ? `“${fs[0].name}” was` : `${fs.length} files were`} not added.`, true); return; }
+  const k = `${coll}/${id}`, left = [], jobs = [], broke = [];
+  const rows = fs.flatMap(f => { const type = fileType(f); if (!type) { left.push(`“${f.name}” is not a photo, PDF or document`); return []; } return [{ key: uid(), name: f.name, pct: 0, task: null, stop: false, prep: false, f, type }]; });
+  if (rows.length) { uploads.set(k, [...(uploads.get(k) || []), ...rows]); render(); }
+  // What needs no downscaling starts at once, then photos from the smallest, so a small one does not wait on a big one's decode.
+  for (const u of [...rows].sort((p, q) => shrinks(p.type) - shrinks(q.type) || (shrinks(p.type) ? p.f.size - q.f.size : 0))) {
+    let name = u.f.name;
+    try { // one file's failure (signed out meanwhile, Storage not loading) is reported with the rest, not thrown
+      if (!u.stop && shrinks(u.type)) { u.prep = true; showPct(u); }
+      const small = u.stop ? null : await shrinkPhoto(u.f, u.type), blob = small ? small.blob : u.f, type = small ? small.type : u.type; if (small) name = small.name;
+      if (u.stop || blob.size > FILE_MAX || !blob.size) { if (!u.stop) left.push(blob.size ? `“${name}” is ${fileSize(blob.size)}, over the 25 MB limit` : `“${name}” is empty`); unrow(k, u); render(); continue; }
+      if (!state.user) throw Object.assign(new Error('signed out'), { code: 'signed-out' });
+      const path = `users/${dataUid()}/files/${coll}/${id}/${stamp()}-${safeName(name)}`, r = storageRef(bucket(), path);
+      // A download keeps the file's own name. Every upload gets a new path and is never changed, so browsers may keep it for a year
+      // (a page redrawn on each live update shows its photos from the cache).
+      u.task = uploadBytesResumable(r, blob, { contentType: type, cacheControl: 'private, max-age=31536000, immutable', contentDisposition: `inline; filename*=UTF-8''${encodeURIComponent(name).replace(/['()*]/g, c => `%${c.charCodeAt(0).toString(16).toUpperCase()}`)}` });
+      showPct(u);
+      jobs.push(new Promise((ok, no) => u.task.on('state_changed', s => { u.pct = s.totalBytes ? s.bytesTransferred / s.totalBytes : 0; showPct(u); }, no, () => getDownloadURL(r).then(url => ok({ name, path, url, type, size: blob.size, added: Date.now() }), no)))
+        .then(entry => {
+          unrow(k, u); const cur = store[coll][id];
+          if (!cur) { deleteObject(r).catch(() => {}); throw Object.assign(new Error('gone'), { code: 'gone', fileName: name }); } // the record was deleted while it went up
+          const files = [...(Array.isArray(cur.files) ? cur.files : []), entry]; filesBase(coll, id, files); save(coll, { ...cur, files }); return entry;
+        }, e => { unrow(k, u); render(); throw Object.assign(e || {}, { fileName: name }); }));
+    } catch (e) { unrow(k, u); render(); broke.push(Object.assign(e instanceof Error ? e : new Error(String(e)), { fileName: name })); }
+  }
+  const res = await Promise.allSettled(jobs), added = res.filter(x => x.status === 'fulfilled').map(x => x.value);
+  const failed = [...broke, ...res.filter(x => x.status === 'rejected').map(x => x.reason)].filter(e => !(e && e.code === 'storage/canceled'));
+  const msg = [added.length ? (added.length === 1 ? `Added “${added[0].name}”.` : `Added ${added.length} files.`) : '',
+    failed.length ? `Couldn't upload ${failed.length === 1 ? `“${failed[0].fileName}”` : `${failed.length} files`}: ${storageWhy(failed[0])}.` : '',
+    left.length ? `${left.length === 1 ? left[0] : `${left.length} files were left out: ${left.slice(0, 2).join('; ')}${left.length > 2 ? '; …' : ''}`}${left.length === 1 ? ', so it was left out' : ''}.` : ''].filter(Boolean).join(' ');
+  const bad = !!(failed.length || left.length); if (msg) toast(bad ? msg : msg.replace(/\.$/, ''), bad); // a lone "Added …" reads like the app's other toasts, with no full stop
+}
+// Remove at once, with Undo (back in its old place). The Storage object goes only later (dropFiles).
+// key is fileKey(): the Storage path, or a path-less link's URL (dropFiles leaves those alone, having nothing in Storage).
+const focusAdd = () => { const add = $('#main .files [data-action="file-add"]'); if (add) add.focus({ preventScroll: true }); }; // the × that had focus is gone with its row
+function removeFile(coll, id, key) {
+  const cur = store[coll][id], files = cur && Array.isArray(cur.files) ? cur.files : [], i = files.findIndex(f => f && fileKey(f) === key); if (i < 0) return;
+  const gone = files[i], rest = files.filter((_, j) => j !== i);
+  filesBase(coll, id, rest); save(coll, { ...cur, files: rest });
+  focusAdd();
+  toast(`Removed “${fileName(gone)}”`, { action: { label: 'Undo', run: () => {
+    const now = store[coll][id]; if (!now) throw new Error(`its ${SCHEMA[coll].one.toLowerCase()} is gone`);
+    const fs = Array.isArray(now.files) ? [...now.files] : []; if (!fs.some(f => f && fileKey(f) === key)) fs.splice(Math.min(i, fs.length), 0, gone);
+    filesBase(coll, id, fs); save(coll, { ...now, files: fs }); toast(`“${fileName(gone)}” is back`);
+  } } });
+  dropFiles([gone]);
+}
+// A file's Storage object goes once Undo can no longer bring it back (the toast offering it has closed; it stays up while the
+// pointer is on it) and no record lists the file: a to-do and the log entry Log it made from it may share one. Each removal goes
+// at once into a queue in localStorage (hb.drops: path -> the time it may go), so a page closed inside the Undo window (which
+// counts as closing the toast), a device offline or an account signed out still has the object deleted later: on the next start
+// once every list is in, when the signal comes back, or when the next removal's toast closes (flushDrops).
+// held: the paths whose Undo is still on screen here. A file removed, brought back and removed again belongs to the latest removal
+// only, so the first one's toast cannot let it go while the second Undo is still on offer.
+const DROPS = 'hb.drops', held = new Map(), dropping = new Set(); let dropMem = {}, dropTimer = 0; // dropMem: the queue where localStorage is refused
+const dropQueue = () => { try { const q = JSON.parse(localStorage.getItem(DROPS) || '{}'); if (q && typeof q === 'object') return (dropMem = q); } catch {} return { ...dropMem }; };
+const dropWrite = q => { dropMem = q; try { if (Object.keys(q).length) localStorage.setItem(DROPS, JSON.stringify(q)); else localStorage.removeItem(DROPS); } catch {} };
+function dropFiles(files) {
+  const b = $('#toast .toast-act'), me = {}, paths = files.filter(f => f && typeof f.path === 'string').map(f => f.path); if (!paths.length) return; // b: the Undo just offered
+  const at = ms => { const q = dropQueue(), t = Date.now() + ms; for (const p of paths) if (held.get(p) === me) q[p] = t; dropWrite(q); }; // another tab waits as long
+  for (const p of paths) held.set(p, me);
+  at(6500);
+  const wait = () => {
+    if (b && b.isConnected && !$('#toast').hidden) { at(3000); setTimeout(wait, 1500); return; }
+    at(0); for (const p of paths) if (held.get(p) === me) held.delete(p);
+    flushDrops();
+  };
+  setTimeout(wait, 6500);
+}
+// Deletes what may go: due, not held, in this household's folder, and listed by no record, judged only once every list has come in
+// without failing (synced). One listed again (Undo, or shared with another record) leaves the queue as it is; one Storage cannot
+// reach or refuses stays for the next try; one already gone counts as deleted.
+function flushDrops() {
+  clearTimeout(dropTimer); dropTimer = 0;
+  if (!state.user || !navigator.onLine || !COLLS.every(c => synced.has(c))) return;
+  const q = dropQueue(), now = Date.now(), mine = `users/${dataUid()}/files/`, used = new Set(COLLS.flatMap(c => list(c).flatMap(d => Array.isArray(d.files) ? d.files.map(f => f && f.path) : [])));
+  const settle = (p, t) => { const cur = dropQueue(); if (cur[p] === t) { delete cur[p]; dropWrite(cur); } }; // unless removed again meanwhile
+  let next = Infinity;
+  for (const [p, t] of Object.entries(q)) {
+    if (!p.startsWith(mine) || held.has(p) || dropping.has(p)) continue;
+    if (used.has(p)) { settle(p, t); continue; }
+    const due = Number(t) || 0; if (due > now) { next = Math.min(next, due); continue; }
+    dropping.add(p);
+    Promise.resolve().then(() => deleteObject(storageRef(bucket(), p)))
+      .then(() => settle(p, t), e => { if (e && e.code === 'storage/object-not-found') settle(p, t); else console.warn(`Couldn't remove ${p} from Storage yet (it stays queued):`, e && (e.code || e.message)); })
+      .finally(() => dropping.delete(p));
+  }
+  if (next < Infinity) dropTimer = setTimeout(flushDrops, Math.max(0, next - now) + 100);
+}
+addEventListener('pagehide', e => { // the Undo goes with the page: what it held may go now (a page kept for Back keeps its toast)
+  if (e.persisted || !held.size) return; const q = dropQueue(), now = Date.now();
+  for (const p of held.keys()) if (q[p] != null && q[p] > now) q[p] = now;
+  dropWrite(q);
+});
+addEventListener('online', () => flushDrops());
+const takeFiles = inp => { const fs = [...(inp.files || [])]; inp.value = ''; if (fs.length) addFiles(inp.dataset.coll, inp.dataset.id, fs); };
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-action^="file-"]'); if (!b) return;
+  const a = b.dataset.action;
+  // A live update that redraws the page while the picker is open takes this input out of the page, where the change below never
+  // hears it: then it answers through its own onchange.
+  if (a === 'file-add') { const inp = b.closest('.files').querySelector('[data-files-input]'); inp.onchange = () => { if (!inp.isConnected) takeFiles(inp); }; inp.click(); }
+  else if (a === 'file-remove') removeFile(b.dataset.coll, b.dataset.id, b.dataset.file);
+  else if (a === 'file-cancel') { // a row still waiting goes at once; one going up goes when its task reports the cancel
+    for (const [k, ups] of uploads) for (const u of ups) if (u.key === b.dataset.key) { u.stop = true; if (u.task) u.task.cancel(); else { unrow(k, u); render(); } }
+    focusAdd();
+  }
+});
+document.addEventListener('change', e => { if (e.target.matches && e.target.matches('[data-files-input]')) takeFiles(e.target); });
+// Drop files on the Files card (desktop). While files are dragged over a page that has one, a drop anywhere else does nothing,
+// rather than the browser leaving the app to show the file.
+const dragsFiles = e => !!e.dataTransfer && [...e.dataTransfer.types].includes('Files') && !!$('#main .files[data-files]') && !$('dialog[open]');
+const dropZone = e => e.target.closest && e.target.closest('#main .files[data-files]');
+const unmark = but => { for (const s of document.querySelectorAll('.files.drop')) if (s !== but) s.classList.remove('drop'); };
+document.addEventListener('dragover', e => { if (!dragsFiles(e)) return; e.preventDefault(); const z = dropZone(e); e.dataTransfer.dropEffect = z ? 'copy' : 'none'; unmark(z); if (z) z.classList.add('drop'); });
+document.addEventListener('dragleave', e => { if (!e.relatedTarget) unmark(null); }); // left the window
+document.addEventListener('drop', e => { if (!dragsFiles(e)) return; e.preventDefault(); unmark(null); const z = dropZone(e); if (!z) return; const [coll, id] = z.dataset.files.split('/'); addFiles(coll, id, e.dataTransfer.files); });
 
 // Typical service life in years by kind of thing (appliance-industry and insurer tables); an asset's own 'life' field overrides it.
 const LIFE = [
@@ -446,14 +1399,19 @@ function ageOf(a) {
 function carDash(a) {
   const odo = odometerOf(a.id);
   const next = list('schedule').filter(s => s.asset === a.id).map(s => ({ s, i: dueInfo(s) })).filter(x => x.i.eff != null).sort((p, q) => p.i.eff - q.i.eff)[0];
-  const mine = withParts(a.id); const spent = list('log').filter(l => mine.has(l.asset) && daysUntil(l.date) >= -365).reduce((t, l) => t + (Number(l.cost) || 0), 0);
+  const mine = withParts(a.id); const spent = list('log').filter(l => mine.has(l.asset) && (daysUntil(l.date) ?? -Infinity) >= -365).reduce((t, l) => t + (Number(l.cost) || 0), 0);
   const age = ageOf(a);
+  const odd = odoOdd(a.id); const w = state.odoWarn && state.odoWarn.id === a.id ? state.odoWarn : null; // w: a new reading held back until confirmed (bad: not a number; said: already announced, so a redraw does not read it out again)
+  const oddWhy = odd && esc(`Readings out of order: ${odd.why}. ${odd.id ? 'Open the entry' : "Edit the car's reading"} to fix it.`);
+  const oddChip = !odd ? '' : odd.id ? `<a class="chip warn" href="#/log/${odd.id}" title="${oddWhy}">⚠ Out of order · ${fmtDate(odd.on)}</a>` : `<button type="button" class="chip warn" data-action="edit" data-coll="assets" data-id="${a.id}" title="${oddWhy}">⚠ Out of order · ${fmtDate(odd.on)}</button>`;
   return `<div class="tiles car-dash">
     <div class="tile odo"><div class="n">${odo ? miles(odo.miles) : '—'}</div><div class="l">${odo ? `odometer · read ${fmtDate(odo.on)}${odo.estimated ? '' : ` · ~${miles(Math.round(odo.perDay * 365))} mi/yr`}` : 'odometer · no reading yet'}</div>
-      <form class="odo-form" data-odo="${a.id}"><input type="number" inputmode="numeric" min="1" step="1" placeholder="${odo ? 'New reading' : 'Reading today'}" aria-label="Odometer reading"><button class="btn small" type="submit">Update</button></form></div>
-    <div class="tile ${next ? (next.i.eff < 0 ? 'warn' : next.i.eff <= 30 ? 'soon' : '') : ''}"><div class="n small">${next ? esc(next.s.task) : 'Nothing due'}</div><div class="l">next up${next ? ` · ${esc(dueText(next.s)[0])}` : ''}</div></div>
-    <div class="tile"><div class="n">${money(spent) || '$0'}</div><div class="l">spent, 12 months</div></div>
-    <div class="tile"><div class="n">${age ? (age.years < 1 ? '<1' : age.years) : '—'}</div><div class="l">${age ? `yrs old · ${esc(age.since)}` : 'age unknown'}</div></div>
+      ${odd ? `<div class="odo-odd">${oddChip}</div>` : ''}
+      <form class="odo-form" data-odo="${a.id}"><input type="text" inputmode="numeric" autocomplete="off" placeholder="${odo ? 'New reading' : 'Reading today'}" aria-label="Odometer reading" value="${w ? esc(String(w.miles)) : ''}"${w ? ' aria-invalid="true" aria-describedby="odo-warn"' : ''}><button class="btn small" type="submit">${w && !w.bad ? 'Save anyway' : 'Update'}</button></form>
+      ${w ? `<p class="field-note warn" id="odo-warn"${w.said ? '' : ' role="alert"'}>${esc(w.msg)}</p>` : ''}</div>
+    <div class="tile next ${next ? (next.i.eff < 0 ? 'warn' : next.i.eff <= 30 ? 'soon' : '') : ''}"><div class="n small">${next ? esc(next.s.task) : 'Nothing due'}</div><div class="l">next up${next ? ` · ${esc(dueText(next.s)[0])}` : ''}</div></div>
+    <div class="tile spent"><div class="n">${money(spent) || '$0'}</div><div class="l">spent, 12 months</div></div>
+    <div class="tile age"><div class="n">${age ? (age.years < 1 ? '<1' : age.years) : '—'}</div><div class="l">${age ? `yrs old · ${esc(age.since)}` : 'age unknown'}</div></div>
   </div>`;
 }
 
@@ -477,7 +1435,7 @@ function projectDetail(id) {
     ${head(esc(p.name), { crumbs: `<a href="#/projects">Projects</a>`, actions: (p.liveUrl ? `<a class="btn small" href="${esc(p.liveUrl)}" target="_blank" rel="noopener">Open ↗</a>` : '') + btn('Edit', 'edit', `data-coll="projects" data-id="${id}"`) })}
     <div class="detail">
       <div>${p.summary ? `<p style="font-size:17px;color:var(--ink-2);margin:0 0 16px">${esc(p.summary)}</p>` : ''}
-        <div class="page-body prose">${p.body ? md(p.body) : '<p style="color:var(--ink-3)">No notes yet. Edit to add how it was built, what it depends on, and how to update it.</p>'}</div></div>
+        <div class="page-body prose">${p.body ? md(p.body) : '<p style="color:var(--ink-3)">No notes yet. Edit to add how it was built, what it depends on, and how to update it.</p>'}${(m => m.length ? `<div class="page-meta">Mentioned in ${m.map(x => `<a href="${esc(x.href)}">${esc(x.name)}</a>`).join(', ')}</div>` : '')(mentionsOf('projects', id))}</div>${filesBlock('projects', p)}</div>
       <aside class="card"><dl class="props">${props.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl></aside>
     </div>`;
 }
@@ -504,13 +1462,13 @@ function pageView(slug) {
     return `${head(esc(title), { crumbs: `<a href="#/pages">Pages</a>` })}<div class="callout"><p>This page doesn't exist yet.</p>${btn('Create it', 'new', `data-coll="pages" data-title="${esc(title)}" data-slug="${esc(slug)}"`, 'btn primary small')}</div>`;
   }
   const editing = state.editing.page === p.id;
-  const backlinks = list('pages').filter(o => o.id !== p.id && new RegExp(`\\[\\[${p.title.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(\\|[^\\]]*)?\\]\\]`, 'i').test(o.body || ''));
+  const backlinks = mentionsOf('pages', p.id); // the links md() draws to this page, from pages, projects and asset notes
   return `
     ${head(esc(p.title), { crumbs: `<a href="#/pages">Pages</a>${p.area ? ' / ' + esc(p.area) : ''}`, actions: editing ? '' : btn('Edit', 'edit-page', `data-id="${p.id}"`, 'btn primary small') + btn('Properties', 'edit', `data-coll="pages" data-id="${p.id}"`) })}
     ${editing ? `<div class="md-editor"><textarea id="page-editor" spellcheck="true">${esc(p.body || '')}</textarea>
         <div class="bar">${btn('Save', 'save-page', `data-id="${p.id}"`, 'btn primary small')}${btn('Cancel', 'cancel-page', '', 'btn small')}<span class="hint">Markdown. Link to another page with [[Page title]]. Ctrl+Enter saves.</span></div></div>`
       : `<div class="page-body"><div class="prose">${p.body ? md(p.body) : '<p style="color:var(--ink-3)">Empty page. Click Edit to write it.</p>'}</div>
-        <div class="page-meta">Updated ${new Date(p.updated).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}${backlinks.length ? ` · Linked from ${backlinks.map(b => `<a href="#/pages/${b.slug}">${esc(b.title)}</a>`).join(', ')}` : ''}</div></div>`}`;
+        <div class="page-meta">Updated ${new Date(p.updated).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}${backlinks.length ? ` · Linked from ${backlinks.map(b => `<a href="${esc(b.href)}">${esc(b.name)}</a>`).join(', ')}` : ''}</div></div>`}`;
 }
 
 // ----- generic detail for log / schedule / todos
@@ -524,19 +1482,63 @@ function detail(coll, id) {
     if (f.t === 'asset') v = assetLink(v) || '<span class="m">deleted asset</span>'; else if (f.t === 'date') v = fmtDate(v); else if (f.k === 'cost') v = money(v); else if (['mileage', 'everyMiles', 'lastMiles'].includes(f.k)) v = miles(v) + ' mi'; else if (f.t === 'select') v = chip(v); else v = esc(v);
     return [f.l, v];
   });
-  if (coll === 'schedule') { const [lbl, cls] = dueText(d); rows.unshift(['Due', `<span class="${cls}">${esc(lbl)}</span>`]); if (d.schedule === undefined && d.asset && isCar(store.assets[d.asset])) { const odo = odometerOf(d.asset); rows.push(['Odometer', odo ? `${miles(odo.miles)} mi · ${fmtDate(odo.on)}` : 'no reading yet']); } }
+  if (coll === 'schedule') { // Every, Unit and Or every (miles) read as one line, as the Schedule row says it ("every month or 6,000 mi")
+    const ivl = new Set(s.fields.filter(f => ['every', 'unit', 'everyMiles'].includes(f.k)).map(f => f.l)), at = rows.findIndex(r => ivl.has(r[0]));
+    if (at >= 0) rows.splice(0, rows.length, ...rows.map((r, i) => i === at ? ['Interval', esc(intervalText(d))] : r).filter(r => !ivl.has(r[0]))); // in the first one's place
+    const [lbl, cls] = dueText(d); rows.unshift(['Due', `<span class="${cls}">${esc(lbl)}</span>`]); if (d.schedule === undefined && d.asset && isCar(store.assets[d.asset])) { const odo = odometerOf(d.asset); rows.push(['Odometer', odo ? `${miles(odo.miles)} mi · ${fmtDate(odo.on)}` : 'no reading yet']); } }
   if (coll === 'log' && d.schedule && store.schedule[d.schedule]) rows.push(['From task', `<a href="#/schedule/${d.schedule}">${esc(store.schedule[d.schedule].task)}</a>`]);
+  const logged = coll === 'todos' && d.status === 'done' && store.assets[d.asset] && todoEntry(d); if (logged) rows.push(['Logged', `<a href="#/log/${logged.id}">${esc(fmtDate(logged.date) || 'Log entry')}</a>`]); // see logTodo
   const notes = d.notes || d.body;
-  const extra = coll === 'schedule' ? btn('Mark done…', 'complete-sheet', `data-id="${id}"`, 'btn primary small') : coll === 'todos' && d.status !== 'done' ? btn('Mark done', 'toggle-todo', `data-id="${id}"`, 'btn primary small') : '';
+  const extra = coll === 'schedule' ? (noBasis(d) ? btn('Set last done…', 'baseline', `data-id="${id}"`, 'btn small') : '') + btn('Mark done…', 'complete-sheet', `data-id="${id}"`, 'btn primary small') : coll === 'todos' && d.status !== 'done' ? btn('Mark done', 'toggle-todo', `data-id="${id}"`, 'btn primary small') : coll === 'todos' && store.assets[d.asset] && !logged ? btn('Log it…', 'todo-log', `data-id="${id}" title="Add this work to the log"`) : '';
   return `
-    ${head(esc(title), { crumbs: `<a href="#/${coll}">${s.many}</a>`, actions: extra + btn('Edit', 'edit', `data-coll="${coll}" data-id="${id}"`) })}
+    ${head(esc(title), { crumbs: `${pager(coll, id)}<a href="#/${coll}">${s.many}</a>`, actions: extra + btn('Edit', 'edit', `data-coll="${coll}" data-id="${id}"`) + btn('Duplicate', 'duplicate', `data-coll="${coll}" data-id="${id}"`) })}
     <div class="detail">
-      <div>${notes ? `<div class="page-body prose">${md(notes)}</div>` : `<div class="card"><div class="empty">No notes.</div></div>`}</div>
+      <div>${notes ? `<div class="page-body prose">${md(notes)}</div>` : `<div class="card"><div class="empty">No notes.</div></div>`}${coll === 'schedule' ? '' : filesBlock(coll, d)}</div>
       <aside class="card"><dl class="props">${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join('')}</dl></aside>
     </div>`;
 }
+// A list page's records in the order it shows them, its filters included: read off the page's own links, so stepping cannot drift
+// from the list whatever its sort or grouping (log newest first, undated last; schedule soonest due first; to-dos open by due
+// date, then done). A record the filter hides (opened from Home or the finder) steps through the unfiltered list instead.
+function listOrder(coll, id) {
+  const page = { log, schedule, todos }[coll]; if (!page) return [];
+  const ids = () => [...new Set(Array.from(page().matchAll(new RegExp(`href="#/${coll}/([^"]+)"`, 'g')), m => m[1]))]; // the rows' links (href, data-row-href) only: a note's text is escaped, so a link written in it never counts
+  let out = ids(); if (out.includes(id)) return out;
+  const f = state.filters[coll]; state.filters[coll] = {}; try { out = ids(); } finally { state.filters[coll] = f; }
+  return out;
+}
+// Previous / Next for a log, task or to-do page, in its list's order; [ and ] do the same from the keyboard.
+function pager(coll, id) {
+  const ids = listOrder(coll, id), i = ids.indexOf(id); if (i < 0 || ids.length < 2) return '';
+  const step = (k, rel, label) => k && store[coll][k] ? `<a class="btn tiny" href="#/${coll}/${esc(k)}" rel="${rel}" data-step="${rel}" title="${rel === 'prev' ? 'Previous' : 'Next'}: ${esc(store[coll][k][SCHEMA[coll].title] || '')} (key ${rel === 'prev' ? '[' : ']'})">${label}</a>` : `<span class="btn tiny" role="link" aria-disabled="true">${label}</span>`;
+  return `<nav class="pager" aria-label="Step through ${SCHEMA[coll].many.toLowerCase()}">${step(ids[i - 1], 'prev', '‹ Prev')}<span class="pos">${i + 1} / ${ids.length}</span>${step(ids[i + 1], 'next', 'Next ›')}</nav>`;
+}
+document.addEventListener('keydown', e => {
+  if ((e.key !== '[' && e.key !== ']') || e.metaKey || (e.ctrlKey && !e.altKey) || /input|textarea|select/i.test(e.target.tagName) || e.target.isContentEditable || document.querySelector('dialog[open]')) return; // a bracket typed with AltGr (Ctrl+Alt) or Option counts
+  const a = document.querySelector(`#main .pager [data-step="${e.key === '[' ? 'prev' : 'next'}"]`); if (a) { e.preventDefault(); a.click(); }
+});
+// Duplicate: the editor opens as a new record holding this one's details. A log entry is dated today and drops its odometer reading
+// (an old reading dated today would put the car's odometer backwards) and its task link (the copy did not roll the task, and it gets
+// no "Counts as" either, which would offer to); a task starts with no last-done date or mileage; a to-do starts open. Saving goes
+// to the new copy. Files stay with the original: a copy is usually another round of the job, and this one's photos and receipts
+// are not its (sharing them would be safe, as dropFiles keeps a Storage object while any record lists it; Log it does share).
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-action="duplicate"]'); const coll = el && el.dataset.coll, d = coll && store[coll] && store[coll][el.dataset.id]; if (!d) return;
+  const { id, created, updated, files, ...copy } = d;
+  if (coll === 'log') { copy.date = today(); delete copy.mileage; delete copy.schedule; }
+  if (coll === 'schedule') { delete copy.lastDone; delete copy.lastMiles; }
+  if (coll === 'todos') { copy.status = 'open'; delete copy.doneOn; }
+  openEditor(coll, copy); const cf = $('#counts-field'); if (cf) cf.remove(); // the _after below would take the place of its roll
+  $('#editor-title').textContent = `Duplicate ${SCHEMA[coll].one.toLowerCase()}`;
+  $('#editor')._after = saved => { toast(`${SCHEMA[coll].one} saved`); location.hash = `#/${coll}/${saved.id}`; };
+});
 
 // ----- settings
+// The browser bar takes the page's colour. With the system theme the two theme-color metas follow it by their media queries; a theme
+// chosen in Appearance sets both to that theme's background, read from the page so it follows the CSS (on a change and at start-up).
+// index.html's inline script has already done the start-up one and kept each meta's own colour in data-sys.
+const themeMetas = [...document.querySelectorAll('meta[name="theme-color"]')].map(m => [m, m.dataset.sys || m.content]);
+const syncThemeColor = () => { const bg = document.documentElement.dataset.theme && getComputedStyle(document.body).backgroundColor; for (const [m, sys] of themeMetas) m.content = bg || sys; };
 function settings() {
   const counts = COLLS.map(c => `<li><span class="t">${SCHEMA[c].many}</span><span class="m">${list(c).length}</span></li>`).join('');
   const theme = document.documentElement.dataset.theme || 'system';
@@ -549,15 +1551,32 @@ function settings() {
         <div style="display:flex;gap:8px;flex-wrap:wrap">${btn('Export JSON', 'export')}<label class="btn small" tabindex="0">Import JSON<input type="file" accept="application/json" data-action="import" hidden></label></div></div></section>
       <section class="card"><header><h2>What's stored</h2></header><ul class="rows">${counts}</ul></section>
       <section class="card"><header><h2>Starter content</h2></header><div style="padding:14px 16px;display:grid;gap:10px"><p style="margin:0;color:var(--ink-2);font-size:14px">Adds a typical house schedule, a how-to page and your current projects. Skips anything with the same name that already exists.</p><div class="row">${btn('Add starter content', 'seed')}${btn('Add my cars', 'seed-cars')}</div></div></section>
-      <section class="card"><header><h2>Account</h2></header><div style="padding:14px 16px;font-size:14px;color:var(--ink-2)">Signed in as ${esc(state.user.email || state.user.displayName || '')}. One shared household logbook, readable only by the accounts on its access list.</div></section>
+      <section class="card keys-card"><header><h2>Keyboard</h2></header><div style="padding:14px 16px;display:grid;gap:10px"><p style="margin:0;color:var(--ink-2);font-size:14px">Search, add and go to any section from the keyboard. Press <kbd>?</kbd> anywhere for the list.</p><div class="row">${btn('Keyboard shortcuts', 'keys', 'aria-haspopup="dialog"')}</div></div></section>
+      ${accountCard()}
     </div>`;
 }
+// Settings › Account: who is signed in, and the only Sign out (on every screen size; the sidebar no longer carries one).
+function accountCard() {
+  const u = state.user, name = u.displayName || '', email = u.email || '', first = (name || email || '?').trim()[0] || '?';
+  return `<section class="card"><header><h2>Account</h2></header><div class="account">
+    <div class="who-line"><span class="avatar" aria-hidden="true">${esc(first.toUpperCase())}</span><div class="t"><b>${esc(name || email || 'Signed in')}</b>${name && email ? `<span class="m">${esc(email)}</span>` : ''}</div></div>
+    <p>One shared household logbook, readable only by the accounts on its access list.</p>
+    <div class="row">${btn('Sign out', 'signout')}</div></div></section>`;
+}
+document.addEventListener('click', e => { if (!e.target.closest('[data-action="signout"]')) return; history.replaceState(null, '', location.pathname + location.search); state.route = parseHash(); document.title = 'Home Base'; signOut(auth); }); // the sign-in page is no Settings page, and the next sign-in starts at Home
 
 // ---------------------------------------------------------------- map
 // Rooms live in one document (map/layout); each asset carries its own map position {floor, x, y}.
 const MAP_W = 1200, MAP_H = 800, SNAP = 10;
-const mapState = { floor: null, mode: 'view', view: 'iso', selected: null, placing: null, tool: null, drag: null, pendingRender: false, hover: null, cam: null, focus: null, sel: null };
+const mapState = { floor: null, mode: 'view', view: 'iso', selected: null, placing: null, tool: null, drag: null, pendingRender: false, hover: null, cam: null, focus: null, sel: null, labels: null, list: 'all', help: false };
 try { const v = localStorage.getItem('hb.mapview'); if (v === 'plan' || v === 'iso') mapState.view = v; } catch {}
+try { const v = localStorage.getItem('hb.maplabels'); if (v === '1' || v === '0') mapState.labels = v === '1'; if (localStorage.getItem('hb.maplist') === 'attention') mapState.list = 'attention'; } catch {}
+// Room names on the drawing: as last chosen, else on in Plan and on a touch screen (no hover to name a room), off for 3D with a mouse.
+const labelsOn = () => mapState.labels ?? (mapState.view === 'plan' || matchMedia('(hover: none)').matches);
+// From this width the list is a rail beside the drawing and the title block stands on it (styles.css says the same); crossing it
+// redraws the map, since the plan's strip for the title block is in its viewBox
+const MAP_RAIL = '(min-width: 1100px)';
+matchMedia(MAP_RAIL).addEventListener('change', () => { if (state.user && state.route && state.route.view === 'map') { mapState.reclear = true; render(); } }); // reclear: an open card leaving the rail floats on the drawing, so the camera clears it (bindMap)
 function mapData() {
   const m = store.map || {};
   return { floors: m.floors && m.floors.length ? m.floors : [{ id: 'main', name: 'Main floor' }], rooms: m.rooms || [], doors: m.doors || [], bg: m.bg || {} };
@@ -612,12 +1631,50 @@ function roomSummary(placed, rooms) {
   return out;
 }
 const onWall = (d, r) => d.dir === 'h' ? (r.y === d.y || r.y + r.h === d.y) && d.x > r.x && d.x < r.x + r.w : (r.x === d.x || r.x + r.w === d.x) && d.y > r.y && d.y < r.y + r.h;
-// When no piece of a room is left on a floor, the components assigned to it go back to the unplaced list rather than vanishing.
-async function unplaceLost(floor, key) {
+// When no piece of a room is left on a floor, the components assigned to it go back to the unplaced list rather than vanishing
+// (entry: the undo step that took the room, so undoing it puts them back too).
+async function unplaceLost(floor, key, entry = null) {
   if (mapData().rooms.some(r => r.floor === floor && roomKey(r) === key)) return;
-  for (const a of list('assets')) if (a.map && a.map.floor === floor && a.map.room === key) await save('assets', { ...a, map: null });
+  for (const a of list('assets')) if (a.map && a.map.floor === floor && a.map.room === key) { if (entry) (entry.assets ||= []).push({ id: a.id, map: a.map }); await save('assets', { ...a, map: null }); }
 }
-async function saveMap(patch) {
+// Undo for the layout editor, in memory for this visit: each step holds the layout from before it (rooms, doors, floors and
+// images, each object copied) and/or the map positions things had before it, newest last, at most 20. Ctrl+Z and the toolbar's
+// Undo take back the newest; a toast's Undo takes back its own step (and any made after it).
+const mapUndo = [];
+const lastUndo = () => mapUndo[mapUndo.length - 1] || null;
+const copyMap = m => ({ floors: m.floors.map(f => ({ ...f })), rooms: m.rooms.map(r => ({ ...r })), doors: m.doors.map(d => ({ ...d })), bg: { ...m.bg } });
+function pushUndo(step) { mapUndo.push({ floor: mapState.floor, ...step }); if (mapUndo.length > 20) mapUndo.shift(); return lastUndo(); }
+let undoShown = null; // the step the toast on screen offers, and that toast's text, so taking the step back another way (Ctrl+Z) takes the offer down
+const undoToast = (msg, step = lastUndo()) => { toast(msg, step ? { action: { label: 'Undo', run: () => undoMap(step) } } : false); undoShown = step && { step, el: $('#toast').firstChild }; };
+async function undoMap(step = null) {
+  if (step && !mapUndo.includes(step)) return; // taken back already
+  if (!mapUndo.length) { toast('Nothing to undo'); return; }
+  let map = null, floor = null; const places = new Map(), popped = [];
+  while (mapUndo.length) { const s = mapUndo.pop(); popped.push(s); if (s.map) map = s.map; floor = s.floor; for (const p of s.assets || []) places.set(p.id, p.map); if (!step || s === step) break; } // oldest wins
+  if (undoShown && popped.includes(undoShown.step) && $('#toast').firstChild === undoShown.el) $('#toast').hidden = true; // its Undo would do nothing now
+  if (floor && (map || mapData()).floors.some(f => f.id === floor)) mapState.floor = floor; // back to the floor the step was made on
+  if (map && !map.rooms.some(r => r.id === mapState.selected)) mapState.selected = null;
+  const saving = map ? [saveMap(map, { undo: false })] : [];
+  for (const [id, was] of places) { const a = store.assets[id]; if (a) saving.push(save('assets', { ...a, map: was || null })); }
+  if (!saving.length) render();
+  await Promise.all(saving);
+}
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-action="map-undo"], [data-action="map-room-close"]'); if (!el) return;
+  if (el.dataset.action === 'map-undo') undoMap(); // focus stays on Undo, or Select once there is nothing left (refocusTool)
+  else { mapState.selected = null; render(); }
+});
+// Ctrl+Z (Cmd+Z) while editing the layout, unless a text box has the key (it undoes its own typing) or a dialog is open. A map name
+// box with nothing typed in it yet (a room just drawn has its name box focused) has no typing to undo: the layout undo takes the key.
+document.addEventListener('keydown', e => {
+  if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== 'z' || state.route.view !== 'map' || mapState.mode !== 'edit' || mapState.drag) return;
+  const t = e.target, fresh = t.tagName === 'INPUT' && t.dataset.map && t.value === t.defaultValue;
+  if ((/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName) && !fresh) || t.isContentEditable || document.querySelector('dialog[open]')) return;
+  e.preventDefault(); if (fresh) { t.blur(); mapState.refocus = { a: 'map-undo' }; } undoMap(); // blurred first, so the undo's rebuild does not put the box (and its room) back in focus; the keyboard lands on Undo (or Select, refocusTool) instead of the page
+});
+async function saveMap(patch, { undo = true } = {}) {
+  const was = mapData();
+  if (undo && !Object.keys(patch).every(k => k === 'bg' ? patch.bg === was.bg : JSON.stringify(patch[k]) === JSON.stringify(was[k]))) pushUndo({ map: copyMap(was) }); // a save that changes nothing is no step
   const m = { ...mapData(), ...patch, id: 'layout', updated: Date.now() };
   if (patch.rooms) m.doors = m.doors.filter(d => m.rooms.some(r => r.floor === d.floor && onWall(d, r)));
   store.map = m; render();
@@ -628,9 +1685,29 @@ async function saveMap(patch) {
 // farthest apart give the pace (miles a day) that turns "3,500 miles to go" into a date. With one reading the pace is a guess (~1,000 a month).
 function carReadings(id) {
   const a = store.assets[id]; if (!a) return []; const out = [];
-  if (a.odometer != null && a.odometer !== '' && parseDate(a.odometerOn)) out.push({ miles: Number(a.odometer), on: a.odometerOn }); // an undated reading cannot be placed, so it does not count
-  for (const l of list('log')) if (l.asset === id && l.mileage != null && l.mileage !== '' && parseDate(l.date)) out.push({ miles: Number(l.mileage), on: l.date });
+  if (a.odometer != null && a.odometer !== '' && parseDate(a.odometerOn)) out.push({ miles: Number(a.odometer), on: a.odometerOn, id: null }); // an undated reading cannot be placed, so it does not count
+  for (const l of list('log')) if (l.asset === id && l.mileage != null && l.mileage !== '' && parseDate(l.date)) out.push({ miles: Number(l.mileage), on: l.date, id: l.id }); // id: the log entry it came from
   return out.filter(r => isFinite(r.miles) && r.miles > 0).sort((p, q) => p.on < q.on ? -1 : p.on > q.on ? 1 : p.miles - q.miles);
+}
+// Whether a reading fits a car's others by date: it may not be lower than one taken earlier or higher than one taken later. Readings
+// on the same day can go either way (a correction), and undated ones cannot be placed, so neither counts. skip: the entry being edited.
+// now: a reading for right now (the car page's box, or work logged for today), so one lower than a reading taken earlier today (a
+// dropped digit) counts. skipStored: leave out the car's own reading, when the save will move it along with the entry it was copied from.
+function odoConflict(carId, mi, date, skip = null, now = false, skipStored = false) {
+  if (!(mi > 0) || !parseDate(date)) return '';
+  const rs = carReadings(carId).filter(r => r.id == null ? !skipStored : !skip || r.id !== skip);
+  const hi = rs.filter(r => (r.on < date || (now && r.on === date)) && r.miles > mi).sort((p, q) => q.miles - p.miles)[0], lo = rs.filter(r => r.on > date && r.miles < mi).sort((p, q) => p.miles - q.miles)[0];
+  return hi ? `${miles(mi)} mi is lower than ${miles(hi.miles)} mi, read ${hi.on === date ? 'earlier today' : fmtDate(hi.on)}.` : lo ? `${miles(mi)} mi is higher than ${miles(lo.miles)} mi, read later on ${fmtDate(lo.on)}.` : '';
+}
+// The reading most out of step with a car's others by date (on a tie, the later one), for the warning on its odometer tile. A log
+// entry and the car's own reading that say the same thing on the same day count once, as the entry, so the warning can link to it.
+function odoOdd(carId) {
+  const rs = []; for (const r of carReadings(carId)) { const twin = rs.find(x => x.on === r.on && x.miles === r.miles); if (!twin) rs.push({ ...r }); else if (!twin.id) twin.id = r.id; }
+  let worst = null;
+  for (const r of rs) { const vs = rs.filter(x => (x.on < r.on && x.miles > r.miles) || (x.on > r.on && x.miles < r.miles)); if (vs.length && (!worst || vs.length >= worst.vs.length)) worst = { ...r, vs }; }
+  if (!worst) return null;
+  const hi = worst.vs.filter(x => x.on < worst.on).sort((p, q) => q.miles - p.miles)[0], lo = worst.vs.filter(x => x.on > worst.on).sort((p, q) => p.miles - q.miles)[0];
+  return { ...worst, why: `${miles(worst.miles)} mi on ${fmtDate(worst.on)} is ${hi ? `lower than ${miles(hi.miles)} mi on ${fmtDate(hi.on)}` : `higher than ${miles(lo.miles)} mi on ${fmtDate(lo.on)}`}` };
 }
 function odometerOf(id) {
   const r = carReadings(id); if (!r.length) return null;
@@ -701,16 +1778,29 @@ function dueText(s) {
   if (i.basis === 'miles') { const cls = i.eff < 0 ? 'm over' : i.eff <= 30 ? 'm due' : 'm'; const est = i.milesLeft < 0 ? '' : i.estDays <= 0 ? ' · about now' : i.estDays <= 60 ? ` · ~${fmtDate(addDays(today(), i.estDays))}` : ''; return [i.milesLeft < 0 ? `${miles(-i.milesLeft)} mi over` : `in ${miles(i.milesLeft)} mi${est}`, cls]; }
   if (i.basis === 'date') return dueLabel(s.nextDue);
   if (i.needsOdometer) return ['needs odometer', 'm need'];
-  if (i.needsBaseline) return ['set last done', 'm need'];
+  if (noBasis(s, i)) return ['no baseline', 'm need']; // the button beside it says "Set last done…"; this says why
   return ['no date', 'm'];
 }
-const intervalText = s => { const parts = []; if (s.every && s.unit !== 'miles') parts.push(`every ${s.every} ${s.unit || 'months'}`); const i = dueInfo(s); if (i.everyMiles) parts.push(`${parts.length ? 'or ' : 'every '}${miles(i.everyMiles)} mi`); return parts.join(' ') || 'no interval'; };
-// The Done button for a task row: one tap for house and yard tasks; car tasks and tasks with no baseline open the sheet that asks for the reading.
-const doneBtn = (s, cls = 'btn small') => { const i = dueInfo(s); return i.needsBaseline || (i.eff == null && i.everyMiles) ? btn('Set last done…', 'complete-sheet', `data-id="${s.id}"`, cls + ' ghost') : btn('Done', 'complete', `data-id="${s.id}"`, cls); };
+// Nothing to go on: no due estimate by date or by miles, and no baseline to count from: a mileage task on a car with a reading but
+// no last-done mileage (needsBaseline), or a task with an interval that was never done at all. A task with no interval is not one
+// (a last-done date would still give it no due date), nor a task with a baseline whose car only lacks a reading (doneBtn).
+const hasBase = s => !!s.lastDone || (s.lastMiles != null && s.lastMiles !== '');
+const noBasis = (s, i = dueInfo(s)) => i.eff == null && (i.needsBaseline || (!hasBase(s) && (!!i.everyMiles || !!Number(s.every))));
+const intervalText = s => { const parts = []; if (s.every && s.unit !== 'miles') { const u = s.unit || 'months'; parts.push(Number(s.every) === 1 ? `every ${u.replace(/s$/, '')}` : `every ${s.every} ${u}`); } const i = dueInfo(s); if (i.everyMiles) parts.push(`${parts.length ? 'or ' : 'every '}${miles(i.everyMiles)} mi`); return parts.join(' ') || 'no interval'; }; // one of a unit reads "every month", not "every 1 months"
+// The Done button for a task row. Whenever a task has a due estimate (by date or by miles, overdue or not) it is Done: one tap for
+// house and yard tasks, "Done…" for car and mileage tasks, whose sheet asks for the reading (completeSchedule). A task with
+// nothing to go on asks when it was last done (openBaseline); one with a baseline whose car has no reading yet asks for the reading.
+const doneBtn = (s, cls = 'btn small') => {
+  const i = dueInfo(s), car = s.asset && store.assets[s.asset];
+  const kf = `data-keep-focus="done:${s.id}"`; // a redraw (the Done's own save) puts the keyboard back on the same task's button
+  if (noBasis(s, i)) return btn('Set last done…', 'baseline', `data-id="${s.id}" ${kf}`, cls + ' ghost');
+  if (i.eff == null && i.needsOdometer && isCar(car)) return btn('Add reading…', 'odo-go', `data-id="${car.id}" ${kf}`, cls + ' ghost');
+  return btn(isCar(car) || i.everyMiles ? 'Done…' : 'Done', 'complete', `data-id="${s.id}" ${kf}`, cls);
+};
 // How far through its interval a task is (the larger of time and miles), for the thin bar under a car's service rows.
 function intervalBar(s) {
   const i = dueInfo(s); const fr = [];
-  if (s.lastDone && s.every && s.unit !== 'miles') { const total = daysBetween(s.lastDone, addInterval(s.lastDone, Number(s.every), s.unit || 'months')); if (total > 0) fr.push(-daysUntil(s.lastDone) / total); }
+  if (s.lastDone && s.every && s.unit !== 'miles') { const total = daysBetween(s.lastDone, s.nextDue > s.lastDone && parseDate(s.nextDue) ? s.nextDue : addInterval(s.lastDone, Number(s.every), s.unit || 'months')); if (total > 0) fr.push(-daysUntil(s.lastDone) / total); } // to the next due date, which a skip or snooze may have moved
   if (i.everyMiles && i.odo && s.lastMiles != null && s.lastMiles !== '') fr.push((i.odo.miles - Number(s.lastMiles)) / i.everyMiles);
   if (!fr.length) return '';
   const f = Math.max(0, Math.min(1.15, Math.max(...fr)));
@@ -723,12 +1813,12 @@ function assetStatus(id) {
   const worst = dated.length ? dated[0].i.eff : null; const top = dated[0] ? dated[0].i : null;
   const todos = list('todos').filter(t => t.asset === id && t.status !== 'done');
   const mine = withParts(id); const last = list('log').filter(l => mine.has(l.asset)).sort(by('date', -1))[0] || null;
-  const needs = all.some(x => x.i.needsOdometer) ? 'odometer' : all.some(x => x.i.needsBaseline) ? 'baseline' : null;
+  const needs = all.some(x => x.i.needsOdometer) ? 'odometer' : all.some(x => noBasis(x.s, x.i)) ? 'baseline' : null; // as its rows say
   const cls = worst == null ? (todos.length ? 'todo' : 'none') : worst < 0 ? 'over' : worst <= 30 ? 'soon' : 'ok';
   const label = cls === 'over' ? (top.basis === 'miles' ? `${miles(-top.milesLeft)} mi over` : `${-worst}d overdue`)
     : cls === 'soon' ? (top.basis === 'miles' ? `due in ${miles(top.milesLeft)} mi` : worst === 0 ? 'due today' : `due in ${worst}d`)
     : cls === 'ok' ? 'all good' : cls === 'todo' ? `${todos.length} open to-do${todos.length > 1 ? 's' : ''}`
-    : needs === 'odometer' ? 'needs an odometer reading' : needs === 'baseline' ? 'set last done' : all.length ? `${all.length} task${all.length > 1 ? 's' : ''}, no date yet` : 'nothing scheduled';
+    : needs === 'odometer' ? 'needs an odometer reading' : needs === 'baseline' ? 'no baseline' : all.length ? `${all.length} task${all.length > 1 ? 's' : ''}, no date yet` : 'nothing scheduled';
   return { cls, worst, todos, items, last, label, needs };
 }
 // Docking: parts(id) are the assets installed in it; hostOf(a) is the placed asset that carries a docked part on the map; isInside guards against loops.
@@ -743,10 +1833,11 @@ function assetStatusDeep(id) {
   const walk = pid => { for (const c of parts(pid)) { if (seen.has(c.id)) continue; seen.add(c.id); worst.parts.push(c); const st = assetStatus(c.id); if (WORST.indexOf(st.cls) < WORST.indexOf(worst.cls)) worst = { ...worst, ...st, from: c, parts: worst.parts }; walk(c.id); } };
   walk(id); if (worst.from) worst.label = `${worst.from.name}: ${worst.label}`; return worst;
 }
-const ICONS = [[/furnace|heat pump|boiler|hvac/i, '🔥'], [/water heater/i, '🚿'], [/wheel|tire|tyre/i, '🛞'], [/bulb/i, '💡'], [/\bpc\b|computer|desktop|laptop|\bmonitor\b/i, '🖥️'], [/cooler|\bfans?\b/i, '🌀'], [/graphics card|\bgpu\b|(?<!food )processor|\bcpu\b|motherboard|memory|\bram\b|\bssd\b|nvme|hard drive|power supply|\bpsu\b/i, '💾'], [/\bcars?\b|truck|suv|wagon|sedan|subaru|toyota|honda|ford|jeep|tesla/i, '🚗'], [/mower|tractor/i, '🚜'], [/fridge|refrigerator|freezer/i, '🧊'], [/(?<!dish)washer|dryer|laundry/i, '🧺'], [/dishwasher/i, '🍽️'], [/range|oven|stove|cooktop/i, '🍳'], [/air cond|\bac\b|mini.?split/i, '❄️'], [/sprinkler|irrigation|hose/i, '💦'], [/roof|chimney/i, '🏠'], [/gutter/i, '🌧️'], [/panel|electric|breaker/i, '⚡'], [/garage door/i, '🚪'], [/sump|pump|\bwell\b|septic/i, '💧'], [/generator|battery|solar/i, '🔋'], [/tree|garden|lawn/i, '🌳'], [/bike|bicycle/i, '🚲'], [/smoke|detector|alarm/i, '🚨'], [/window|skylight/i, '🪟'], [/deck|fence|\bshed\b/i, '🪵'], [/entertainment center|media console|tv stand|tv cabinet|credenza|sideboard/i, '🗄️'], [/\btv\b|television|oled|qled/i, '📺'], [/receiver|amplifier|soundbar|speaker|stereo|subwoofer/i, '🔊'], [/router|wifi|network|modem/i, '📡'], [/thermostat/i, '🌡️'], [/fireplace|wood stove/i, '🪵'], [/hot tub|\bspa\b|\bpool\b/i, '🛁'], [/grill|bbq|smoker/i, '🍖'], [/supplies|spares?|\bbins?\b|storage/i, '📦']];
+const ICONS = [[/furnace|heat pump|boiler|hvac/i, '🔥'], [/water heater/i, '🚿'], [/wheel|tire|tyre/i, '🛞'], [/bulb/i, '💡'], [/\bpc\b|computer|desktop|laptop|\bmonitor\b/i, '🖥️'], [/cooler|\bfans?\b/i, '🌀'], [/graphics card|\bgpu\b|(?<!food )processor|\bcpu\b|motherboard|memory|\bram\b|\bssd\b|nvme|hard drive|power supply|\bpsu\b/i, '💾'], [/head unit|\bstereo\b|\bradio\b/i, '📻'], [/\bcars?\b|truck|suv|wagon|sedan|subaru|toyota|honda|ford|jeep|tesla/i, '🚗'], [/mower|tractor/i, '🚜'], [/fridge|refrigerator|freezer/i, '🧊'], [/(?<!dish)washer|dryer|laundry/i, '🧺'], [/dishwasher/i, '🍽️'], [/range|oven|stove|cooktop/i, '🍳'], [/air cond|\bac\b|mini.?split/i, '❄️'], [/sprinkler|irrigation|hose/i, '💦'], [/roof|chimney/i, '🏠'], [/gutter/i, '🌧️'], [/panel|electric|breaker/i, '⚡'], [/garage door/i, '🚪'], [/sump|pump|\bwell\b|septic/i, '💧'], [/generator|battery|solar/i, '🔋'], [/tree|garden|lawn/i, '🌳'], [/bike|bicycle/i, '🚲'], [/smoke|detector|alarm/i, '🚨'], [/window|skylight/i, '🪟'], [/deck|fence|\bshed\b/i, '🪵'], [/entertainment center|media console|tv stand|tv cabinet|credenza|sideboard/i, '🗄️'], [/\btv\b|television|oled|qled/i, '📺'], [/receiver|amplifier|soundbar|speaker|stereo|subwoofer/i, '🔊'], [/router|wifi|network|modem/i, '📡'], [/thermostat/i, '🌡️'], [/fireplace|wood stove/i, '🪵'], [/hot tub|\bspa\b|\bpool\b/i, '🛁'], [/grill|bbq|smoker/i, '🍖'], [/supplies|spares?|\bbins?\b|storage/i, '📦']];
 function assetIcon(a) { const t = `${a.name} ${a.type || ''} ${a.make || ''}`; for (const [re, ic] of ICONS) if (re.test(t)) return ic; return a.area === 'Car' ? '🚗' : a.area === 'Yard' ? '🌿' : '🔧'; }
 const SCALE = 11; // map units per foot: the garage is 250 units across, about a 23 ft two-car garage
 const ft = v => Math.round(v * SCALE);
+const feetOf = (w, h) => `${Math.round(w / SCALE)}′ × ${Math.round(h / SCALE)}′`; // a room's size as the editor shows it, from map units
 // What a component is and how big it stands on the map: footprint w (across) x d (deep) x h (tall) in feet, and how it is drawn.
 const SHAPES = [
   [/crosstrek|outback|forester|suv|wagon|truck|jeep|4runner|pickup|minivan|van\b/i, { kind: 'car', w: 6, d: 15, h: 5.4, tall: true }],
@@ -813,10 +1904,79 @@ async function loadHouseLayout() {
   if (here.length && !confirm(`Replace the ${here.length} room${here.length > 1 ? 's' : ''} on ${floorName(mapState.floor)} with the traced house layout? Components keep their positions.`)) return;
   const rooms = [...m.rooms.filter(r => r.floor !== mapState.floor), ...HOUSE_LAYOUT.map(([name, x, y, w, h, color]) => ({ id: uid(), floor: mapState.floor, name, x, y, w, h, color }))];
   const doors = [...m.doors.filter(d => d.floor !== mapState.floor), ...HOUSE_DOORS.map(([x, y, dir, w]) => ({ id: uid(), floor: mapState.floor, x, y, dir, w }))];
-  mapState.selected = null; await saveMap({ rooms, doors }); toast('House layout loaded');
+  mapState.selected = null; const saving = saveMap({ rooms, doors }); undoToast('House layout loaded'); await saving;
+}
+
+// Plan room names stand on a layer over the things, so no thing covers a name and no later room clips one. Each takes the first
+// spot in its room that the things leave clear: top, middle, then bottom (a paved area from its front, where the cars are not),
+// else, at full size, the first. Editing (fit), a name too wide for its room goes on two lines, then down to 70% of its size, then
+// on its side in a room taller than wide, and is left off when none of that fits clear of the things (the sheet's corner still
+// names the room under the pointer). With Labels on, fitLabels sizes and fits the one-line name instead. things: boxes round
+// what stands on the floor.
+const splitName = name => { const cuts = [...name].flatMap((c, i) => c === ' ' ? [i] : []); if (!cuts.length) return null; const i = cuts.reduce((b, j) => Math.max(j, name.length - j) < Math.max(b, name.length - b) ? j : b); return [name.slice(0, i), name.slice(i + 1)]; }; // the space that best balances two lines
+function planLabel(r, sum, fit, things) {
+  const name = r.name.toUpperCase(), cx = r.x + r.w / 2, key = esc(roomKey(r)), across = ls => Math.max(...ls.map(l => l.length)) * 9.1; // 13-unit Plex Mono at .1em tracking
+  let ways = [{ ls: [name], k: 1 }];
+  if (fit) {
+    const flat = [[name], splitName(name)].filter(Boolean).map(ls => ({ ls, k: Math.min(1, (r.w - 12) / across(ls)) }));
+    ways = [...flat.filter(w => w.k === 1), ...flat.filter(w => w.k < 1 && w.k >= 0.7).sort((p, q) => q.k - p.k)];
+    if (r.h > r.w) { const k = Math.min(1, (r.h - 16) / across([name])); if (k >= 0.7) ways.push({ ls: [name], k, side: true }); }
+  }
+  const clear = b => !things.some(t => b.x0 < t.x1 && b.x1 > t.x0 && b.y0 < t.y1 && b.y1 > t.y0);
+  let got = null;
+  for (const w of ways) {
+    const { ls, k, side } = w, chip = sum && !side ? 28 : 0; // a name on its side goes without its count chip
+    const bw = side ? 14 * k : Math.max(across(ls) * k, chip ? 36 : 0), bh = side ? across(ls) * k : 10 * k + (ls.length - 1) * 15 * k + (chip || 4 * k);
+    if (fit && bh > r.h - 12) continue;
+    const spots = [[side ? r.y + 8 : r.y + 24 - 10 * k, false], [r.y + (r.h - bh) / 2, false], [r.y + r.h - 8 - bh, true]]; if (r.kind === 'outdoor') spots.reverse();
+    const at = spots.find(([top]) => clear({ x0: cx - bw / 2, x1: cx + bw / 2, y0: top, y1: top + bh }));
+    if (at) { got = { ...w, bh, top: at[0], low: at[1] }; break; }
+    if (!got && k === 1 && !side) got = { ...w, bh, top: spots[0][0], low: spots[0][1] }; // nowhere clear: a full-size name at its first spot, over the things, unless a later way finds a clear one (a shrunk or turned name over things is left off)
+  }
+  if (!got) return `<g class="plabel nofit" data-focus="${key}" data-label-for="${r.id}"></g>`;
+  const { ls, k, side, top, low } = got, size = k < 1 ? ` style="font-size:${f1(13 * k)}px"` : '';
+  if (side) { const cy = f1(top + got.bh / 2); return `<g class="plabel side" data-focus="${key}" data-label-for="${r.id}"><text class="room-label" x="${cx}" y="${cy}" text-anchor="middle" dominant-baseline="central" transform="rotate(-90 ${cx} ${cy})"${size}>${esc(name)}</text></g>`; }
+  const ty = top + 10 * k, lh = 15 * k;
+  return `<g class="plabel ${low ? 'low' : ''}" data-focus="${key}" data-label-for="${r.id}"><text class="room-label" x="${cx}" y="${f1(ty)}" text-anchor="middle"${size}>${ls.length > 1 ? ls.map((l, i) => `<tspan x="${cx}" dy="${i ? f1(lh) : 0}">${esc(l)}</tspan>`).join('') : esc(ls[0])}</text>${badge(sum, cx, ty + (ls.length - 1) * lh + 8)}</g>`;
+}
+// The layout editor's tools, in a strip on the drawing, with a line under them saying what the active one does. Select is the
+// default and also draws a room on empty space, as before; Draw room draws over rooms, things and doors too, for one piece.
+const TOOL_ICONS = {
+  select: '<path d="M4 2.5l8.5 5.4-3.9 1 2.3 4.1-1.6.9-2.3-4.1L4 12.4z"/>',
+  draw: '<rect x="2.5" y="3.5" width="11" height="9" rx="1" stroke-dasharray="2.4 1.8"/>',
+  door: '<path d="M1.5 13.5h3M11.5 13.5h3M4.5 13.5v-9a9 9 0 0 1 9 9"/>',
+  wide: '<path d="M1.5 8h3.5M11 8h3.5M5 4.5v7M11 4.5v7"/>',
+  undo: '<path d="M5.5 3L2.5 6l3 3M2.5 6h7a3.8 3.8 0 0 1 0 7.6H7"/>',
+  done: '<path d="M3 8.5l3.2 3.2L13 4.8"/>',
+};
+const toolIcon = k => `<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">${TOOL_ICONS[k]}</svg>`;
+function editTools(placingAsset) {
+  const cur = mapState.tool || 'select';
+  const tool = (v, label) => `<button type="button" class="tool" data-action="map-tool" data-value="${v}" aria-pressed="${cur === v}" title="${label}">${toolIcon(v)}<span>${label}</span></button>`;
+  const touch = matchMedia('(hover: none)').matches, tap = touch ? 'tap' : 'click', Tap = touch ? 'Tap' : 'Click', back = touch ? '' : ' Esc goes back to Select.'; // a touch screen taps, and has no Esc key
+  const hint = placingAsset ? `<b>${Tap} the drawing</b> to pin ${esc(placingAsset.name)} there. <button type="button" class="link" data-action="map-place-cancel">Cancel</button>`
+    : cur === 'door' ? `<b>${Tap} a wall</b> to add a door; ${tap} a door to remove it.${back}`
+    : cur === 'wide' ? `<b>${Tap} a wall</b> to open it up wide; ${tap} an opening to remove it.${back}`
+    : cur === 'draw' ? `<b>Drag</b> to draw a room piece, over another room too; same-named pieces join.${back}`
+    : `Drag a room to move it, its corner to resize, empty space to draw one, a thing to pin it. ${Tap} a door to remove it.`; // one line from 1100 px up
+  return `<div class="map-tools-bar"><div class="map-tools" role="group" aria-label="Layout tools">${tool('select', 'Select')}${tool('draw', 'Draw room')}${tool('door', 'Door')}${tool('wide', 'Wide opening')}<span class="sep" aria-hidden="true"></span>`
+    + `<button type="button" class="tool" data-action="map-undo" title="Undo (Ctrl+Z)" aria-keyshortcuts="Control+Z" ${mapUndo.length ? '' : 'disabled'}>${toolIcon('undo')}<span>Undo</span></button>`
+    + `<button type="button" class="tool done" data-action="map-mode" data-value="view" title="Done editing">${toolIcon('done')}<span>Done</span></button></div><p class="map-tools-hint">${hint}</p></div>`;
+}
+// The selected room piece's fields, in a card on the drawing beside the piece (placeRoomCard); on a phone, under the drawing
+function roomCard(sel, group) {
+  const color = groupStyle(group).color;
+  return `<section class="map-room-card" id="map-room-card" aria-label="Selected room">
+    <header><b>Room piece</b><span class="size" title="Across × deep">${feetOf(sel.w, sel.h)}</span><button type="button" class="icon" data-action="map-room-close" aria-label="Close" title="Close (Esc)">×</button></header>
+    <label class="field"><span>Name</span><input type="text" id="room-name" value="${esc(sel.name)}" data-map="room-name" data-id="${sel.id}" data-keep="room-name:${sel.id}" autocomplete="off"></label>
+    <div class="swatches" role="group" aria-label="Color">${[0, 1, 2, 3, 4, 5].map(i => `<button type="button" class="swatch t${i} ${color === i ? 'on' : ''}" data-action="map-room-color" data-value="${i}" aria-label="Color ${i + 1}" aria-pressed="${color === i}"></button>`).join('')}</div>
+    <p class="hint">${group.length > 1 ? `One of ${group.length} pieces of ${esc(sel.name)}. ` : ''}Pieces with the same name join into one room, for L-shapes.${sel.kind === 'outdoor' ? ' Outdoor: paved ground with no walls, like a driveway or patio.' : ''}</p>
+    <div class="row">${btn(sel.kind === 'outdoor' ? 'Make it a room' : 'Make it outdoor', 'map-room-kind', `data-value="${sel.kind === 'outdoor' ? '' : 'outdoor'}"`)}${btn('Delete piece', 'map-del-room', '', 'btn small danger')}</div>
+  </section>`;
 }
 
 function map() {
+  if (keep.route !== routeKey()) mapState.help = false; // coming (back) to the map: the "?" popover starts closed
   const m = mapData();
   if (!mapState.floor || !m.floors.some(f => f.id === mapState.floor)) mapState.floor = m.floors[0].id;
   const floor = m.floors.find(f => f.id === mapState.floor);
@@ -826,18 +1986,22 @@ function map() {
   const unplaced = list('assets').filter(a => !hostOf(a) && (!a.map || entries.some(p => p.lost && p.a.id === a.id))).sort(by('name'));
   const summary = roomSummary(placed, rooms);
   const edit = mapState.mode === 'edit';
-  const sel = edit && mapState.selected ? m.rooms.find(r => r.id === mapState.selected) : null;
+  const sel = edit && mapState.selected ? rooms.find(r => r.id === mapState.selected) : null;
   const placingAsset = mapState.placing ? store.assets[mapState.placing] : null;
 
   const groups = roomGroups(rooms);
+  const labels = !edit && labelsOn();
   const roomsSvg = rooms.map(r => {
-    const group = groups.get(roomKey(r)); const { main, color } = groupStyle(group);
+    const group = groups.get(roomKey(r)); const { color } = groupStyle(group);
     return `<g class="room t${color} ${sel && sel.id === r.id ? 'sel' : ''}" data-room="${r.id}">
       <rect class="floor ${r.kind === 'outdoor' ? 'outdoor' : ''}" x="${r.x}" y="${r.y}" width="${r.w}" height="${r.h}"/>
       <path class="wall ${r.kind === 'outdoor' ? 'curb' : ''}" d="${roomEdges(r, group, doors).map(e => `M${e.x0} ${e.y0}L${e.x1} ${e.y1}`).join('')}"/>
-      ${main.id === r.id ? `<g class="plabel" data-focus="${esc(roomKey(r))}"><text class="room-label" x="${r.x + r.w / 2}" y="${r.y + 24}" text-anchor="middle">${esc(r.name.toUpperCase())}</text>${badge(summary.get(roomKey(r)), r.x + r.w / 2, r.y + 32)}</g>` : ''}
       ${edit ? `<rect class="handle" data-handle="${r.id}" x="${r.x + r.w - 14}" y="${r.y + r.h - 14}" width="14" height="14" rx="3"/>` : ''}
     </g>`; }).join('');
+  // the names, one per room on its biggest piece, over the things (planLabel); a thing's box takes in its parts count and, on a
+  // floor with few enough things to show them, its name under it
+  const busy = placed.length > 8, things = placed.map(({ a, x, y, shape: { w, d } }) => { const hw = Math.max(w / 2, busy ? 0 : shortName(a.name, 20).length * 3.6), num = parts(a.id).length ? 9 : 0; return { x0: x - hw - 4, x1: x + hw + Math.max(4, num), y0: y - d / 2 - Math.max(4, num), y1: y + d / 2 + (busy ? 4 : 20) }; });
+  const labelsSvg = [...groups.values()].map(g => groupStyle(g).main).map(r => planLabel(r, summary.get(roomKey(r)), !labels, things)).join('');
   // plan doors: a sill across the gap, and for a hinged door its leaf and swing arc
   const doorsSvg = doors.map(d => {
     const h = d.dir === 'h', hw = d.w / 2, x0 = h ? d.x - hw : d.x, y0 = h ? d.y : d.y - hw, x1 = h ? d.x + hw : d.x, y1 = h ? d.y : d.y + hw;
@@ -853,62 +2017,109 @@ function map() {
   const iso = !edit && mapState.view === 'iso';
 
   const floorTabs = `<div class="seg">${m.floors.map(f => `<button type="button" aria-pressed="${f.id === floor.id}" data-action="map-floor" data-id="${f.id}">${esc(f.name)}</button>`).join('')}</div>`;
-  const viewTabs = edit ? '' : `<div class="seg"><button type="button" aria-pressed="${iso}" data-action="map-view" data-value="iso">3D</button><button type="button" aria-pressed="${!iso}" data-action="map-view" data-value="plan">Plan</button></div>`;
+  const viewTabs = edit ? '' : `<div class="seg"><button type="button" aria-pressed="${iso}" data-action="map-view" data-value="iso" data-keep-focus="map-view:iso">3D</button><button type="button" aria-pressed="${!iso}" data-action="map-view" data-value="plan" data-keep-focus="map-view:plan">Plan</button></div><div class="seg"><button type="button" aria-pressed="${labels}" data-action="map-labels" data-keep-focus="map-labels">Labels</button></div>`; // data-keep-focus: pressed from the keyboard, the rebuilt button keeps it
   const statusRows = placed.map(({ a, n }) => ({ a, n, st: assetStatusDeep(a.id) }));
-  const worstRow = statusRows.slice().sort((x, y) => WORST.indexOf(x.st.cls) - WORST.indexOf(y.st.cls))[0];
+  const worstRow = statusRows.filter(r => needsLook(r.st.cls)).sort((x, y) => WORST.indexOf(x.st.cls) - WORST.indexOf(y.st.cls))[0];
+  const worstLine = worstRow ? (() => { const more = statusRows.filter(r => r !== worstRow && r.st.cls === worstRow.st.cls).length; return `<span class="worst-line"><button type="button" class="worst ${worstRow.st.cls}" data-action="map-show" data-id="${worstRow.a.id}">${LOOK[worstRow.st.cls]}: ${esc(worstRow.a.name)}${more ? ` +${more}` : ''}</button></span>`; })() : ''; // its own line, so the page head stays one row
 
+  // editing: the floor and its image in the side panel; the tools and the selected room's card stand on the drawing (editTools, roomCard)
   const panel = edit ? `
       <section class="card"><header><h2>Editing ${esc(floor.name)}</h2></header>
         <div class="map-panel">
-          <p class="hint">${mapState.tool ? `<b>Click a wall</b> to add a ${mapState.tool === 'wide' ? 'wide opening' : 'door'}. Click a door to remove it. Esc to stop.` : 'Drag on empty space to draw a room. Drag a room to move it, its corner to resize. Drag a component to pin it to a spot. Click a door to remove it.'}</p>
-          <div class="row">${btn(mapState.tool === 'door' ? 'Placing doors…' : '+ Door', 'map-tool', 'data-value="door"', mapState.tool === 'door' ? 'btn small primary' : 'btn small')}${btn(mapState.tool === 'wide' ? 'Placing openings…' : '+ Wide opening', 'map-tool', 'data-value="wide"', mapState.tool === 'wide' ? 'btn small primary' : 'btn small')}</div>
-          <label class="field"><span>Floor name</span><input type="text" value="${esc(floor.name)}" data-map="floor-name"></label>
+          <label class="field"><span>Floor name</span><input type="text" value="${esc(floor.name)}" data-map="floor-name" data-id="${floor.id}" data-keep="floor-name:${floor.id}"></label>
           <div class="row">${btn('+ Floor', 'map-add-floor')}${btn('Load traced house', 'map-load-house')}${m.floors.length > 1 && !rooms.length && !placed.length ? btn('Delete floor', 'map-del-floor', '', 'btn small danger') : ''}</div>
-          <label class="field"><span>Floor plan image (optional)</span><span class="row">${m.bg[floor.id] ? btn('Remove image', 'map-bg-remove', '', 'btn small') : ''}<label class="btn small" tabindex="0">Upload<input type="file" accept="image/*" data-action="map-bg" hidden></label></span></label>
+          <div class="field"><span>Floor plan image (optional)</span><span class="row">${m.bg[floor.id] ? btn('Remove image', 'map-bg-remove', '', 'btn small') : ''}<label class="btn small" tabindex="0">Upload<input type="file" accept="image/*" data-action="map-bg" hidden></label></span></div>
         </div>
       </section>
-      ${sel ? `<section class="card"><header><h2>Room</h2></header><div class="map-panel">
-          <label class="field"><span>Name</span><input type="text" id="room-name" value="${esc(sel.name)}" data-map="room-name"></label>
-          <div class="swatches">${[0, 1, 2, 3, 4, 5].map(i => `<button type="button" class="swatch t${i} ${groupStyle(roomGroups(rooms).get(roomKey(sel)) || [sel]).color === i ? 'on' : ''}" data-action="map-room-color" data-value="${i}" aria-label="Color ${i + 1}"></button>`).join('')}</div>
-          <p class="hint">${(roomGroups(rooms).get(roomKey(sel)) || []).length > 1 ? `One of ${roomGroups(rooms).get(roomKey(sel)).length} pieces of ${esc(sel.name)}. ` : ''}Pieces with the same name join into one room, for L-shapes.${sel.kind === 'outdoor' ? ' Outdoor: paved ground with no walls, like a driveway or patio.' : ''}</p>
-          <div class="row">${btn(sel.kind === 'outdoor' ? 'Make it a room' : 'Make it outdoor', 'map-room-kind', `data-value="${sel.kind === 'outdoor' ? '' : 'outdoor'}"`)}${btn('Delete piece', 'map-del-room', '', 'btn small danger')}</div></div></section>` : ''}
       <section class="card"><header><h2>Place components</h2><span class="more">${unplaced.length}</span></header>
-        ${placingAsset ? `<div class="callout callout-box small"><p>Click on the map to place <b>${esc(placingAsset.name)}</b>.</p>${btn('Cancel', 'map-place-cancel')}</div>` : ''}
-        ${unplaced.length ? `<ul class="rows">${unplaced.map(a => `<li><span class="t">${assetIcon(a)} ${esc(a.name)}<span class="sub">${esc(a.area || '')}</span></span><span class="row"><select class="mini" data-map="place-room" data-id="${a.id}" aria-label="Room for ${esc(a.name)}"><option value="">Room…</option>${roomOptions('').replace(/^<option[^>]*>[^<]*<\/option>/, '')}</select>${btn('Pin', 'map-place', `data-id="${a.id}"`, 'btn small ghost')}</span></li>`).join('')}</ul>` : `<div class="empty">Every asset is on the map. Add more under Assets.</div>`}
+        ${unplaced.length ? `<ul class="rows">${unplaced.map(a => `<li class="place-row"><span class="t">${assetIcon(a)} ${esc(a.name)}<span class="sub">${esc(a.area || '')}</span></span><span class="row place-ctl"><select class="mini" data-map="place-room" data-id="${a.id}" aria-label="Room for ${esc(a.name)}"><option value="">Room…</option>${roomOptions('').replace(/^<option[^>]*>[^<]*<\/option>/, '')}</select>${btn(mapState.placing === a.id ? 'Pinning…' : 'Pin', 'map-place', `data-id="${a.id}" aria-pressed="${mapState.placing === a.id}"`, mapState.placing === a.id ? 'btn small primary' : 'btn small ghost')}</span></li>`).join('')}</ul>` : `<div class="empty">Every asset is on the map. Add more under Assets.</div>`}
       </section>
       ${placed.length ? `<section class="card"><header><h2>On this floor</h2></header><ul class="rows">${placed.map(p => p.a).sort(by('name')).map(a => `<li><span class="t">${assetIcon(a)} ${esc(a.name)}<span class="sub">${a.map.room ? esc((assetRoom(a) || {}).name || '') : 'pinned'}</span></span>${btn('Unplace', 'map-unplace', `data-id="${a.id}"`, 'btn small ghost')}</li>`).join('')}</ul></section>` : ''}`
-    : `
-      <section class="card"><header><h2>Status</h2>${worstRow && worstRow.st.cls !== 'none' ? `<span class="more">${esc(worstRow.st.label)}: ${esc(worstRow.a.name)}</span>` : ''}</header>
-        <ul class="legend"><li><i class="over"></i>Overdue</li><li><i class="soon"></i>Due within 30 days</li><li><i class="todo"></i>Open to-do</li><li><i class="ok"></i>All good</li><li><i class="none"></i>Nothing scheduled</li></ul>
-      </section>
-      <section class="card"><header><h2>On ${esc(floor.name)}</h2><span class="more">${placed.length}</span></header>
-        ${statusRows.length ? `<ul class="rows keyed">${statusRows.map(({ a, n, st }) => `<li data-hl="${a.id}"><span class="key icon">${assetIcon(a)}</span><a class="t" href="#/assets/${a.id}">${esc(a.name)}<span class="sub">${esc((assetRoom(a) || {}).name || 'pinned')}${st.parts.length ? ` · ${st.parts.length} inside` : ''} · ${esc(st.label)}</span></a><i class="dot ${st.cls}"></i></li>${st.parts.map(c => `<li class="part" data-hl="${a.id}"><span class="key dim">↳</span><a class="t" href="#/assets/${c.id}">${assetIcon(c)} ${esc(c.name)}<span class="sub">in ${esc(a.name)} · ${esc(assetStatus(c.id).label)}</span></a><i class="dot ${assetStatus(c.id).cls}"></i></li>`).join('')}`).join('')}</ul>` : `<div class="empty">Nothing on this floor yet. Give an asset a room (edit the asset, or Edit layout here) and it appears.</div>`}
-      </section>
-      <section class="card"><header><h2>Reading the drawing</h2></header><div class="map-panel"><p class="hint">Scroll or pinch to zoom, drag to pan. Hover a room to see its name in the corner; click its floor to zoom into it. Double-click empty ground to zoom out. Ctrl+K searches everything. A number on a component is how many parts are docked inside it. Hover a component for its status; click it for a card with what is inside it, and use Open page when you want to leave the map.</p></div></section>`;
+    : mapList(floor, statusRows);
 
-  // the plan fits the rooms when just looking; editing shows the whole canvas so there is room to draw
-  const pb = edit || !rooms.length ? [0, 0, MAP_W, MAP_H] : (() => { const x0 = Math.max(0, Math.min(...rooms.map(r => r.x)) - 40), y0 = Math.max(0, Math.min(...rooms.map(r => r.y)) - 40); return [x0, y0, Math.min(MAP_W, Math.max(...rooms.map(r => r.x + r.w)) + 40) - x0, Math.min(MAP_H, Math.max(...rooms.map(r => r.y + r.h)) + 40) - y0]; })();
-  const planSvg = `<svg id="map-svg" viewBox="${pb.join(' ')}" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  // the plan fits the rooms when just looking, with a strip above for the Find pill and, where the title block stands on the
+  // drawing (the rail width up; narrower, it steps under the plan), one below for it; editing shows the whole canvas to draw on.
+  // With the title under it, a plan in a taller box sits at the bottom, so the spare height goes to the pill, not above the title.
+  const below = matchMedia(MAP_RAIL).matches ? 110 : 40;
+  const pb = edit || !rooms.length ? [0, 0, MAP_W, MAP_H] : (() => { const x0 = Math.min(...rooms.map(r => r.x)) - 40, y0 = Math.min(...rooms.map(r => r.y)) - 110; return [x0, y0, Math.max(...rooms.map(r => r.x + r.w)) + 40 - x0, Math.max(...rooms.map(r => r.y + r.h)) + below - y0]; })();
+  // the selected thing's card renders with the page (so a rebuild keeps its scroll): in the rail in place of the list where there is
+  // one, else floating on the drawing (on a phone, under it). bindMap's selHere makes the same call.
+  const rail = !edit && matchMedia(MAP_RAIL).matches, selA = !edit && store.assets[mapState.sel], cardId = selA && placed.some(p => p.a.id === (hostOf(selA) || selA).id) ? selA.id : null;
+  const cardEl = `<div class="map-card" id="map-card" role="region" aria-labelledby="map-card-name" tabindex="-1" ${cardId ? `data-id="${cardId}"` : 'hidden'}>${cardId ? cardHtml(cardId, rail) : ''}</div>`;
+  const sheet = edit ? `width="${MAP_W}" height="${MAP_H}"` : `x="-600" y="-600" width="${MAP_W + 1200}" height="${MAP_H + 1200}"`; // the paper runs past the canvas when the view reaches beyond it
+  const planSvg = `<svg id="map-svg" viewBox="${pb.join(' ')}" ${below < 110 && !edit ? 'preserveAspectRatio="xMidYMax meet"' : ''} xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
           <defs><pattern id="grid" width="${SNAP * 5}" height="${SNAP * 5}" patternUnits="userSpaceOnUse"><path d="M ${SNAP * 5} 0 L 0 0 0 ${SNAP * 5}" class="gridline"/></pattern></defs>
-          <rect width="${MAP_W}" height="${MAP_H}" class="ground"/>${bg}<rect width="${MAP_W}" height="${MAP_H}" fill="url(#grid)" class="gridfill"/>
-          <g id="rooms">${roomsSvg}</g><g id="doors">${doorsSvg}</g><g id="markers">${markersSvg}</g><g id="scratch"></g>
+          <rect ${sheet} class="ground"/>${bg}<rect ${sheet} fill="url(#grid)" class="gridfill"/>
+          <g id="rooms">${roomsSvg}</g><g id="doors">${doorsSvg}</g><g id="markers">${markersSvg}</g><g id="plabels">${labelsSvg}</g><g id="scratch"></g>
         </svg>`;
 
   return `
-    ${head('Map', { eyebrow: `${new Set(m.rooms.map(r => `${r.floor}|${roomKey(r)}`)).size} rooms · ${list('assets').filter(a => (a.map && (a.map.x != null || m.rooms.some(r => r.floor === a.map.floor && roomKey(r) === a.map.room))) || hostOf(a)).length} of ${list('assets').length} components placed`, actions: floorTabs + viewTabs + (edit ? btn('Done editing', 'map-mode', 'data-value="view"', 'btn primary small') : btn('Edit layout', 'map-mode', 'data-value="edit"', 'btn small')) })}
+    ${head('Map', { eyebrow: `${new Set(m.rooms.map(r => `${r.floor}|${roomKey(r)}`)).size} rooms · ${list('assets').filter(a => (a.map && (a.map.x != null || m.rooms.some(r => r.floor === a.map.floor && roomKey(r) === a.map.room))) || hostOf(a)).length} of ${list('assets').length} components placed${edit ? '' : worstLine}`, actions: floorTabs + viewTabs + (edit ? btn('Done editing', 'map-mode', 'data-value="view"', 'btn primary small') : btn('Edit layout', 'map-mode', 'data-value="edit"', 'btn small')) })}
     ${!rooms.length && !edit ? `<div class="callout"><p><b>No rooms on ${esc(floor.name)} yet.</b> Draw a few rooms, or upload a floor plan image as the background, then place components. Rough is fine; this is a stage, not a survey.</p><div class="row">${btn('Load my house', 'map-load-house', '', 'btn primary small')}${btn('Edit layout', 'map-mode', 'data-value="edit"', 'btn small')}</div></div>` : ''}
-    <div class="map-layout">
-      <div class="map-wrap ${edit ? 'edit' : ''} ${placingAsset || mapState.tool ? 'placing' : ''} ${iso ? 'iso' : 'plan'} ${placed.length > 8 ? 'busy' : ''}">
+    <div class="map-layout ${edit ? '' : 'railed'}">
+      <div class="map-wrap ${edit ? 'edit' : ''} ${placingAsset || mapState.tool === 'door' || mapState.tool === 'wide' ? 'placing' : ''} ${iso ? 'iso' : 'plan'} ${busy ? 'busy' : ''} ${labels ? 'labels' : ''}">
+        ${edit ? editTools(placingAsset) : ''}
         ${iso ? isoSvg(rooms, doors, placed, m.bg[floor.id], summary) : planSvg}
         <div class="map-tip" id="map-tip" hidden></div>
-        <div class="map-card" id="map-card" hidden></div>
+        ${rail ? '' : cardEl}${sel ? roomCard(sel, groups.get(roomKey(sel)) || [sel]) : ''}
         <button type="button" class="btn small map-reset" data-action="map-reset" hidden>Whole floor</button>
-        ${edit ? '' : `<button type="button" class="map-find" data-action="find"><span class="ico" aria-hidden="true">⌕</span>Find something<kbd>Ctrl K</kbd></button>`}
-        <div class="sheet-title"><b>${esc(floor.name)}<span class="sheet-room" id="sheet-room" aria-live="polite"></span></b><span>${new Set(rooms.map(roomKey)).size} rooms · ${placed.length} component${placed.length === 1 ? '' : 's'}${doors.length ? ` · ${doors.length} doors` : ''}</span><span>${edit ? 'Editing layout' : iso ? 'Isometric · 30°' : 'Plan'} · Home Base</span></div>
+        ${edit ? '' : `<button type="button" class="map-find" data-action="find"><span class="ico" aria-hidden="true">⌕</span>Find something<kbd>Ctrl K</kbd></button>
+        <button type="button" class="map-help" data-action="map-help" aria-expanded="${mapState.help}" aria-controls="map-help-pop" aria-label="How to read the drawing">?</button>
+        <div class="map-help-pop" id="map-help-pop" role="note" ${mapState.help ? '' : 'hidden'}><b>Reading the drawing</b><ul>
+          <li>Scroll or pinch to zoom, drag to pan. Double-click empty ground for the whole floor.</li>
+          <li>Point at (or tap) a room to name it in the corner; click its floor to zoom in. <b>Labels</b> writes the names on the floor; zoom in for rooms too small to fit one.</li>
+          <li>Point at a thing for its status; click it for its card. <b>Open page</b> leaves the map.</li>
+          <li>A number on a thing counts the parts docked inside it.</li>
+          <li><kbd>[</kbd> <kbd>]</kbd> step through things, <kbd>Esc</kbd> closes, <kbd>Ctrl K</kbd> searches everything.</li></ul></div>`}
+        <div class="sheet-title"><b>${esc(floor.name)}<span class="sheet-room" id="sheet-room" aria-live="polite"></span></b><span>${new Set(rooms.map(roomKey)).size} rooms · ${placed.length} component${placed.length === 1 ? '' : 's'}${doors.length ? ` · ${doors.length} doors` : ''}</span><span class="sheet-view"><span class="sv">${edit ? 'Editing layout' : iso ? 'Isometric · 30°' : 'Plan'} · Home Base</span>${labels ? '<span class="map-crowd"></span>' : ''}</span>
+          <span class="map-key" role="group" aria-label="Key"><i class="over"></i>overdue<i class="soon"></i>due soon<i class="todo"></i>to-do<i class="ok"></i>ok<i class="none"></i>none</span></div>
       </div>
-      <aside class="map-side">${panel}</aside>
+      <aside class="map-side ${edit ? '' : 'rail'} ${rail && cardId ? 'carded' : ''}">${panel}${rail ? cardEl : ''}</aside>
     </div>`;
 }
+
+// The rail beside the drawing: what stands on this floor, in the order the drawing numbers it, with docked parts folded under
+// their host (open by itself only when a part needs a look). "Needs attention" keeps just the overdue, due-soon and to-do ones.
+const needsLook = cls => cls === 'over' || cls === 'soon' || cls === 'todo';
+const LOOK = { over: 'Overdue', soon: 'Due soon', todo: 'Open to-do' };
+const partsLook = new Map(), partsTouched = new Set(); // host id → whether one of its parts needed a look at the last render; folds the user opened or shut since
+function mapList(floor, rows) {
+  const look = mapState.list === 'attention', hits = rows.filter(r => needsLook(r.st.cls));
+  // a fold keeps its open/shut for the session (data-keep), except that a part newly needing a look unfolds it again, and a fold
+  // that unfolded by itself folds again once nothing in it needs a look (unless the user has toggled it since). In the remembered
+  // state too, since the change may have come while the map was not on screen or the list showed only attention
+  for (const { a, st } of rows) if (st.parts.length) {
+    const open = st.parts.some(c => needsLook(assetStatus(c.id).cls)), k = `parts-${a.id}`;
+    if (partsLook.has(a.id) && partsLook.get(a.id) !== open && (open || !partsTouched.has(k))) { keep.open.set(k, open); partsTouched.delete(k); const was = document.querySelector(`details[data-keep="${k}"]`); if (was) was.open = open; } // the live fold too: keepState reads it after this
+    partsLook.set(a.id, open);
+  }
+  const seg = `<div class="seg map-list-seg"><button type="button" aria-pressed="${!look}" data-action="map-list" data-value="all">All <span>${rows.length}</span></button><button type="button" aria-pressed="${look}" data-action="map-list" data-value="attention">Needs attention <span>${hits.length}</span></button></div>`;
+  const room = a => esc((assetRoom(a) || {}).name || 'pinned');
+  const partRow = (c, host) => { const cs = assetStatus(c.id); const via = c.parent && c.parent !== host.id ? store.assets[c.parent] : null; return `<li class="part" data-hl="${host.id}"><span class="key dim">↳</span><a class="t" href="#/assets/${c.id}"><span class="nm">${assetIcon(c)} ${esc(c.name)}</span><span class="sub">${via ? `in ${esc(via.name)} · ` : ''}${esc(cs.label)}</span></a><i class="dot ${cs.cls}"></i></li>`; };
+  const row = ({ a, st }) => {
+    const line = `<span class="key icon">${assetIcon(a)}</span><a class="t" href="#/assets/${a.id}"><span class="nm">${esc(a.name)}</span><span class="sub">${room(a)}${st.parts.length ? ` · ${st.parts.length} inside` : ''} · ${esc(st.label)}</span></a>`;
+    if (!st.parts.length) return `<li data-hl="${a.id}">${line}<i class="dot ${st.cls}"></i></li>`;
+    if (look) { const due = st.parts.filter(c => needsLook(assetStatus(c.id).cls)); return `<li class="host" data-hl="${a.id}"><div class="host-line">${line}<i class="dot ${st.cls}"></i></div>${due.length ? `<ul class="rows keyed">${due.map(c => partRow(c, a)).join('')}</ul>` : ''}</li>`; } // parts nest under their host, so the count is of rows
+    return `<li class="host" data-hl="${a.id}"><details data-keep="parts-${a.id}" ${partsLook.get(a.id) ? 'open' : ''}><summary>${line}<span class="twist" aria-hidden="true"></span><i class="dot ${st.cls}"></i></summary><ul class="rows keyed">${st.parts.map(c => partRow(c, a)).join('')}</ul></details></li>`;
+  };
+  const shown = look ? hits : rows;
+  const body = !rows.length ? `<div class="empty">Nothing on this floor yet. Give an asset a room (edit the asset, or Edit layout here) and it appears.</div>`
+    : !shown.length ? `<div class="empty">Nothing on ${esc(floor.name)} needs attention.</div>` : `<ul class="rows keyed">${shown.map(row).join('')}</ul>`;
+  return `<section class="card map-list"><header><h2>On ${esc(floor.name)}</h2>${rows.length ? seg : ''}</header><div class="map-list-scroll" data-keep-scroll="map-rail">${body}</div></section>`;
+}
+// The list filter, the Labels toggle, the eyebrow's worst line (selects it on the drawing) and the "?" popover. The popover also
+// closes when a card opens (selectAsset) and when the map is left (map()), so it never stays open unseen.
+function closeHelp() { mapState.help = false; const pop = $('#map-help-pop'), b = $('.map-help'); if (pop) pop.hidden = true; if (b) b.setAttribute('aria-expanded', 'false'); return b; }
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-action]'); const a = el && el.dataset.action; const pop = $('#map-help-pop');
+  if (pop && !pop.hidden && a !== 'map-help' && !e.target.closest('#map-help-pop')) closeHelp(); // a click anywhere else closes it
+  const fold = e.target.closest('details[data-keep^="parts-"] > summary'); if (fold && !e.target.closest('a')) partsTouched.add(fold.parentElement.dataset.keep); // the user's own open/shut (Enter and Space on a summary click it too)
+  if (a === 'map-list') { mapState.list = el.dataset.value === 'attention' ? 'attention' : 'all'; try { localStorage.setItem('hb.maplist', mapState.list); } catch {} const sc = $('.map-list-scroll'); if (sc) sc.scrollTop = 0; render(); }
+  else if (a === 'map-labels') { mapState.labels = !labelsOn(); try { localStorage.setItem('hb.maplabels', mapState.labels ? '1' : '0'); } catch {} render(); }
+  else if (a === 'map-show') { const it = store.assets[el.dataset.id]; if (it) { Object.assign(mapState, { mode: 'view', sel: it.id, focusAsset: it.id, placing: null, tool: null, cardKey: 'card' }); render(); } } // cardKey: focus goes into the card the rebuild opens
+  else if (a === 'map-help' && pop) { mapState.help = pop.hidden; pop.hidden = !mapState.help; el.setAttribute('aria-expanded', String(mapState.help)); }
+});
+document.addEventListener('keydown', e => { const pop = $('#map-help-pop'); if (e.key === 'Escape' && pop && !pop.hidden && pop.offsetParent && !document.querySelector('dialog[open]')) { const b = closeHelp(); if (b) b.focus(); e.stopImmediatePropagation(); } }); // Esc closes the popover before anything else, while it shows; over it, a dialog (finder, editor, picker) takes Esc for itself
 
 // Count badge next to a room name, colored by the worst status inside.
 function badge(sum, x, y, anchor = 'middle') { if (!sum) return ''; const w = sum.n > 9 ? 36 : 28; const bx = anchor === 'start' ? x : x - w / 2; return `<g class="chip ${sum.cls}"><rect x="${bx}" y="${y}" width="${w}" height="20" rx="10"/><text x="${bx + w / 2}" y="${y + 14.5}" text-anchor="middle">${sum.n}</text></g>`; }
@@ -963,8 +2174,11 @@ function isoSvg(rooms, doors, placed, bgData, summary = new Map(), opts = {}) {
     const cx = r.x + r.w / 2, zr = r.kind === 'outdoor' ? -SLAB : 0; const spots = [[cx, r.y + 26], [cx, r.y + r.h / 2], [cx, r.y + r.h - 22], [cx, r.y + Math.min(r.h - 22, 70)]]; if (r.kind === 'outdoor') spots.splice(0, 4, spots[2], spots[1], spots[0]); // paved areas are named at the front, where the cars are not
     const cands = spots.map(([x, y]) => isoP(x, y, zr));
     const L = claim(cands, c => ({ x0: c.X - full / 2, x1: c.X + full / 2, y0: c.Y - 12, y1: c.Y + 16 }));
-    const bx = L.X - full / 2;
-    labels.push(`<g class="rlabel ${r.kind === 'outdoor' ? 'outdoor' : ''}" data-focus="${esc(roomKey(r))}"><text class="room-label" x="${f1(bx)}" y="${f1(L.Y + 6)}">${esc(name)}</text><line class="rule" x1="${f1(bx)}" y1="${f1(L.Y + 14)}" x2="${f1(bx + w)}" y2="${f1(L.Y + 14)}"/>${badge(sum, bx + w + 8, L.Y - 10, 'start')}</g>`);
+    const others = cands.filter(c => Math.hypot(c.X - L.X, c.Y - L.Y) > 2), bx = L.X - full / 2, alt = others.map(c => `${f1(c.X - L.X)},${f1(c.Y - L.Y)}`).join(' '); // the other spots, for fitLabels
+    // how wide the room's floor is, across the screen, at each spot (this one, then the others): fitLabels keeps a name in it
+    const corners = [isoP(r.x, r.y, zr), isoP(r.x + r.w, r.y, zr), isoP(r.x + r.w, r.y + r.h, zr), isoP(r.x, r.y + r.h, zr)];
+    const span = c => { const xs = corners.flatMap((p, i) => { const q = corners[(i + 1) % 4]; return (p.Y - c.Y) * (q.Y - c.Y) <= 0 && p.Y !== q.Y ? [p.X + (q.X - p.X) * (c.Y - p.Y) / (q.Y - p.Y)] : []; }); return xs.length ? Math.max(...xs) - Math.min(...xs) : 0; };
+    labels.push(`<g class="rlabel ${r.kind === 'outdoor' ? 'outdoor' : ''}" data-focus="${esc(roomKey(r))}" data-alt="${alt}" data-span="${[L, ...others].map(c => f1(span(c))).join(' ')}"><text class="room-label" x="${f1(bx)}" y="${f1(L.Y + 6)}">${esc(name)}</text><line class="rule" x1="${f1(bx)}" y1="${f1(L.Y + 14)}" x2="${f1(bx + w)}" y2="${f1(L.Y + 14)}"/>${badge(sum, bx + w + 8, L.Y - 10, 'start')}</g>`);
   }
   for (const p of pieces) {
     if (p.ext && (p.side === 'bottom' || p.side === 'right')) slab.push(`<polygon class="${p.side === 'bottom' ? 'fy' : 'fx'}" points="${isoPts(p.side === 'bottom' ? [isoP(p.x0, p.y1), isoP(p.x1, p.y1), isoP(p.x1, p.y1, -SLAB), isoP(p.x0, p.y1, -SLAB)] : [isoP(p.x1, p.y0), isoP(p.x1, p.y1), isoP(p.x1, p.y1, -SLAB), isoP(p.x1, p.y0, -SLAB)])}"/>`);
@@ -1095,20 +2309,24 @@ function tipHtml(id) {
     <div class="tip-status ${st.cls}">${esc(st.label)}</div>
     ${isCar(a) ? `<div class="tip-line mono">${odo ? `${miles(odo.miles)} mi · read ${fmtDate(odo.on)}` : 'No odometer reading yet'}</div>` : ''}${lifeLine(a)}
     ${next ? `<ul class="tip-list">${next}</ul>` : ''}
-    ${st.parts.length ? `<div class="tip-line">Inside: ${esc(st.parts.map(c => c.name).join(', '))}</div>` : ''}
+    ${st.parts.length ? `<div class="tip-line clamp">Inside: ${esc(st.parts.map(c => c.name).join(', '))}</div>` : ''}
     ${st.todos.length ? `<div class="tip-line">${st.todos.length} open to-do${st.todos.length > 1 ? 's' : ''}: ${esc(st.todos.slice(0, 2).map(t => t.name).join(', '))}</div>` : ''}
     ${st.last ? `<div class="tip-line">Last: ${esc(st.last.item)} · ${fmtDate(st.last.date)}</div>` : '<div class="tip-line">No work logged yet</div>'}
-    ${a.specs ? `<div class="tip-line mono">${esc(a.specs)}</div>` : ''}
-    <div class="tip-foot">Click for details</div>`;
+    ${a.specs ? `<div class="tip-line mono clamp">${esc(a.specs)}</div>` : ''}
+    <div class="tip-foot">Click for details</div>`; // a long specs or parts line is cut at two lines: the card has it all
 }
-// The card that opens when a component is clicked: its status, the parts docked inside it (click one to go to it), and the way to its page.
-function cardHtml(id) {
+// The card that opens when a component is clicked: its status, the parts docked inside it (click one to go to it), and the way to its
+// page. The head (name, status, close) and the foot (Open page, + Log work) stay put while the body scrolls (a rebuild keeps that
+// scroll for the same thing only, so another thing's card opens at its top). rail: it stands in the
+// rail in place of the list, so its head also has a back arrow to the list.
+function cardHtml(id, rail = false) {
   const a = store.assets[id]; if (!a) return '';
-  const st = assetStatus(id); const inside = parts(id); const host = a.parent ? store.assets[a.parent] : null; const room = assetRoom(hostOf(a) || a);
-  const next = st.items.slice(0, 4).map(s => { const [lbl, cls] = dueText(s); return `<li><span>${esc(s.task)}</span><span class="${cls.replace('m', '').trim()}">${lbl}</span>${doneBtn(s, 'btn tiny')}</li>`; }).join('');
+  const st = assetStatus(id), deep = assetStatusDeep(id); const inside = parts(id); const host = a.parent ? store.assets[a.parent] : null; const room = assetRoom(hostOf(a) || a); // deep: the head says what the marker and the rail's row say (a part's to-do counts)
+  const next = st.items.slice(0, 4).map(s => { const [lbl, cls] = dueText(s); return `<li class="task"><span class="nm">${esc(s.task)}</span><span class="when ${cls.replace('m', '').trim()}">${lbl}</span>${doneBtn(s, 'btn tiny')}</li>`; }).join(''); // name on its own line, then status and button
   const odo = isCar(a) ? odometerOf(a.id) : null;
-  return `<div class="tip-head"><span class="glyph">${assetIcon(a)}</span><div><b>${esc(a.name)}</b><div class="sub">${esc([a.type, a.make].filter(Boolean).join(' · '))}</div></div><i class="dot ${st.cls}"></i></div>
-    <div class="tip-status ${st.cls}">${esc(st.label)}</div>
+  return `<header class="card-head">${rail ? `<button type="button" class="icon card-back" data-close aria-label="Back to the list" title="Back to the list">←</button>` : ''}<span class="glyph" aria-hidden="true">${assetIcon(a)}</span><div class="ttl"><b id="map-card-name">${esc(a.name)}</b><div class="sub">${esc([a.type, a.make].filter(Boolean).join(' · '))}</div></div><i class="dot ${deep.cls}" title="${esc(deep.label)}"></i><button type="button" class="icon card-x" data-close aria-label="Close" title="Close (Esc)">×</button></header>
+    <div class="card-body" data-keep-scroll="map-card:${a.id}">
+    <div class="tip-status ${deep.cls}">${esc(deep.label)}</div>
     ${isCar(a) ? `<div class="tip-line mono">${odo ? `${miles(odo.miles)} mi · read ${fmtDate(odo.on)}` : 'No odometer reading yet'}</div>` : ''}${lifeLine(a)}
     ${host ? `<div class="tip-line">Inside <button type="button" class="link" data-sel="${host.id}">${esc(host.name)}</button>${room ? ` · ${esc(room.name)}` : ''}</div>` : room ? `<div class="tip-line">${esc(room.name)}</div>` : ''}
     ${inside.length ? `<div class="tip-sub">Inside this</div><ul class="tip-parts">${inside.map(c => { const cs = assetStatus(c.id); return `<li><button type="button" data-sel="${c.id}"><span class="glyph">${assetIcon(c)}</span><span class="t">${esc(c.name)}<span class="sub">${esc(cs.label)}</span></span><i class="dot ${cs.cls}"></i></button></li>`; }).join('')}</ul>` : ''}
@@ -1116,12 +2334,18 @@ function cardHtml(id) {
     ${st.todos.length ? `<div class="tip-line">${st.todos.length} open to-do${st.todos.length > 1 ? 's' : ''}: ${esc(st.todos.slice(0, 2).map(t => t.name).join(', '))}</div>` : ''}
     ${st.last ? `<div class="tip-line">Last: ${esc(st.last.item)} · ${fmtDate(st.last.date)}</div>` : '<div class="tip-line">No work logged yet</div>'}
     ${a.specs ? `<div class="tip-line mono">${esc(a.specs)}</div>` : ''}
-    <div class="row card-actions"><a class="btn small primary" href="#/assets/${a.id}">Open page ↗</a>${a.manual ? `<a class="btn small" href="${esc(a.manual)}" target="_blank" rel="noopener">Manual ↗</a>` : ''}${btn('+ Log work', 'new', `data-coll="log" data-asset="${a.id}" data-area="${esc(a.area || '')}"`)}${btn('+ To-do', 'new', `data-coll="todos" data-asset="${a.id}" data-area="${esc(a.area || '')}"`)}<button type="button" class="btn small" data-close>Close</button></div>`;
+    <div class="row card-more">${btn('+ To-do', 'new', `data-coll="todos" data-asset="${a.id}" data-area="${esc(a.area || '')}"`, 'btn small ghost')}${a.manual ? `<a class="btn small ghost" href="${esc(a.manual)}" target="_blank" rel="noopener">Manual ↗</a>` : ''}</div>
+    </div>
+    <footer class="card-foot"><a class="btn small primary" href="#/assets/${a.id}">Open page ↗</a>${btn('+ Log work', 'new', `data-coll="log" data-asset="${a.id}" data-area="${esc(a.area || '')}"`)}</footer>`;
 }
+// Which control in the card has focus, so a rebuild (a live update, or the card's own Done) can put focus back on the same one (bindMap)
+const cardKey = el => el.id === 'map-card' ? 'card' : el.dataset.sel ? `sel:${el.dataset.sel}` : el.dataset.action ? `${el.dataset.action}:${el.dataset.id || el.dataset.coll || ''}` : el.hasAttribute('data-close') ? `close:${el.className}` : el.getAttribute('href') || 'card';
+document.addEventListener('focusin', e => { const c = e.target.closest && e.target.closest('#map-card'); mapState.cardKey = c ? cardKey(e.target) : null; });
 
 function bindMap() {
   const svg = $('#map-svg'); if (!svg) return;
   const wrap = svg.parentElement; const tip = $('#map-tip');
+  wrap.classList.add('fitting'); // the rebuilt drawing takes its camera and label sizes at once, without animating from scratch (see the end)
   bindCamera(svg, wrap);
   const pt = e => svgPoint(svg, e.clientX, e.clientY);
   const snap = v => Math.round(v / SNAP) * SNAP;
@@ -1136,19 +2360,62 @@ function bindMap() {
   };
   let shownRoom = null;
   const showRoom = key => { if (key === shownRoom) return; shownRoom = key; mapState.hoverRoom = key; svg.querySelectorAll('[data-focus].show').forEach(l => l.classList.remove('show')); if (key) svg.querySelectorAll(`[data-focus="${CSS.escape(key)}"]`).forEach(l => l.classList.add('show')); roomHud(svg); };
-  const card = $('#map-card');
+  const card = $('#map-card'), side = card.closest('.map-side'); // side: the rail, when the card stands in it in place of the list
   const light = id => { svg.querySelectorAll('.lit').forEach(m => m.classList.remove('lit')); if (id) svg.querySelectorAll(`[data-asset="${id}"]`).forEach(mk => mk.classList.add('lit')); };
-  // select a component: open its card, light where it stands (its host, if it is docked), and optionally bring the camera to it
-  function selectAsset(id, focus = false) {
+  // select a component: open its card, light where it stands (its host, if it is docked), and optionally bring the camera to it.
+  // how: set when a click or key opened it, so focus moves into the card (and back on close) and the camera clears the card;
+  // a rebuild restoring the card passes none
+  function selectAsset(id, focus = false, how = null) {
     const a = store.assets[id]; if (!a) { closeCard(); return; }
-    mapState.sel = id; card.innerHTML = cardHtml(id); card.hidden = false; tip.hidden = true;
+    const ae = document.activeElement; if (how && ae && ae !== document.body && ae.id !== 'main' && !card.contains(ae)) mapState.cardFrom = ae; // a click on the drawing focuses #main, which is no control to go back to
+    const fresh = card.hidden || card.dataset.id !== id;
+    mapState.sel = id; if (card.dataset.id !== id) { card.innerHTML = cardHtml(id, !!side); card.dataset.id = id; }
+    if (how) mapState.cardFit = null; const fit = mapState.cardFit; // a rebuild keeps the body as short as the phone scroll below made it
+    if (fit && fit.id === id) card.style.setProperty('--card-fit', `${fit.px}px`); else card.style.removeProperty('--card-fit');
+    card.hidden = false; if (side) side.classList.add('carded'); tip.hidden = true; if (mapState.help) closeHelp(); // the card hides the popover, so close it
+    if (how && fresh) card.querySelector('.card-body').scrollTop = 0;
     const carrier = hostOf(a) || a; light(carrier.id);
-    if (focus) focusAsset(svg, wrap, carrier.id);
+    if (focus) focusAsset(svg, wrap, carrier.id); else if (how) clearCard(svg, wrap, carrier.id);
+    if (!how) return;
+    card.focus({ preventScroll: true });
+    if (!side && !cardCover(svg, wrap)) { // a phone: the card opens under the drawing, so scroll it into view, but only as far as the thing itself stays in sight below the bar at the top
+      const c = card.getBoundingClientRect(), mk = svg.querySelector(`.marker[data-asset="${CSS.escape(carrier.id)}"]`), m = mk ? mk.getBoundingClientRect() : c;
+      const need = c.bottom + 12 + Math.max(barCover(innerHeight - 1), bottomCover()) - innerHeight, lack = Math.min(need, Math.min(c.top, m.top) - barCover(0) - 12); // the + over the tab bar's end too
+      // a short phone: the scroll stops with the thing just under the bar at the top, so the body gives up the rest (down to a few
+      // lines) and the foot still clears the +. --card-fit caps it in the phone rule only, so a window widened past 760 px drops it.
+      const short = need - Math.max(0, lack); if (short > 0) { const px = Math.max(96, Math.floor(card.querySelector('.card-body').getBoundingClientRect().height - short)); mapState.cardFit = { id, px }; card.style.setProperty('--card-fit', `${px}px`); }
+      if (lack > 0) scrollBy({ top: lack, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    }
   }
-  function closeCard() { mapState.sel = null; card.hidden = true; light(null); }
-  card.addEventListener('click', e => { const sel = e.target.closest('[data-sel]'); if (sel) { selectAsset(sel.dataset.sel, true); return; } if (e.target.closest('[data-close]')) closeCard(); });
+  // how far a sticky or fixed bar at the top (y 0) or the bottom (y innerHeight - 1) of the window reaches in, whatever the shell's markup
+  function barCover(y) {
+    for (let el = document.elementFromPoint(innerWidth / 2, y); el && el !== document.body && el !== document.documentElement; el = el.parentElement) if (/sticky|fixed/.test(getComputedStyle(el).position)) { const r = el.getBoundingClientRect(); return Math.max(0, y ? innerHeight - r.top : r.bottom); }
+    return 0;
+  }
+  function closeCard() {
+    const inCard = card.contains(document.activeElement), back = mapState.cardFrom, cc = mapState.cardCam, was = store.assets[mapState.sel], floated = cardCover(svg, wrap) > 0;
+    Object.assign(mapState, { sel: null, cardFrom: null, cardCam: null, cardKey: null, cardFit: null }); card.hidden = true; if (side) side.classList.remove('carded'); light(null);
+    if (floated) { const now = clampCam(mapState.cam); if (cc && sameCam(mapState.cam, cc.after)) setCam(svg, wrap, cc.before); else if (!sameCam(now, mapState.cam)) setCam(svg, wrap, now); } // the floor slides back unless moved since; else it keeps within the floor again
+    if (!inCard) return; // focus that was in the card goes back where it came from, or (rail) to the thing's row in the list, or to the page
+    const row = side && was && side.querySelector(`[data-hl="${CSS.escape((hostOf(was) || was).id)}"] .t`);
+    const to = back && back.isConnected && back.getClientRects().length ? back : row || $('#main');
+    to.focus({ preventScroll: true }); if (to === row) row.scrollIntoView({ block: 'nearest' });
+  }
+  card.addEventListener('click', e => { const hit = e.target.closest('a, button'); if (hit) mapState.cardKey = cardKey(hit); const sel = e.target.closest('[data-sel]'); if (sel) { selectAsset(sel.dataset.sel, true, 'user'); return; } if (e.target.closest('[data-close]')) closeCard(); });
   const selA = store.assets[mapState.sel]; const selHere = selA && mapState.mode === 'view' && resolvePlaced(mapState.floor).some(p => !p.lost && p.a.id === (hostOf(selA) || selA).id);
-  if (selHere) selectAsset(mapState.sel); else { mapState.sel = null; card.hidden = true; }
+  if (selHere) { selectAsset(mapState.sel); if (mapState.reclear) clearCard(svg, wrap, (hostOf(selA) || selA).id); } else { Object.assign(mapState, { sel: null, cardFrom: null, cardCam: null, cardKey: null }); card.hidden = true; if (side) side.classList.remove('carded'); }
+  mapState.reclear = false;
+  // the window narrows or widens: a floating card clears its thing again (past 760 px it starts floating), and a card that stops
+  // floating gives the floor back. The 1100 px crossing rebuilds the page instead (MAP_RAIL). The first size is the one just drawn.
+  if (mapState.cardRo) mapState.cardRo.disconnect();
+  let wsz = `${wrap.clientWidth}x${wrap.clientHeight}`, wt = 0;
+  const cro = mapState.cardRo = new ResizeObserver(() => {
+    if (!wrap.isConnected) { cro.disconnect(); return; }
+    const sz = `${wrap.clientWidth}x${wrap.clientHeight}`; if (sz === wsz) return; wsz = sz;
+    clearTimeout(wt); wt = setTimeout(() => { const a = store.assets[mapState.sel]; if (!wrap.isConnected || !a || card.hidden || mapState.mode !== 'view') return; if (cardCover(svg, wrap)) clearCard(svg, wrap, (hostOf(a) || a).id); else { const now = clampCam(mapState.cam); if (!sameCam(now, mapState.cam)) setCam(svg, wrap, now); } }, 150);
+  });
+  cro.observe(wrap);
+  if (selHere && mapState.cardKey && (document.activeElement === document.body || document.activeElement.id === 'main')) { const k = mapState.cardKey; (k === 'card' ? card : [...card.querySelectorAll('a, button')].find(x => cardKey(x) === k) || card).focus({ preventScroll: true }); } // focus that was in the card stays there through the rebuild; map-show and a finder pick send it in (#main: where a closed finder hands focus back)
   function showTip(id, e) {
     if (!id || mapState.mode === 'edit' || id === mapState.sel) { tip.hidden = true; return; }
     if (tip.dataset.id !== id) { tip.innerHTML = tipHtml(id); tip.dataset.id = id; }
@@ -1164,10 +2431,10 @@ function bindMap() {
     if (d && e.pointerId !== d.pointerId) return; // a second finger does not steer the first one's drag
     if (d) {
       const dx = snap(p.x - d.start.x), dy = snap(p.y - d.start.y);
-      if (d.type === 'room') d.el.setAttribute('transform', `translate(${dx},${dy})`);
+      if (d.type === 'room') { d.el.setAttribute('transform', `translate(${dx},${dy})`); if (d.lbl) d.lbl.setAttribute('transform', `translate(${dx},${dy})`); } // its name, on the layer over the things, goes along
       else if (d.type === 'asset') d.el.setAttribute('transform', `translate(${clamp(snap(d.orig.x + dx), MAP_W)},${clamp(snap(d.orig.y + dy), MAP_H)})`);
-      else if (d.type === 'resize') { const w = Math.max(40, d.orig.w + dx), h = Math.max(40, d.orig.h + dy); d.el.querySelectorAll('rect.floor, rect.wall').forEach(r => { r.setAttribute('width', w); r.setAttribute('height', h); }); const pw = d.el.querySelector('path.wall'); if (pw) pw.setAttribute('d', `M${d.orig.x} ${d.orig.y}h${w}v${h}h${-w}z`); const sh = d.el.querySelector('rect.sheen'); if (sh) { sh.setAttribute('width', Math.max(0, w - 6)); sh.setAttribute('height', Math.max(0, h - 6)); } const hd = d.el.querySelector('.handle'); hd.setAttribute('x', d.orig.x + w - 14); hd.setAttribute('y', d.orig.y + h - 14); }
-      else if (d.type === 'draw') { const x = Math.min(d.start.x, p.x), y = Math.min(d.start.y, p.y); d.rect.setAttribute('x', snap(x)); d.rect.setAttribute('y', snap(y)); d.rect.setAttribute('width', Math.abs(snap(p.x) - snap(d.start.x))); d.rect.setAttribute('height', Math.abs(snap(p.y) - snap(d.start.y))); }
+      else if (d.type === 'resize') { const w = Math.max(40, d.orig.w + dx), h = Math.max(40, d.orig.h + dy); const fl = d.el.querySelector('rect.floor'); fl.setAttribute('width', w); fl.setAttribute('height', h); const pw = d.el.querySelector('path.wall'); if (pw) pw.setAttribute('d', `M${d.orig.x} ${d.orig.y}h${w}v${h}h${-w}z`); const hd = d.el.querySelector('.handle'); hd.setAttribute('x', d.orig.x + w - 14); hd.setAttribute('y', d.orig.y + h - 14); sizeTag(svg, d, d.orig.x, d.orig.y, w, h); }
+      else if (d.type === 'draw') { const x = Math.min(d.start.x, p.x), y = Math.min(d.start.y, p.y), w = Math.abs(snap(p.x) - snap(d.start.x)), h = Math.abs(snap(p.y) - snap(d.start.y)); d.rect.setAttribute('x', snap(x)); d.rect.setAttribute('y', snap(y)); d.rect.setAttribute('width', w); d.rect.setAttribute('height', h); sizeTag(svg, d, snap(x), snap(y), w, h); }
       return;
     }
     const g = e.target.closest('[data-asset]'); const hid = g ? g.dataset.asset : null;
@@ -1183,19 +2450,23 @@ function bindMap() {
     const p = pt(e);
     if (mapState.placing) {
       const a = store.assets[mapState.placing]; mapState.placing = null;
-      if (a) save('assets', { ...a, map: { floor: mapState.floor, x: clamp(snap(p.x), MAP_W), y: clamp(snap(p.y), MAP_H) } });
-      toast(`${a ? a.name : 'Component'} placed`); return;
+      if (a) { const step = pushUndo({ assets: [{ id: a.id, map: a.map || null }] }); save('assets', { ...a, map: { floor: mapState.floor, x: clamp(snap(p.x), MAP_W), y: clamp(snap(p.y), MAP_H) } }); undoToast(`${a.name} placed`, step); } else render();
+      return;
     }
-    const door = e.target.closest('[data-door]');
-    if (door) { saveMap({ doors: mapData().doors.filter(d => d.id !== door.dataset.door) }); toast('Door removed'); return; }
-    if (mapState.tool) { placeDoor(p, mapState.tool === 'wide' ? 120 : 36); return; }
-    const handle = e.target.closest('[data-handle]'), marker = e.target.closest('[data-asset]'), rm = e.target.closest('[data-room]');
+    // Select, Door and Wide opening take a door out with a click (the toast can put it back); Draw room draws over doors and all
+    const draw = mapState.tool === 'draw', door = !draw && e.target.closest('[data-door]');
+    if (door) { saveMap({ doors: mapData().doors.filter(d => d.id !== door.dataset.door) }); undoToast('Door removed'); return; }
+    if (mapState.tool === 'door' || mapState.tool === 'wide') { placeDoor(p, mapState.tool === 'wide' ? 120 : 36); return; }
+    const handle = !draw && e.target.closest('[data-handle]'), marker = !draw && e.target.closest('[data-asset]'), rm = !draw && e.target.closest('[data-room]');
     e.preventDefault(); try { svg.setPointerCapture(e.pointerId); } catch {}
     const pid = e.pointerId;
     if (handle) mapState.drag = { type: 'resize', id: handle.dataset.handle, start: p, orig: { ...room(handle.dataset.handle) }, el: handle.closest('g'), pointerId: pid };
     else if (marker) mapState.drag = { type: 'asset', id: marker.dataset.asset, start: p, orig: { x: Number(marker.dataset.x), y: Number(marker.dataset.y) }, el: marker, pointerId: pid };
-    else if (rm) { mapState.selected = rm.dataset.room; mapState.drag = { type: 'room', id: rm.dataset.room, start: p, orig: { ...room(rm.dataset.room) }, el: rm, pointerId: pid }; }
+    else if (rm) { mapState.selected = rm.dataset.room; mapState.drag = { type: 'room', id: rm.dataset.room, start: p, orig: { ...room(rm.dataset.room) }, el: rm, lbl: svg.querySelector(`[data-label-for="${CSS.escape(rm.dataset.room)}"]`), pointerId: pid }; }
     else { const rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect'); rect.setAttribute('class', 'drawing'); rect.setAttribute('rx', '8'); $('#scratch').append(rect); mapState.selected = null; mapState.drag = { type: 'draw', start: p, rect, pointerId: pid }; }
+    // preventDefault keeps focus in a name box, whose rename would then be lost when the redraw removes it: leave it now, so it
+    // saves (against its own room, see the change handler). The drag is already set, so the save's redraw waits for pointerup.
+    const ae = document.activeElement; if (ae && ae.dataset && ae.dataset.map && /^(INPUT|TEXTAREA)$/.test(ae.tagName)) ae.blur();
   });
 
   svg.addEventListener('pointerup', async e => {
@@ -1220,12 +2491,12 @@ function bindMap() {
         await saveMap({ rooms: m.rooms.map(r => r.id === d.id ? nr : r), doors });
       } else render();
     }
-    else if (d.type === 'asset') { const a = store.assets[d.id]; const pos = { floor: mapState.floor, x: clamp(snap(d.orig.x + dx), MAP_W), y: clamp(snap(d.orig.y + dy), MAP_H) }; if (dx || dy || a.map.room) await save('assets', { ...a, map: pos }); else render(); }
+    else if (d.type === 'asset') { const a = store.assets[d.id]; const pos = { floor: mapState.floor, x: clamp(snap(d.orig.x + dx), MAP_W), y: clamp(snap(d.orig.y + dy), MAP_H) }; if (dx || dy || a.map.room) { pushUndo({ assets: [{ id: a.id, map: a.map || null }] }); await save('assets', { ...a, map: pos }); } else render(); }
     else if (d.type === 'draw') {
       d.rect.remove();
       const cx = v => clamp(snap(v), MAP_W), cy = v => clamp(snap(v), MAP_H); // a drag that started in the margin still draws on the canvas
       const x = Math.min(cx(d.start.x), cx(p.x)), y = Math.min(cy(d.start.y), cy(p.y)), w = Math.abs(cx(p.x) - cx(d.start.x)), h = Math.abs(cy(p.y) - cy(d.start.y));
-      if (w >= 40 && h >= 40) { const r = { id: uid(), floor: mapState.floor, name: 'New room', x, y, w, h, color: m.rooms.length % 6 }; mapState.selected = r.id; saveMap({ rooms: [...m.rooms, r] }); const inp = $('#room-name'); if (inp) { inp.focus(); inp.select(); } }
+      if (w >= 40 && h >= 40) { const r = { id: uid(), floor: mapState.floor, name: 'New room', x, y, w, h, color: m.rooms.length % 6 }; mapState.selected = r.id; if (mapState.tool === 'draw') mapState.tool = null; saveMap({ rooms: [...m.rooms, r] }); const inp = $('#room-name'); if (inp) { inp.focus(); inp.select(); } } // Draw room draws one piece, then it is Select again, with the new piece's name ready to type
       else render();
     }
     if (mapState.pendingRender) { mapState.pendingRender = false; render(); }
@@ -1236,20 +2507,28 @@ function bindMap() {
     const target = e.target === svg ? document.elementFromPoint(e.clientX, e.clientY) || e.target : e.target; // in case the pointer was captured
     const f = target.closest('[data-focus]'); if (f) { focusRoom(svg, wrap, f.dataset.focus); return; }
     if (e.pointerType === 'touch' || e.pointerType === 'pen') showRoom(roomUnder(target));
-    const g = target.closest('[data-asset]'); if (g) { selectAsset(g.dataset.asset); return; }
+    const g = target.closest('[data-asset]'); if (g) { selectAsset(g.dataset.asset, false, 'user'); return; }
     if (mapState.sel) { closeCard(); return; }
     const rm = target.closest('[data-room]'); const r = rm && room(rm.dataset.room); if (r && e.detail === 1) focusRoom(svg, wrap, roomKey(r));
   });
-  document.addEventListener('keydown', function onKey(e) {
+  if (mapState.onKey) document.removeEventListener('keydown', mapState.onKey); // one at a time: every rebuild binds the new drawing's
+  document.addEventListener('keydown', mapState.onKey = function onKey(e) {
     if (!document.body.contains(svg)) { document.removeEventListener('keydown', onKey); return; }
-    if (/input|textarea|select/i.test(e.target.tagName) || $('#editor').open || $('#picker').open || mapState.mode !== 'view') return;
+    if (/input|textarea|select/i.test(e.target.tagName) || document.querySelector('dialog[open]') || mapState.mode !== 'view') return;
     if (e.key === 'Escape' && mapState.sel) { closeCard(); return; }
     const placed = resolvePlaced(mapState.floor).filter(p => !p.lost);
-    if ((e.key === '[' || e.key === ']') && placed.length) { e.preventDefault(); const cur = placed.findIndex(p => p.a.id === (store.assets[mapState.sel] ? (hostOf(store.assets[mapState.sel]) || store.assets[mapState.sel]).id : null)); const nx = cur < 0 ? (e.key === ']' ? 0 : placed.length - 1) : (cur + (e.key === ']' ? 1 : placed.length - 1)) % placed.length; selectAsset(placed[nx].a.id, true); }
+    if ((e.key === '[' || e.key === ']') && placed.length) { e.preventDefault(); const cur = placed.findIndex(p => p.a.id === (store.assets[mapState.sel] ? (hostOf(store.assets[mapState.sel]) || store.assets[mapState.sel]).id : null)); const nx = cur < 0 ? (e.key === ']' ? 0 : placed.length - 1) : (cur + (e.key === ']' ? 1 : placed.length - 1)) % placed.length; selectAsset(placed[nx].a.id, true, 'key'); }
   });
   svg.addEventListener('dblclick', e => { if (mapState.mode !== 'view') return; const rm = e.target.closest('[data-room]'); const r = rm && mapData().rooms.find(x => x.id === rm.dataset.room); if (r) focusRoom(svg, wrap, roomKey(r)); else setCam(svg, wrap, null); });
   if (mapState.focus) { const k = mapState.focus; mapState.focus = null; focusRoom(svg, wrap, k, false); }
   if (mapState.focusAsset) { const id = mapState.focusAsset; mapState.focusAsset = null; const a = store.assets[id]; if (a) focusAsset(svg, wrap, (hostOf(a) || a).id, false); }
+  if (mapState.ro) { mapState.ro.disconnect(); mapState.ro = null; }
+  if (wrap.classList.contains('labels')) {
+    fitLabels(svg, wrap); const ro = mapState.ro = new ResizeObserver(() => { if (svg.isConnected) { if (Math.abs(svg.getBoundingClientRect().width - (svg._w || 0)) > 1) forgetLabels(svg, wrap); fitLabels(svg, wrap); } else { ro.disconnect(); if (mapState.ro === ro) mapState.ro = null; } }); ro.observe(svg); ro.observe($('#main')); // a wider or narrower drawing changes how big the names must be (and how Chrome sets their text); leaving the map resizes #main, and the old drawing is let go
+    if (document.fonts && document.fonts.status !== 'loaded') document.fonts.ready.then(() => { if (svg.isConnected) { forgetLabels(svg, wrap); fitLabels(svg, wrap); } }); // names measured in the fallback font are measured again in IBM Plex Mono
+  }
+  for (const el of svg.querySelectorAll('.rlabel, .plabel, .ctext')) getComputedStyle(el).opacity; wrap.classList.remove('fitting'); // the names' styles settle before transitions come back
+  bindEdit(svg, wrap);
   // hovering a row in the side list lights its marker
   wrap.parentElement.addEventListener('pointerover', e => { const li = e.target.closest('[data-hl]'); if (!li && mapState.sel) { const a = store.assets[mapState.sel]; light(a ? (hostOf(a) || a).id : null); return; } light(li ? li.dataset.hl : null); });
 }
@@ -1258,25 +2537,124 @@ function bindMap() {
 const vbOf = svg => { const v = svg.viewBox.baseVal; return { x: v.x, y: v.y, w: v.width, h: v.height }; };
 // a screen position in the drawing's own units, through the SVG's matrix (exact even when the drawing is letterboxed in its box)
 function svgPoint(svg, clientX, clientY) { const m = svg.getScreenCTM(); if (!m) return { x: 0, y: 0 }; const p = svg.createSVGPoint(); p.x = clientX; p.y = clientY; const q = p.matrixTransform(m.inverse()); return { x: q.x, y: q.y }; }
+// Where the drawing stands in its box on screen: every camera has the floor's shape, centred across and (plan under a title) at the bottom
+function contentBox(svg) {
+  const b = svg.getBoundingClientRect(), v = mapState.base || vbOf(svg), ppu = Math.min(b.width / v.w, b.height / v.h) || 1, w = v.w * ppu, h = v.h * ppu;
+  return { left: b.left + (b.width - w) / 2, top: b.top + (b.height - h) * (/YMax/.test(svg.getAttribute('preserveAspectRatio') || '') ? 1 : 0.5), width: w, height: h };
+}
+// The share of the drawing's width a floating card covers on its right (0 in the rail, on a phone, or with no card open)
+function cardCover(svg, wrap) {
+  const c = wrap.querySelector(':scope > .map-card'); if (!c || c.hidden || getComputedStyle(c).position !== 'absolute') return 0;
+  const k = contentBox(svg); return k.width ? Math.max(0, Math.min(0.9, (k.left + k.width - c.getBoundingClientRect().left + 12) / k.width)) : 0;
+}
+// The floating card covers the right of the drawing: when the selected thing would stand under it (or off the drawing) once the
+// camera reaches its target, the camera slides, at the same zoom and no further than it must, until the thing stands clear just left
+// of the card. Closing the card slides the floor back (bindMap's closeCard).
+function clearCard(svg, wrap, id) {
+  const mk = svg.querySelector(`.marker[data-asset="${CSS.escape(id)}"]`), card = wrap.querySelector(':scope > .map-card'); if (!mk || !cardCover(svg, wrap)) return;
+  const k = contentBox(svg), c = card.getBoundingClientRect(), w = wrap.getBoundingClientRect(), t = mapState.cam || mapState.base, sc = k.width / t.w; // sc: screen pixels per unit at the target
+  const q = mk.getBoundingClientRect(), p = svgPoint(svg, q.left, q.top), p2 = svgPoint(svg, q.right, q.bottom); // the thing in drawing units, whatever frame an animation is on
+  const r = { left: k.left + (p.x - t.x) * sc, top: k.top + (p.y - t.y) * sc, width: (p2.x - p.x) * sc, height: (p2.y - p.y) * sc }; r.right = r.left + r.width; r.bottom = r.top + r.height; // and on screen at the target
+  const fl = k.left + 12, fr = c.left - 12, ft = Math.max(k.top, w.top) + 12, fb = Math.min(k.top + k.height, w.bottom) - 12;
+  if (r.left >= fl && r.right <= fr && r.top >= ft && r.bottom <= fb) return; // in the clear already: the camera stays
+  const within = (v, lo, hi) => lo > hi ? (lo + hi) / 2 : Math.min(Math.max(v, lo), hi); // too big for the space: its middle
+  const sx = within(r.left + r.width / 2, fl + 24 + r.width / 2, fr - 24 - r.width / 2), sy = within(r.top + r.height / 2, ft + 24 + r.height / 2, fb - 24 - r.height / 2);
+  const cc = mapState.cardCam, before = cc && sameCam(mapState.cam, cc.after) ? cc.before : mapState.cam; // a second card keeps the view from before the first
+  setCam(svg, wrap, { x: (p.x + p2.x) / 2 - (sx - k.left) / sc, y: (p.y + p2.y) / 2 - (sy - k.top) / sc, w: t.w, h: t.h });
+  mapState.cardCam = { before, after: mapState.cam };
+}
+// Whole floor (the button): beside a floating card, the whole floor slides over as far as the selected thing needs to stand clear
+function wholeFloor(svg, wrap) { setCam(svg, wrap, null); const a = store.assets[mapState.sel]; if (a) clearCard(svg, wrap, (hostOf(a) || a).id); }
+const sameCam =(p, q) => (!p && !q) || (!!p && !!q && ['x', 'y', 'w', 'h'].every(k => Math.abs(p[k] - q[k]) < 0.5));
+// keep the zoom between 1x and 8x and the view over the floor. pad: the share a floating card covers, which the floor may slide out
+// from under (so at 1x too, where the view is otherwise the whole floor)
+function clampCam(cam, pad = 0) {
+  const base = mapState.base; if (!cam) return null;
+  const w = Math.min(base.w, Math.max(base.w / 8, cam.w)), h = w * base.h / base.w;
+  const out = { x: Math.min(Math.max(cam.x, base.x - w * 0.25), base.x + base.w - w * 0.75 * (1 - pad)), y: Math.min(Math.max(cam.y, base.y - h * 0.25), base.y + base.h - h * 0.75), w, h };
+  return w >= base.w - 0.5 && (!pad || sameCam({ ...out, x: base.x, y: base.y }, out)) ? null : out;
+}
 function setCam(svg, wrap, cam, animate = true) {
-  const base = mapState.base;
-  if (cam) { // keep the zoom between 1x and 8x and the view over the floor
-    const w = Math.min(base.w, Math.max(base.w / 8, cam.w)), h = w * base.h / base.w;
-    cam = { x: Math.min(Math.max(cam.x, base.x - w * 0.25), base.x + base.w - w * 0.75), y: Math.min(Math.max(cam.y, base.y - h * 0.25), base.y + base.h - h * 0.75), w, h };
-    if (w >= base.w - 0.5) cam = null;
-  }
+  const base = mapState.base, pad = cardCover(svg, wrap);
+  cam = clampCam(cam, pad);
   const target = cam || base; const from = vbOf(svg);
   mapState.cam = cam ? { ...cam, floor: mapState.floor, view: mapState.view } : null;
   svg.querySelectorAll('[data-focus].pin').forEach(l => l.classList.remove('pin'));
   wrap.classList.toggle('zoomed', !!cam && base.w / target.w >= 1.8);
   const box = svg.getBoundingClientRect(); const ppu = Math.min(box.width / target.w, box.height / target.h) || 1; // screen pixels per map unit
   wrap.style.setProperty('--lscale', Math.min(1, 1.1 / ppu).toFixed(3)); // labels keep a readable size on screen as the camera comes closer
-  wrap.querySelector('.map-reset').hidden = !cam; if (!cam) roomHud(svg);
+  fitLabels(svg, wrap, ppu);
+  wrap.querySelector('.map-reset').hidden = !cam || (pad > 0 && cam.w >= base.w - 0.5); if (!cam) roomHud(svg); // at 1x beside a floating card the floor is only slid over for the card: no more floor to show
   const apply = v => svg.setAttribute('viewBox', `${v.x.toFixed(1)} ${v.y.toFixed(1)} ${v.w.toFixed(1)} ${v.h.toFixed(1)}`);
   if (!animate || matchMedia('(prefers-reduced-motion: reduce)').matches) { apply(target); return; }
   const t0 = performance.now(); cancelAnimationFrame(mapState.anim);
   const step = now => { const t = Math.min(1, (now - t0) / 240), e = 1 - Math.pow(1 - t, 3); apply({ x: from.x + (target.x - from.x) * e, y: from.y + (target.y - from.y) * e, w: from.w + (target.w - from.w) * e, h: from.h + (target.h - from.h) * e }); if (t < 1) mapState.anim = requestAnimationFrame(step); };
   mapState.anim = requestAnimationFrame(step);
+}
+// With Labels on, every room name stands on the drawing, 10.5-21 px tall on screen whatever the zoom. Names may not cover each other
+// or a callout, and must fit their room (in 3D, its floor's width at the spot); a name can take its room's other spots (3D) or two lines (Plan). As many names as
+// fit at 8 px are placed first (biggest rooms first), then each grows as far as its neighbours allow. Only a name that fits nowhere
+// steps aside (.crowd), and the title block counts those. Names are click-through (styles.css). Sizes come from getBBox in drawing
+// units, measured once per drawing (and again after a resize or a late web font) with the camera on the whole floor: Chrome sets
+// SVG text at its size on screen, so a box measured zoomed in comes out a little different, and the same camera must always give
+// the same names. A pan keeps the zoom, so it changes nothing here.
+const forgetLabels = (svg, wrap) => { svg._things = null; for (const l of svg.querySelectorAll('.rlabel, .plabel')) l._ways = null; wrap._ppu = null; }; // measure again on the next pass
+function fitLabels(svg, wrap, ppu = null) {
+  if (!wrap.classList.contains('labels')) return;
+  if (ppu == null) { const box = svg.getBoundingClientRect(), v = mapState.cam || mapState.base || vbOf(svg); ppu = Math.min(box.width / v.w, box.height / v.h) || 1; } // the camera's target, not a frame of its animation
+  if (wrap._ppu === ppu) return; wrap._ppu = ppu;
+  const iso = wrap.classList.contains('iso'), px = iso ? 19 : 13; // the room-label font size in drawing units
+  const sAt = p => Math.min(Math.max(1, 10.5 / (px * p)), (iso ? 21 : 15) / (px * p)), s = sAt(ppu);
+  const lo = Math.min(s, 8 / (px * ppu)), ks = [0, 1, 2, 3].map(i => s * Math.pow(lo / s, i / 3)); // four sizes, the last 8 px on screen
+  const m = mapData(), here = m.rooms.filter(r => r.floor === mapState.floor), area = k => here.filter(r => roomKey(r) === k).reduce((n, r) => n + r.w * r.h, 0);
+  const scaled = (b, k, at = 0.5, ax = 0.5, dx = 0, dy = 0) => { const ox = b.x + b.width * ax, oy = b.y + b.height * at; return { x0: ox - (ox - b.x) * k + dx, x1: ox + (b.x + b.width - ox) * k + dx, y0: oy - (oy - b.y) * k + dy, y1: oy + (b.y + b.height - oy) * k + dy }; }; // at, ax: where the transform origin sits (0 top/left to 1 bottom/right)
+  const px6 = 6 / ppu, px1 = 1 / ppu, hit = (p, q) => p.x0 < q.x1 + px6 && p.x1 > q.x0 - px6 && p.y0 < q.y1 + px1 && p.y1 > q.y0 - px1; // 6 px apart side by side, so two names do not read as one; stacked, the text box's own leading is the gap
+  const taken = [...svg.querySelectorAll('.callout')].filter(c => getComputedStyle(c).display !== 'none').map(c => scaled(c.querySelector('.ctext').getBBox(), Math.min(1, 1.1 / ppu), 0.5, 0)); // callouts scale from their left end
+  const els = [...svg.querySelectorAll(iso ? '.rlabel' : '.plabel')].sort((p, q) => area(q.dataset.focus) - area(p.dataset.focus));
+  let settle = false; // a pass outside bindMap that measures sets its names without animating them (see the end)
+  if (!svg._things || els.some(el => !el._ways)) { // measured on the whole floor with the names at the size they take there, then the camera and sizes go back
+    const vb = svg.getAttribute('viewBox'), b0 = mapState.base || vbOf(svg), box = svg.getBoundingClientRect();
+    settle = !wrap.classList.contains('fitting'); wrap.classList.add('fitting'); svg.setAttribute('viewBox', `${b0.x} ${b0.y} ${b0.w} ${b0.h}`); wrap.style.setProperty('--rscale', sAt(Math.min(box.width / b0.w, box.height / b0.h) || 1).toFixed(3)); for (const el of els) el.style.removeProperty('--s');
+    for (const el of els) if (!el._ways) { // the ways this name can stand: 3D at each spot isoSvg found in its room, Plan on one line or (two or more words) on two
+      el._ways = iso ? [[0, 0], ...(el.dataset.alt || '').split(' ').filter(Boolean).map(p => p.split(',').map(Number))].map(([dx, dy], i) => ({ dx, dy, b: el.getBBox(), span: Number((el.dataset.span || '').split(' ')[i]) || 0 }))
+        : [false, true].flatMap(two => planLines(el, two) ? [{ two, dx: 0, dy: 0, b: el.getBBox() }] : []); // set, then measure, each in turn
+      el._at = iso ? 0.5 : el.classList.contains('low') ? 1 : 0; el._room = !iso && here.filter(r => roomKey(r) === el.dataset.focus).sort((p, q) => q.w * q.h - p.w * p.h)[0];
+    }
+    // a thing's own shape, not its name under it (which shows or hides with the zoom); plan markers stand at a translate
+    svg._things = svg._things || [...svg.querySelectorAll('.marker')].map(m => { const t = m.transform.baseVal.consolidate(), e = t ? t.matrix.e : 0, f = t ? t.matrix.f : 0; const bs = [...m.children].filter(c => !c.classList.contains('mlabel') && c.getBBox).map(c => c.getBBox()).filter(b => b.width || b.height); if (!bs.length) bs.push(m.getBBox()); return { x0: Math.min(...bs.map(b => b.x)) + e, x1: Math.max(...bs.map(b => b.x + b.width)) + e, y0: Math.min(...bs.map(b => b.y)) + f, y1: Math.max(...bs.map(b => b.y + b.height)) + f }; });
+    svg._w = box.width; if (vb) svg.setAttribute('viewBox', vb);
+  }
+  wrap.style.setProperty('--rscale', s.toFixed(3));
+  const inRoom = (el, b, w) => iso ? !w.span || b.x1 - b.x0 <= w.span * 1.3 : !el._room || (b.x1 - b.x0 <= el._room.w * 1.15 && b.y0 >= el._room.y - 2 && b.y1 <= el._room.y + el._room.h + 2); // inside its room, give or take a little width: in 3D the floor's width across the screen at the spot, in Plan the room's own
+  const things = svg._things;
+  const clear = b => !things.some(t => b.x0 < t.x1 && b.x1 > t.x0 && b.y0 < t.y1 && b.y1 > t.y0);
+  // the first way that fits, biggest size first; with dodge, at each size a spot clear of the things on the floor is tried before
+  // the others (a name never shrinks just to dodge a thing)
+  const first = (el, sizes, others, dodge) => { for (const k of sizes) for (const d of dodge ? [true, false] : [false]) for (const w of el._ways) { const b = scaled(w.b, k, el._at, 0.5, w.dx, w.dy); if (inRoom(el, b, w) && !others.some(t => hit(b, t)) && (!d || clear(b))) return { ...w, k, b }; } return null; };
+  // first as many names as fit at the smallest size, then each (biggest rooms first) grows as far as the names around it allow
+  const got = new Map();
+  for (const el of els) { const g = first(el, [lo], [...taken, ...[...got.values()].map(v => v.b)], false); if (g) got.set(el, g); }
+  for (const [el, g] of got) got.set(el, first(el, ks.filter(k => k > g.k - 1e-6), [...taken, ...[...got].filter(([e]) => e !== el).map(([, v]) => v.b)], true) || g);
+  for (const el of els) {
+    const g = got.get(el); if (!iso) planLines(el, !!(g && g.two));
+    el.classList.toggle('crowd', !g); if (!g) continue;
+    el.style.setProperty('--s', g.k.toFixed(3)); if (iso) el.style.setProperty('--at', `${g.dx}px, ${g.dy}px`);
+  }
+  const hidden = els.length - got.size, cue = wrap.querySelector('.map-crowd'); if (cue) cue.textContent = hidden ? `${hidden} name${hidden === 1 ? '' : 's'} hidden · zoom in` : '';
+  if (settle) { for (const el of els) getComputedStyle(el).transform; wrap.classList.remove('fitting'); }
+}
+// Plan: a name of two or more words can stand on two lines, broken at the space that best balances them; its count chip moves a
+// line down with it (a paved area's name, which hangs from the front of the area, grows upward instead). False: no space to break at.
+function planLines(el, two) {
+  const t = el.querySelector('.room-label'); if (!t) return false; const name = el.dataset.name || (el.dataset.name = t.textContent);
+  const cuts = [...name].flatMap((c, i) => c === ' ' ? [i] : []); if (two && !cuts.length) return false;
+  if (el.dataset.two === String(two) || (!two && !el.dataset.two)) return true;
+  el.dataset.two = two; const chip = el.querySelector('.chip'), low = el.classList.contains('low'), lh = 15;
+  if (!two) { t.textContent = name; if (chip) chip.removeAttribute('transform'); return true; }
+  const i = cuts.reduce((b, j) => Math.max(j, name.length - j) < Math.max(b, name.length - b) ? j : b), x = t.getAttribute('x');
+  t.innerHTML = `<tspan x="${x}" dy="${low ? -lh : 0}">${esc(name.slice(0, i))}</tspan><tspan x="${x}" dy="${lh}">${esc(name.slice(i + 1))}</tspan>`;
+  if (chip && !low) chip.setAttribute('transform', `translate(0 ${lh})`);
+  return true;
 }
 function focusRoom(svg, wrap, key, animate = true) {
   const pieces = mapData().rooms.filter(r => r.floor === mapState.floor && roomKey(r) === key); if (!pieces.length) return;
@@ -1306,7 +2684,8 @@ function focusAsset(svg, wrap, id, animate = true) {
   const x0 = Math.min(...pts.map(q => q.X)) - m, x1 = Math.max(...pts.map(q => q.X)) + m, y0 = Math.min(...pts.map(q => q.Y)) - m, y1 = Math.max(...pts.map(q => q.Y)) + m;
   const base = mapState.base; let cw = Math.max(x1 - x0, base.w / 6), ch = Math.max(y1 - y0, base.h / 6);
   if (cw / ch < base.w / base.h) cw = ch * base.w / base.h; else ch = cw * base.h / base.w;
-  setCam(svg, wrap, { x: (x0 + x1) / 2 - cw / 2, y: (y0 + y1) / 2 - ch / 2, w: cw, h: ch }, animate);
+  const free = 1 - cardCover(svg, wrap); // centred in the space left of a floating card
+  setCam(svg, wrap, { x: (x0 + x1) / 2 - cw * free / 2, y: (y0 + y1) / 2 - ch / 2, w: cw, h: ch }, animate);
 }
 function bindCamera(svg, wrap) {
   mapState.base = vbOf(svg);
@@ -1330,7 +2709,7 @@ function bindCamera(svg, wrap) {
     if (!pan) return;
     const dx = e.clientX - pan.x, dy = e.clientY - pan.y; if (!mapState.panned && Math.hypot(dx, dy) < 4) return;
     if (!mapState.panned) grab(); mapState.panned = true; wrap.classList.add('panning'); const u = unit();
-    if (mapState.cam || vbOf(svg).w < mapState.base.w) setCam(svg, wrap, { x: pan.v.x - dx * u, y: pan.v.y - dy * u, w: pan.v.w, h: pan.v.h }, false);
+    if (mapState.cam || vbOf(svg).w < mapState.base.w || cardCover(svg, wrap)) setCam(svg, wrap, { x: pan.v.x - dx * u, y: pan.v.y - dy * u, w: pan.v.w, h: pan.v.h }, false);
   });
   const end = e => { pointers.delete(e.pointerId); if (pointers.size < 2) pinch = null; if (!pointers.size) { pan = null; wrap.classList.remove('panning'); setTimeout(() => { mapState.panned = false; }, 0); } };
   svg.addEventListener('pointerup', end); svg.addEventListener('pointercancel', end);
@@ -1362,6 +2741,48 @@ function placeDoor(p, w) {
   const inside = o => o.floor === d.floor && o.dir === d.dir && (horiz ? o.y === d.y : o.x === d.x) && Math.abs((horiz ? o.x - d.x : o.y - d.y)) + o.w / 2 <= d.w / 2;
   saveMap({ doors: [...m.doors.filter(o => !inside(o)), d] });
 }
+// While a room is drawn or resized its size in feet stands in its middle, about 13 px tall on screen whatever the drawing's size
+function sizeTag(svg, d, x, y, w, h) {
+  if (!d.tag) { d.tag = document.createElementNS('http://www.w3.org/2000/svg', 'text'); d.tag.setAttribute('class', 'size-tag'); d.tag.setAttribute('text-anchor', 'middle'); d.tag.setAttribute('dominant-baseline', 'central'); $('#scratch', svg).append(d.tag); }
+  const m = svg.getScreenCTM(), u = m && m.a ? 1 / m.a : 1;
+  d.tag.style.fontSize = `${(13 * u).toFixed(1)}px`; d.tag.setAttribute('x', x + w / 2); d.tag.setAttribute('y', y + h / 2); d.tag.textContent = feetOf(w, h);
+}
+// The selected room's card stands beside its piece on the drawing: right of it, else left, level with its top and inside the
+// drawing; when neither side has room (a wide piece on a narrow screen) it takes the right edge. On a phone it sits under the
+// drawing instead (styles.css), so it keeps no place of its own there.
+function placeRoomCard(svg, wrap) {
+  const c = wrap.querySelector(':scope > .map-room-card'), f = svg.querySelector('.room.sel .floor'); if (!c) return;
+  if (!f || getComputedStyle(c).position !== 'absolute') { c.style.left = c.style.top = ''; return; }
+  const w = wrap.getBoundingClientRect(), s = svg.getBoundingClientRect(), r = f.getBoundingClientRect(), cw = c.offsetWidth, ch = c.offsetHeight, g = 12, lo = s.left - w.left + g, hi = s.right - w.left - g - cw;
+  let left = r.right - w.left + g; if (left > hi) left = r.left - w.left - g - cw; if (left < lo) left = hi;
+  c.style.left = `${Math.round(left)}px`; c.style.top = `${Math.round(Math.max(s.top - w.top + g, Math.min(r.top - w.top, s.bottom - w.top - g - ch)))}px`;
+}
+// A rebuild replaces the toolbar and the room card, which drops keyboard focus to the page: the button that had it takes it back,
+// else one doing the same thing (Make it outdoor / a room, Done / Edit layout), else Select. A press elsewhere, or focus moving on, forgets it.
+const toolKey = el => { const b = el && el.closest && el.closest('.map-tools-bar button, .map-room-card button'); return b ? { a: b.dataset.action, v: b.dataset.value } : null; };
+document.addEventListener('focusin', e => { mapState.refocus = toolKey(e.target); });
+document.addEventListener('pointerdown', e => { if (!toolKey(e.target)) mapState.refocus = null; }, true);
+window.addEventListener('hashchange', () => { mapState.refocus = null; });
+function refocusTool() {
+  const k = mapState.refocus, ae = document.activeElement; mapState.refocus = null; if (!k || (ae && ae !== document.body)) return; // focusing it below records it again
+  const on = s => [...document.querySelectorAll(`#main ${s}`)].find(b => !b.disabled && b.offsetParent), a = `[data-action="${CSS.escape(k.a || '')}"]`;
+  const b = (k.v != null && on(`${a}[data-value="${CSS.escape(k.v)}"]`)) || on(a) || on('.map-tools [data-value="select"]'); if (b) b.focus({ preventScroll: true });
+}
+function bindEdit(svg, wrap) {
+  if (mapState.editRo) { mapState.editRo.disconnect(); mapState.editRo = null; }
+  refocusTool();
+  const card = mapState.mode === 'edit' && wrap.querySelector(':scope > .map-room-card'); if (!card) { mapState.cardFor = null; return; }
+  if (mapState.cardFor !== mapState.selected) { mapState.cardFor = mapState.selected; const foot = bottomCover(); if (getComputedStyle(card).position !== 'absolute' && card.getBoundingClientRect().bottom > innerHeight - foot) { card.style.scrollMarginBottom = `${foot + 8}px`; card.scrollIntoView({ block: 'nearest' }); } } // on a phone the card is under the drawing: a newly picked piece's card scrolls up just far enough to show whole, above the tab bar and +
+  placeRoomCard(svg, wrap);
+  const ro = mapState.editRo = new ResizeObserver(() => { if (wrap.isConnected) placeRoomCard(svg, wrap); else { ro.disconnect(); if (mapState.editRo === ro) mapState.editRo = null; } }); // the drawing scales with the window
+  ro.observe(wrap);
+}
+// Delete a room piece at once; the toast's Undo brings it back, with the things that left the map when the room's last piece went
+async function deleteRoomPiece(piece) {
+  mapState.selected = null;
+  const saving = saveMap({ rooms: mapData().rooms.filter(r => r.id !== piece.id) }), step = lastUndo();
+  undoToast('Room piece deleted', step); await saving; await unplaceLost(piece.floor, roomKey(piece), step);
+}
 
 async function mapBackground(file) {
   const img = new Image(); const url = URL.createObjectURL(file);
@@ -1380,36 +2801,41 @@ document.addEventListener('click', async e => {
   const el = e.target.closest('[data-action^="map-"]'); if (!el) return;
   const a = el.dataset.action; const m = mapData();
   if (a === 'map-mode') { mapState.mode = el.dataset.value; mapState.selected = null; mapState.placing = null; mapState.tool = null; mapState.cam = null; render(); }
-  else if (a === 'map-reset') { setCam($('#map-svg'), el.parentElement, null); }
-  else if (a === 'map-tool') { mapState.tool = mapState.tool === el.dataset.value ? null : el.dataset.value; mapState.placing = null; render(); }
-  else if (a === 'map-view') { mapState.view = el.dataset.value; mapState.cam = null; try { localStorage.setItem('hb.mapview', mapState.view); } catch {} render(); }
+  else if (a === 'map-reset') { wholeFloor($('#map-svg'), el.parentElement); }
+  else if (a === 'map-tool') { const v = el.dataset.value; mapState.tool = v === 'select' || mapState.tool === v ? null : v; mapState.placing = null; if (mapState.tool) mapState.selected = null; render(); } // the active tool again is Select; another tool puts the room card away; focus stays on the tool (refocusTool)
+  else if (a === 'map-view') { mapState.view = el.dataset.value; mapState.cam = null; mapState.reclear = true; try { localStorage.setItem('hb.mapview', mapState.view); } catch {} render(); }
   else if (a === 'map-floor') { mapState.floor = el.dataset.id; mapState.selected = null; mapState.cam = null; render(); }
   else if (a === 'map-goto') { mapState.floor = el.dataset.floor; mapState.mode = 'view'; mapState.cam = null; mapState.focus = el.dataset.focus || null; }
   else if (a === 'map-add-floor') { const f = { id: uid(), name: `Floor ${m.floors.length + 1}` }; mapState.floor = f.id; saveMap({ floors: [...m.floors, f] }); const inp = $('[data-map="floor-name"]'); if (inp) { inp.focus(); inp.select(); } }
   else if (a === 'map-del-floor') { if (m.floors.length > 1 && confirm(`Delete ${floorName(mapState.floor)}?`)) { const bg = { ...m.bg }; delete bg[mapState.floor]; const floors = m.floors.filter(f => f.id !== mapState.floor); const doors = m.doors.filter(d => d.floor !== mapState.floor); mapState.floor = floors[0].id; await saveMap({ floors, bg, doors }); } }
-  else if (a === 'map-del-room') { const piece = m.rooms.find(r => r.id === mapState.selected); if (piece && confirm(`Delete this piece of ${piece.name}? Pinned components stay put; components assigned to the room become unplaced once its last piece goes.`)) { mapState.selected = null; await saveMap({ rooms: m.rooms.filter(r => r.id !== piece.id) }); await unplaceLost(piece.floor, roomKey(piece)); } }
+  else if (a === 'map-del-room') { const piece = m.rooms.find(r => r.id === mapState.selected); if (piece) await deleteRoomPiece(piece); } // no confirm: the toast has Undo
   else if (a === 'map-room-kind') { const cur = m.rooms.find(r => r.id === mapState.selected); if (cur) await saveMap({ rooms: m.rooms.map(r => { if (!(r.floor === cur.floor && roomKey(r) === roomKey(cur))) return r; const { kind, ...rest } = r; return el.dataset.value ? { ...rest, kind: el.dataset.value } : rest; }) }); }
   else if (a === 'map-room-color') { const cur = m.rooms.find(r => r.id === mapState.selected); if (cur) await saveMap({ rooms: m.rooms.map(r => r.floor === cur.floor && roomKey(r) === roomKey(cur) ? { ...r, color: Number(el.dataset.value) } : r) }); }
   else if (a === 'map-load-house') { await loadHouseLayout(); }
-  else if (a === 'map-place') { mapState.placing = el.dataset.id; mapState.mode = 'edit'; if (state.route.view !== 'map') location.hash = '#/map'; else render(); }
+  else if (a === 'map-place') { mapState.placing = el.dataset.id; mapState.tool = null; mapState.mode = 'edit'; if (state.route.view !== 'map') location.hash = '#/map'; else { render(); const w = $('.map-wrap'), r = w && w.getBoundingClientRect(); if (r && (r.top < 0 || r.bottom > innerHeight)) w.scrollIntoView({ block: 'center' }); } } // Pin, in the list under the drawing, brings the drawing back into view to click on
   else if (a === 'map-place-cancel') { mapState.placing = null; render(); }
-  else if (a === 'map-unplace') { const as = store.assets[el.dataset.id]; if (as) { const copy = { ...as }; delete copy.map; store.assets[as.id] = copy; await save('assets', { ...copy, map: null }); } }
-  else if (a === 'map-bg-remove') { const bg = { ...m.bg }; delete bg[mapState.floor]; await saveMap({ bg }); }
+  else if (a === 'map-unplace') { const as = store.assets[el.dataset.id]; if (as) { const step = pushUndo({ assets: [{ id: as.id, map: as.map || null }] }); const copy = { ...as }; delete copy.map; store.assets[as.id] = copy; const saving = save('assets', { ...copy, map: null }); undoToast(`${as.name} taken off the map`, step); await saving; } }
+  else if (a === 'map-bg-remove') { const bg = { ...m.bg }; delete bg[mapState.floor]; const saving = saveMap({ bg }); undoToast('Floor plan image removed'); await saving; }
 });
 document.addEventListener('change', async e => {
   const t = e.target;
   if (t.dataset.action === 'map-bg' && t.files[0]) { mapBackground(t.files[0]).catch(() => toast("Couldn't read that image.", true)); return; }
-  if (t.dataset.map === 'floor-name') { const v = t.value.trim(); if (v) await saveMap({ floors: mapData().floors.map(f => f.id === mapState.floor ? { ...f, name: v } : f) }); }
-  if (t.dataset.map === 'room-name') { const v = t.value.trim(); if (v) { const m = mapData(); const cur = m.rooms.find(r => r.id === mapState.selected); const twin = cur && m.rooms.find(r => r.id !== cur.id && r.floor === cur.floor && roomKey(r) === v.toLowerCase()); const oldKey = cur && roomKey(cur); await saveMap({ rooms: m.rooms.map(r => r.id === mapState.selected ? { ...r, name: v, color: twin ? (twin.color ?? 0) : r.color } : r) });
-    // the last piece with the old name takes its room-assigned components along
-    if (cur && !mapData().rooms.some(r => r.floor === cur.floor && roomKey(r) === oldKey)) for (const a of list('assets')) if (a.map && a.map.room === oldKey && a.map.floor === cur.floor) await save('assets', { ...a, map: { ...a.map, room: v.toLowerCase() } }); } }
-  if (t.dataset.map === 'place-room') { const a = store.assets[t.dataset.id]; const v = t.value; if (a && v) { const [floor, ...rest] = v.split('|'); await save('assets', { ...a, map: { floor, room: rest.join('|') } }); toast(`${a.name} placed`); } }
+  // A name box renames its own floor or room (data-id): by the time change arrives, a click on the canvas may have selected another.
+  // A blank name is refused, so the box shows the stored name again; a handled box is also made to match its default, so the
+  // rebuild after the save does not carry the typed text over as an unsaved edit (keepState).
+  const settle = (v, was) => { t.value = t.defaultValue = v || (was != null ? was : t.defaultValue); };
+  if (t.dataset.map === 'floor-name') { const v = t.value.trim(), fid = t.dataset.id || mapState.floor; settle(v, (mapData().floors.find(f => f.id === fid) || {}).name); if (v) await saveMap({ floors: mapData().floors.map(f => f.id === fid ? { ...f, name: v } : f) }); }
+  if (t.dataset.map === 'room-name') { const v = t.value.trim(), rid = t.dataset.id || mapState.selected; settle(v, (mapData().rooms.find(r => r.id === rid) || {}).name); if (v) { const m = mapData(); const cur = m.rooms.find(r => r.id === rid); const twin = cur && m.rooms.find(r => r.id !== cur.id && r.floor === cur.floor && roomKey(r) === v.toLowerCase()); const oldKey = cur && roomKey(cur); const top = lastUndo(), saving = saveMap({ rooms: m.rooms.map(r => r.id === rid ? { ...r, name: v, color: twin ? (twin.color ?? 0) : r.color } : r) }), step = lastUndo() !== top ? lastUndo() : null; await saving;
+    // the last piece with the old name takes its room-assigned components along (and undoing the rename brings them back)
+    if (cur && !mapData().rooms.some(r => r.floor === cur.floor && roomKey(r) === oldKey)) for (const a of list('assets')) if (a.map && a.map.room === oldKey && a.map.floor === cur.floor) { if (step) (step.assets ||= []).push({ id: a.id, map: a.map }); await save('assets', { ...a, map: { ...a.map, room: v.toLowerCase() } }); } } }
+  if (t.dataset.map === 'place-room') { const a = store.assets[t.dataset.id]; const v = t.value; if (a && v) { const [floor, ...rest] = v.split('|'); const step = pushUndo({ assets: [{ id: a.id, map: a.map || null }] }); const saving = save('assets', { ...a, map: { floor, room: rest.join('|') } }); undoToast(`${a.name} placed`, step); await saving; } }
 });
 document.addEventListener('keydown', e => {
-  if (state.route.view === 'map' && mapState.mode === 'edit' && (e.key === 'Delete' || e.key === 'Backspace') && mapState.selected && !/input|textarea/i.test(e.target.tagName)) {
-    e.preventDefault(); const piece = mapData().rooms.find(r => r.id === mapState.selected); mapState.selected = null; if (piece) saveMap({ rooms: mapData().rooms.filter(r => r.id !== piece.id) }).then(() => unplaceLost(piece.floor, roomKey(piece)));
-  }
-  if (e.key === 'Escape' && (mapState.placing || mapState.tool)) { mapState.placing = null; mapState.tool = null; render(); }
+  if (state.route.view !== 'map' || mapState.mode !== 'edit' || mapState.drag || document.querySelector('dialog[open]')) return;
+  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName);
+  if ((e.key === 'Delete' || e.key === 'Backspace') && mapState.selected && !typing) { e.preventDefault(); const piece = mapData().rooms.find(r => r.id === mapState.selected); if (piece) deleteRoomPiece(piece); else { mapState.selected = null; render(); } }
+  // Esc: out of a name box with its name put back (Enter or leaving the box saves), else out of a tool or a pin back to Select, else the room card shuts
+  if (e.key === 'Escape') { if (typing) { if (e.target.dataset.map) { if (e.target.tagName === 'INPUT') e.target.value = e.target.defaultValue; e.target.blur(); } } else if (mapState.placing || mapState.tool) { mapState.placing = null; mapState.tool = null; render(); } else if (mapState.selected) { mapState.selected = null; render(); } }
 });
 
 // ---------------------------------------------------------------- editor dialog
@@ -1418,37 +2844,214 @@ function openEditor(coll, data = {}, presets = {}) {
   const isNew = !data.id;
   $('#editor-title').textContent = `${isNew ? 'New' : 'Edit'} ${s.one.toLowerCase()}`;
   const fields = $('#editor-fields');
-  fields.innerHTML = s.fields.map(f => {
+  const one = (f, solo) => { // solo: the only field under its heading, which names it, so its own label is for screen readers only
     const v = data[f.k] ?? presets[f.k] ?? (isNew && f.def ? f.def() : '');
     const id = `f-${f.k}`;
     let input;
     if (f.t === 'select') input = `<select id="${id}" name="${f.k}">${f.opts.map(o => `<option value="${esc(o)}" ${String(v) === String(o) ? 'selected' : ''}>${esc(o) || '—'}</option>`).join('')}${v && !f.opts.some(o => String(o) === String(v)) ? `<option value="${esc(v)}" selected>${esc(v)}</option>` : ''}</select>`;
-    else if (f.t === 'asset') { const opts = list('assets').filter(a => !(data.id && isInside(a, data.id))).sort(by('name')); input = `<select id="${id}" name="${f.k}"><option value="">— none —</option>${opts.map(a => `<option value="${a.id}" ${v === a.id ? 'selected' : ''}>${esc(a.name)}</option>`).join('')}</select>`; }
+    else if (f.t === 'asset') input = assetBox(id, f, store.assets[v] ? v : '', data.id); // a deleted asset starts empty, as the select it replaced did
     else if (f.t === 'room') { const cur = roomValue(data); input = `<select id="${id}" name="${f.k}" data-initial="${esc(cur)}">${roomOptions(cur)}</select>`; }
-    else if (f.t === 'facing') { const cur = (data.map && data.map.facing) || ''; input = `<select id="${id}" name="${f.k}" data-initial="${esc(cur)}">${[['', 'Default (cars outdoors face the house)'], ['s', 'South: front toward you'], ['n', 'North: front toward the back of the map'], ['e', 'East: front to the right'], ['w', 'West: front to the left']].map(([v, l]) => `<option value="${v}" ${cur === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`; }
-    else if (f.t === 'md') input = `<textarea id="${id}" name="${f.k}" spellcheck="true">${esc(v)}</textarea>`;
+    else if (f.t === 'facing') { const cur = (data.map && data.map.facing) || ''; input = `<select id="${id}" name="${f.k}" data-initial="${esc(cur)}">${[['', 'Default'], ['s', 'South: front toward you'], ['n', 'North: front away from you'], ['e', 'East: front to the right'], ['w', 'West: front to the left']].map(([v, l]) => `<option value="${v}" ${cur === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`; } // short enough not to clip; syncFacing names the default
+    else if (f.t === 'md') input = mdBox(id, f, v);
+    else if (f.t === 'long') input = `<textarea id="${id}" name="${f.k}" class="grow" rows="2" spellcheck="false" ${f.ph ? `placeholder="${esc(f.ph)}"` : ''}>${esc(v)}</textarea>`; // plain text that may run to lines (Specs): grows with it
     else input = `<input id="${id}" name="${f.k}" type="${f.t === 'md' ? 'text' : f.t}" value="${esc(v)}" ${f.req ? 'required' : ''} ${f.ph ? `placeholder="${esc(f.ph)}"` : ''} ${f.t === 'number' ? `step="any" inputmode="decimal"${f.min != null ? ` min="${f.min}"` : ''}` : ''}>`;
-    return `<div class="field ${f.wide ? 'wide' : ''} ${f.car ? 'car-only' : ''}"><label for="${id}">${esc(f.l)}</label>${input}</div>`;
-  }).join('');
+    return `<div class="field ${f.wide ? 'wide' : ''} ${f.car ? 'car-only' : ''} ${f.t === 'md' ? 'md-field' : ''}"><label for="${f.t === 'asset' ? `${id}-q` : id}"${solo ? ' class="vh"' : ''}>${esc(f.l)}</label>${input}</div>`; // an asset field's label names its text box
+  };
+  // under headings: a field with no (known) group still shows, under More, or saving would look for an input that is not there;
+  // a heading over a single field reads that field's label, so "(markdown)" stays in sight
+  const gOf = f => s.groups.includes(f.g) ? f.g : 'More';
+  fields.innerHTML = s.groups ? [...s.groups, 'More'].map(g => { const fs = s.fields.filter(f => gOf(f) === g); return fs.length ? `<fieldset class="fset"><legend>${esc(fs.length === 1 ? fs[0].l : g)}</legend>${fs.map(f => one(f, fs.length === 1)).join('')}</fieldset>` : ''; }).join('') : s.fields.map(f => one(f)).join('');
   // mileage fields belong to cars: shown when the record's area is Car or its asset is one
   const syncCar = () => {
     const ar = $('#f-area'), as = $('#f-asset'), pa = $('#f-parent'); const chosen = as && as.value ? store.assets[as.value] : null;
     const notACar = (chosen && !isCar(chosen)) || !!(pa && pa.value); // a part of a car, or anything installed in something, has no odometer of its own
     const holds = [...fields.querySelectorAll('.car-only input')].some(i => i.value !== '');
     fields.classList.toggle('car', !!(isCar(chosen) || (ar && ar.value === 'Car' && !notACar) || holds)); };
-  fields.addEventListener('change', e => { if (e.target.id === 'f-area' || e.target.id === 'f-asset' || e.target.id === 'f-parent') syncCar(); }); syncCar();
+  fields._syncCar = syncCar; if (!fields._carBound) { fields._carBound = true; fields.addEventListener('change', e => { if (e.target.id === 'f-area' || e.target.id === 'f-asset' || e.target.id === 'f-parent') fields._syncCar(); }); } syncCar(); // #editor-fields outlives every editor: bound once, to the open one's check
   const dlg = $('#editor');
   dlg.dataset.coll = coll; dlg.dataset.id = data.id || '';
-  dlg._base = data;
+  dlg._base = data; dlg._odoLive = false; dlg._after = null; editorOdoNote(null); editorDateNote(); syncFacing(); editorDirty(false); // _after: a cancelled Done sheet's roll must not ride on this one (openDoneSheet sets its own after this)
   $('#editor-delete').hidden = isNew;
   const assetSel = $('#f-asset'), areaSel = $('#f-area');
   if (assetSel && areaSel) { areaSel.addEventListener('change', () => { areaSel.dataset.touched = '1'; }); assetSel.addEventListener('change', () => { const a = store.assets[assetSel.value]; if (a && a.area && !areaSel.dataset.touched && [...areaSel.options].some(o => o.value === a.area)) areaSel.value = a.area; }); }
-  dlg.showModal();
+  if (coll === 'log' && isNew && !data.schedule) countsField(); // the Done sheet already knows its task
+  dlg.showModal(); fields.querySelectorAll('.grow').forEach(growArea); fields.scrollTop = 0;
   const first = fields.querySelector('input, select, textarea'); if (first) first.focus();
 }
+// "Counts as", under the asset of a new log entry: that asset's scheduled tasks, preset to the one the title best matches (or none)
+// until a task is picked by hand. Saving with a task links the entry and rolls the task on from it, as its Done would, but only
+// forward (submit): the note says when the entry is older than what the task counts from, so saving would only link it.
+function countsField() {
+  const as = $('#f-asset'), item = $('#f-item'); if (!as) return;
+  const box = Object.assign(document.createElement('div'), { className: 'field wide', id: 'counts-field' });
+  box.innerHTML = `<label for="f-counts">Counts as</label><select id="f-counts"></select>`; as.closest('.field').after(box);
+  const sel = $('#f-counts'), dt = $('#f-date'), mt = $('#f-mileage');
+  const say = t => {
+    const date = dt && parseDate(dt.value) ? dt.value : null, mi = mt && Number(mt.value) > 0 && $('#editor-fields').classList.contains('car') ? Number(mt.value) : null, f = movesTask(t, date, mi);
+    if (f.date || f.mi) return `Saving also marks this task done, counted from this entry’s ${f.date && f.mi ? 'date and mileage' : f.date ? 'date' : 'mileage'}.`;
+    const last = [t.lastDone ? fmtDate(t.lastDone) : '', t.lastMiles != null && t.lastMiles !== '' ? `${miles(t.lastMiles)} mi` : ''].filter(Boolean).join(' at ');
+    return last ? `It was last done later (${last}), so saving links this entry to it and leaves its due date as it is.` : 'Saving links this entry to the task; with no date or reading it moves nothing.';
+  };
+  const note = () => { const t = store.schedule[sel.value]; fieldNote(sel, t ? say(t) : '', 'muted'); };
+  [dt, mt].forEach(el => el && el.addEventListener('input', note));
+  const fill = () => {
+    const tasks = as.value ? list('schedule').filter(s => s.asset === as.value).sort(by('task')) : []; box.hidden = !tasks.length;
+    const keep = sel.dataset.touched && tasks.some(t => t.id === sel.value) ? sel.value : (bestTask(item ? item.value : '', tasks) || {}).id || '';
+    sel.innerHTML = `<option value="">— none —</option>${tasks.map(t => `<option value="${t.id}">${esc(t.task)}</option>`).join('')}`; sel.value = keep; note();
+  };
+  as.addEventListener('change', () => { delete sel.dataset.touched; fill(); });
+  if (item) item.addEventListener('input', () => { if (!sel.dataset.touched) { const v = (bestTask(item.value, [...sel.options].map(o => store.schedule[o.value]).filter(Boolean)) || {}).id || ''; if (v !== sel.value) { sel.value = v; note(); } } });
+  sel.addEventListener('change', () => { sel.dataset.touched = '1'; note(); });
+  fill();
+}
+// Asset fields: a box that finds as you type, not a select of 35 names. Part of a name, type or make, or of what it is installed in,
+// narrows the list; parts sit indented under their hosts, and a matching part keeps its hosts above it (muted) so the tree still reads.
+// The last five picked come first. The value is still an asset id, in a hidden #f-asset (#f-parent) that the rest of the editor reads
+// and listens to: a pick sends input and change on it, so Area follows the asset, Counts as refills and the odometer check knows the
+// car. Typed text is never saved as some other asset: an empty box clears the choice, a whole name picks it, anything else holds Save.
+const recentAssets = () => { try { const r = JSON.parse(localStorage.getItem('hb.recentAssets') || '[]'); return Array.isArray(r) ? r.filter(x => typeof x === 'string').slice(0, 5) : []; } catch { return []; } };
+const rememberAsset = id => { try { localStorage.setItem('hb.recentAssets', JSON.stringify([id, ...recentAssets().filter(x => x !== id)].slice(0, 5))); } catch {} };
+const assetBox = (id, f, v, self) => `<div class="combo" data-self="${esc(self || '')}" data-shown="${esc(v ? store.assets[v].name : '')}"><input id="${id}-q" type="text" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="${id}-list" autocomplete="off" spellcheck="false" placeholder="None. Type to find one" value="${esc(v ? store.assets[v].name : '')}">`
+  + `<button type="button" class="combo-clear" tabindex="-1" aria-label="Clear ${esc(f.l.toLowerCase())}"${v ? '' : ' hidden'}>×</button>`
+  + `<input type="hidden" id="${id}" name="${f.k}" value="${esc(v)}"><ul id="${id}-list" class="combo-list" role="listbox" aria-label="${esc(f.l)}" hidden></ul></div>`; // the clear button is for a pointer: keys clear by emptying the box, or None
+const comboEls = box => ({ q: box.querySelector('[role="combobox"]'), val: box.querySelector('input[type="hidden"]'), lb: box.querySelector('[role="listbox"]'), clr: box.querySelector('.combo-clear') });
+const comboPending = box => { const t = comboEls(box).q.value.trim(); return !!t && fnorm(t) !== fnorm((box.dataset.shown || '').trim()); }; // typed: not what the box was last set to (data-shown), so a name with a stray space, or one renamed while the editor is open, still stands
+const comboPool = box => list('assets').filter(a => !(box.dataset.self && isInside(a, box.dataset.self))); // a thing cannot be part of itself or of its own parts
+// hl() as the box matches: a word of one or two letters is lit only at a word's start ("ac" in "Furnace and AC" lights the AC alone)
+function comboHl(text, ws, fuzzy = false) {
+  const t = String(text ?? ''), { n, from } = normMap(t), on = new Array(t.length).fill(false), mark = (a, b) => { for (let k = a; k < b; k++) on[from[k]] = true; };
+  for (const w of ws) { let hit = false; for (const x of new Set([w, stem(w)])) for (let i = n.indexOf(x); i >= 0; i = n.indexOf(x, i + 1)) if (w.length > 2 || !i || /[^a-z0-9]/.test(n[i - 1])) { hit = true; mark(i, i + x.length); }
+    const sp = !hit && fuzzy && fuzzySpan(n, w); if (sp) mark(...sp); }
+  let out = '', o = false; for (let k = 0; k < t.length; k++) { if (on[k] !== o) { out += o ? '</mark>' : '<mark>'; o = on[k]; } out += esc(t[k]); } return out + (o ? '</mark>' : '');
+}
+// wordScore at the best place in the field, not the first: "ac" is a whole word in "Furnace and AC", though it shows up inside Furnace first
+const comboScore = (f, w, fz) => { const s = wordScore(f, w, fz), x = stem(w), ts = s < 3 ? f.split(/[^a-z0-9]+/) : []; return ts.some(t => t === w || t === x) ? 3 : s < 2 && ts.some(t => t.startsWith(x)) ? 2 : s; };
+// The options for what is typed (all of them while the box shows the chosen name or nothing); returns the one to light first
+function comboFill(box) {
+  const { q, val, lb } = comboEls(box), cur = val.value, text = q.value.trim(), pool = comboPool(box), ids = new Set(pool.map(a => a.id));
+  const byName = (x, y) => String(x.name || '').localeCompare(String(y.name || ''), undefined, { sensitivity: 'base', numeric: true });
+  const kids = new Map(); for (const a of pool) { const p = a.parent && ids.has(a.parent) ? a.parent : ''; if (!kids.has(p)) kids.set(p, []); kids.get(p).push(a); }
+  const tree = [], seen = new Set(), walk = (p, d) => { for (const a of (kids.get(p) || []).sort(byName)) if (!seen.has(a.id)) { seen.add(a.id); tree.push({ a, d }); walk(a.id, d + 1); } };
+  walk('', 0); pool.filter(a => !seen.has(a.id)).sort(byName).forEach(a => tree.push({ a, d: 0 })); // a parent loop has no top: listed anyway
+  const ups = a => { const n = []; let p = a.parent && store.assets[a.parent]; for (let i = 0; p && i < 12; i++) { n.push(p); p = p.parent && store.assets[p.parent]; } return n; };
+  const ws = comboPending(box) ? fnorm(text).split(/[^a-z0-9]+/).filter(Boolean) : [], fits = (s, w) => w.length < 3 ? s >= 2 : s > 0; // one or two letters only at a word's start
+  // How each word lands: in the name (3), the type or make (2), the name as a typo of 4+ letters (1.5), a host's name (1). The weakest
+  // word sets the tier, so Enter lights the best fit, not the first row: typing the car's name lights the car, not a recent part in it.
+  const rate = a => { const nm = fnorm(a.name), tm = [a.make, a.type].filter(Boolean).map(fnorm), up = fnorm(ups(a).map(p => p.name).join(' ')), r = { tier: 3, sc: 0, own: [], why: [] };
+    for (const w of ws) { const n = comboScore(nm, w, true), t = Math.max(0, ...tm.map(x => comboScore(x, w, false))), u = comboScore(up, w, false);
+      const [c, s] = n >= 1 && fits(n, w) ? [3, n] : fits(t, w) ? [2, t] : fits(n, w) ? [1.5, n] : fits(u, w) ? [1, u] : [0, 0];
+      if (c === 2) r.why.push(w); else if (c > 1) r.own.push(w); r.tier = Math.min(r.tier, c); r.sc += s; }
+    r.rank = r.tier * 1000 + r.sc * 10 + (nm.trim() === fnorm(text) ? 5 : 0); return r; };
+  const rated = ws.length ? new Map(pool.map(a => [a.id, rate(a)])) : null, hit = rated && new Set(pool.filter(a => rated.get(a.id).tier).map(a => a.id));
+  const shown = hit && new Set([...hit].flatMap(id => [id, ...ups(store.assets[id]).map(p => p.id)]));
+  const where = a => { const p = placeOf(a).path; return p.length ? p.join(' › ') : a.area || ''; };
+  const rows = [], held = document.getElementById(`${q.id}-note`); let k = 0, def = -1, best = -1;
+  if (held && held.classList.contains('warn') && held.textContent) rows.push(`<li class="combo-hold" role="presentation">${esc(held.textContent)}</li>`); // a held save says why on top of the list, which covers the note under the box
+  const opt = (a, d, ctx) => { const i = k++, r = rated && rated.get(a.id); if (hit ? !ctx && r.rank > best : def < 0 && text && a.id === cur) { def = i; if (r) best = r.rank; }
+    const by = r && r.why.length && [a.make, a.type].find(x => x && r.why.some(w => fits(comboScore(fnorm(x), w, false), w))), why = by ? comboHl(whyMatched([by], r.why) || by, r.why) : ''; // found by its make or type: that, lit, says why
+    const sub = [why, d ? '' : esc(where(a))].filter(Boolean).join(' · ');
+    return `<li role="option" id="${lb.id}-${i}" data-id="${a.id}" title="${esc(a.name)}" aria-selected="false" class="${d ? 'part' : ''}${ctx ? ' ctx' : ''}${a.id === cur ? ' cur' : ''}" style="--d:${d}"><span class="ic" aria-hidden="true">${assetIcon(a)}</span><span class="t"><span class="nm">${comboHl(a.name, r ? r.own : [], true)}</span>${ctx ? '<span class="vh">, shown for a part that matches</span>' : ''}${sub ? `<span class="sub">${sub}</span>` : ''}</span>${a.id === cur ? '<span class="ck" aria-hidden="true">✓</span>' : ''}</li>`; };
+  const group = (t, items) => items.length ? `<li class="combo-grp" role="group" aria-label="${t}"><div class="combo-sep" aria-hidden="true">${t}</div><ul role="none">${items.join('')}</ul></li>` : ''; // a named group, so a recent one listed twice is told apart by ear too
+  if (cur && !hit) { if (!text) def = k; rows.push(`<li role="option" id="${lb.id}-${k++}" data-id="" aria-selected="false" class="none"><span class="ic" aria-hidden="true">–</span><span class="t"><span class="nm">None</span></span></li>`); } // an emptied box lights None, so Enter clears
+  const rec = recentAssets().filter(id => ids.has(id) && (!hit || rated.get(id).tier > 1)); // under a filter only what fits on its own: a part found by its host's name shows under that host
+  const recs = rec.map(id => opt(store.assets[id], 0, false)), all = tree.filter(x => !shown || shown.has(x.a.id)).map(({ a, d }) => opt(a, d, hit && !hit.has(a.id))); // in this order: the ids count down the list
+  if (recs.length) rows.push(group('Recent', recs), group(hit ? 'All matches' : 'All', all)); else rows.push(...all);
+  if (hit && !hit.size) rows.push(`<li class="combo-empty" role="presentation">Nothing matches “${esc(text)}”.</li>`);
+  lb.innerHTML = rows.join(''); return def;
+}
+function comboShow(box, at) { // at: 'first' or 'last' for an arrow key that opens it on nothing lit
+  const { q, lb } = comboEls(box), def = comboFill(box), n = lb.querySelectorAll('[role="option"]').length;
+  lb.hidden = false; q.setAttribute('aria-expanded', 'true'); box._moved = false; comboPlace(box);
+  comboActive(box, def >= 0 ? def : at === 'first' ? 0 : at === 'last' ? n - 1 : -1);
+}
+// The list in sight without losing the box: no taller than the room under the box in the fields (less on a phone with its keyboard up),
+// and the fields scrolled to show its foot only as far as the box stays in view. Not scrollIntoView, which would move the box away too.
+function comboPlace(box) {
+  const { q, lb } = comboEls(box), sc = box.closest('.fields'); if (!sc || lb.hidden) return;
+  const room = sc.clientHeight - q.offsetHeight - 24; lb.style.maxHeight = room < 300 ? `min(42dvh, ${Math.max(120, room)}px)` : '';
+  const r = sc.getBoundingClientRect(), top = q.getBoundingClientRect().top - r.top - 8, over = lb.getBoundingClientRect().bottom - r.bottom + 8;
+  const by = top < 0 ? top : over > 0 ? Math.min(over, top) : 0; if (by) sc.scrollTop += by;
+}
+if (window.visualViewport) visualViewport.addEventListener('resize', () => requestAnimationFrame(() => { const box = comboBox(document.activeElement); if (box) comboPlace(box); })); // a keyboard that came up under an open list (after --kb is set)
+function comboHide(box) { const { q, lb } = comboEls(box); lb.hidden = true; q.setAttribute('aria-expanded', 'false'); q.removeAttribute('aria-activedescendant'); box._at = -1; }
+function comboActive(box, i, still) {
+  const { q, lb } = comboEls(box), opts = lb.querySelectorAll('[role="option"]'); opts.forEach(o => o.setAttribute('aria-selected', 'false'));
+  box._at = opts.length && i >= 0 ? Math.min(i, opts.length - 1) : -1; const o = opts[box._at];
+  if (!o) { q.removeAttribute('aria-activedescendant'); return; }
+  o.setAttribute('aria-selected', 'true'); q.setAttribute('aria-activedescendant', o.id); if (still) return;
+  const t = o.offsetTop, b = t + o.offsetHeight; if (t < lb.scrollTop) lb.scrollTop = o === opts[0] ? 0 : t - 4; else if (b > lb.scrollTop + lb.clientHeight) lb.scrollTop = b - lb.clientHeight + 4; // within the list only
+}
+function comboPick(box, id) {
+  const { q, val, clr } = comboEls(box), was = val.value; val.value = id || ''; q.value = box.dataset.shown = assetName(val.value); clr.hidden = !val.value; comboHide(box); fieldNote(q, '', 'muted');
+  if (val.value) rememberAsset(val.value);
+  if (was !== val.value) ['input', 'change'].forEach(t => val.dispatchEvent(new Event(t, { bubbles: true })));
+}
+const comboTake = box => { const o = comboEls(box).lb.querySelectorAll('[role="option"]')[box._at]; if (o) comboPick(box, o.dataset.id); return !!o; };
+// Typed text, settled before it counts: an empty box clears the choice, a name typed out in full picks it. Anything else says so
+// (on leaving the box) or holds the save (hard).
+function comboSettle(box, hard) {
+  const { q, val } = comboEls(box), t = q.value.trim(); if (q.value === (box.dataset.shown || '')) return true; // untouched: even a blank-looking name stands
+  if (!t) { if (val.value) comboPick(box, ''); else q.value = ''; return true; }
+  if (!comboPending(box)) return true;
+  const same = comboPool(box).filter(a => fnorm(a.name).trim() === fnorm(t)); if (same.length === 1) { comboPick(box, same[0].id); return true; }
+  const n = document.getElementById(`${q.id}-note`); if (n) n.setAttribute('role', hard ? 'alert' : 'status'); // the first keystroke made the note, as a status: a held save is an alert, as fieldNote's warnings are
+  fieldNote(q, hard ? 'Pick one from the list, or empty the box to save without one.' : 'Not picked yet: choose one from the list, or empty the box.', hard ? 'warn' : 'muted'); return false;
+}
+const comboBox = el => el && el.closest && el.closest('.combo');
+$('#editor-fields').addEventListener('input', e => {
+  const box = e.target.matches('[role="combobox"]') && comboBox(e.target); if (!box) return;
+  const { q, val, clr } = comboEls(box); clr.hidden = !q.value && !val.value; fieldNote(q, '', 'muted'); comboShow(box);
+});
+$('#editor-fields').addEventListener('keydown', e => {
+  const box = e.target.matches('[role="combobox"]') && comboBox(e.target); if (!box) return;
+  const { lb } = comboEls(box), open = !lb.hidden, n = lb.querySelectorAll('[role="option"]').length, quiet = () => { e.preventDefault(); e.stopPropagation(); };
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    const d = e.key === 'ArrowDown' ? 1 : -1; e.preventDefault();
+    if (e.altKey) { if (d > 0 && !open) comboShow(box); else if (d < 0 && open) comboHide(box); return; }
+    if (!open) { comboShow(box, d > 0 ? 'first' : 'last'); return; }
+    if (n) { comboActive(box, box._at < 0 ? (d > 0 ? 0 : n - 1) : (box._at + d + n) % n); box._moved = true; }
+  } else if (e.key === 'Enter' && !e.isComposing) {
+    if (e.ctrlKey || e.metaKey) { if (open && (comboPending(box) || box._moved) && comboTake(box)) return; if (comboPending(box) && !comboSettle(box, true)) { quiet(); comboShow(box); } return; } // what is lit is picked, then the form saves
+    if (open) { e.preventDefault(); if (!comboTake(box)) comboHide(box); return; } // a pick, never a save
+    if (comboPending(box) && !comboSettle(box, true)) { e.preventDefault(); comboShow(box); }
+  } else if (e.key === 'Escape') { // the list first, then the typing; only then does Esc reach the dialog
+    if (open) { quiet(); comboHide(box); } else if (comboPending(box)) { quiet(); const { q, val, clr } = comboEls(box); q.value = box.dataset.shown || ''; clr.hidden = !val.value; fieldNote(q, '', 'muted'); }
+  } else if (e.key === 'Tab' && open) { if ((comboPending(box) || box._moved) && comboTake(box)) return; comboHide(box); }
+});
+$('#editor-fields').addEventListener('mousedown', e => { if (e.target.closest('.combo-list, .combo-clear')) e.preventDefault(); }); // the box keeps the focus, so leaving it does not close the list under the click
+$('#editor-fields').addEventListener('click', e => {
+  const box = comboBox(e.target); if (!box) return; const { q, lb } = comboEls(box);
+  const o = e.target.closest('[role="option"]'); if (o) { if (e.detail < 2 && performance.now() - (box._opened || 0) > 400) comboPick(box, o.dataset.id); q.focus(); return; } // not the rest of a double click that opened the list: comboPlace may have scrolled an option under it
+  if (e.target.closest('.combo-clear')) { comboPick(box, ''); q.focus(); comboShow(box); box._opened = performance.now(); return; }
+  if (e.target === q && lb.hidden) { comboShow(box); box._opened = performance.now(); if (!comboPending(box)) q.select(); } // typing then replaces the chosen name, as after Tab
+});
+$('#editor-fields').addEventListener('pointermove', e => { const o = e.target.closest('.combo-list [role="option"]'); if (!o || o.getAttribute('aria-selected') === 'true') return; const box = comboBox(o); comboActive(box, [...comboEls(box).lb.querySelectorAll('[role="option"]')].indexOf(o), true); });
+$('#editor-fields').addEventListener('focusout', e => { const box = comboBox(e.target); if (!box || box.contains(e.relatedTarget)) return; comboHide(box); comboSettle(box, false); });
+// Markdown fields: Write / Preview tabs over the box; Preview shows md() of what is written now. Its links stay put (a page link would
+// open under the editor, a missing page's would swap this form for a new page's); links out open in a new tab.
+const mdBox = (id, f, v) => `<div class="md-tabs" role="tablist" aria-label="${esc(f.l)}"><button type="button" role="tab" id="${id}-tw" aria-controls="${id}-w" aria-selected="true">Write</button><button type="button" role="tab" id="${id}-tp" aria-controls="${id}-p" aria-selected="false" tabindex="-1">Preview</button></div>`
+  + `<div class="md-pane" id="${id}-w" role="tabpanel" aria-labelledby="${id}-tw"><textarea id="${id}" name="${f.k}" spellcheck="true">${esc(v)}</textarea></div><div class="md-pane md-preview prose" id="${id}-p" role="tabpanel" aria-labelledby="${id}-tp" tabindex="0" hidden></div>`;
+function mdTab(tab, focus) {
+  const field = tab.closest('.field'), ta = field.querySelector('textarea'), pv = field.querySelector('.md-preview'), prev = tab.id.endsWith('-tp');
+  tab.parentElement.querySelectorAll('[role="tab"]').forEach(t => { t.setAttribute('aria-selected', String(t === tab)); t.tabIndex = t === tab ? 0 : -1; });
+  if (prev) { if (!ta.parentElement.hidden) pv.style.minHeight = `${ta.offsetHeight}px`; pv.innerHTML = md(ta.value) || '<p class="md-empty">Nothing to preview yet.</p>'; } // as tall as the box it stands in for, so the dialog does not jump
+  ta.parentElement.hidden = prev; pv.hidden = !prev;
+  if (focus) (focus === 'tab' ? tab : ta).focus();
+}
+$('#editor-fields').addEventListener('click', e => {
+  const tab = e.target.closest('.md-tabs [role="tab"]'); if (tab) { mdTab(tab, tab.id.endsWith('-tw') ? 'text' : null); return; }
+  const lab = e.target.closest('.md-field > label'); if (lab) { const w = lab.parentElement.querySelector('.md-tabs [role="tab"]'); if (w && w.getAttribute('aria-selected') !== 'true') mdTab(w, 'text'); return; } // its label, under Preview: back to Write, in the box
+  if (!e.target.closest('.md-preview')) return; e.stopPropagation(); // nothing in a preview acts on the page behind
+  const l = e.target.closest('a[href]'); if (!l) return; if (/^https?:/i.test(l.getAttribute('href'))) { l.target = '_blank'; l.rel = 'noopener'; } else e.preventDefault();
+});
+$('#editor-fields').addEventListener('keydown', e => { // arrow keys move between the tabs, as tabs do
+  const tab = e.target.closest && e.target.closest('.md-tabs [role="tab"]'); if (!tab || !['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(e.key)) return;
+  e.preventDefault(); const ts = [...tab.parentElement.children], i = ts.indexOf(tab); mdTab(ts[e.key === 'Home' ? 0 : e.key === 'End' ? ts.length - 1 : (i + (e.key === 'ArrowRight' ? 1 : -1) + ts.length) % ts.length], 'tab');
+});
 
 $('#editor-form').addEventListener('submit', async e => {
   e.preventDefault();
+  const loose = [...$('#editor-fields').querySelectorAll('.combo')].find(b => !comboSettle(b, true)); if (loose) { comboEls(loose).q.focus(); comboShow(loose); return; } // an asset typed but not picked
   const dlg = $('#editor'); const coll = dlg.dataset.coll; const s = SCHEMA[coll];
   const out = { ...(dlg._base || {}) };
   const carOk = $('#editor-fields').classList.contains('car') || s.fields.some(f => f.car && dlg._base && dlg._base[f.k] != null && dlg._base[f.k] !== '');
@@ -1464,76 +3067,347 @@ $('#editor-form').addEventListener('submit', async e => {
   if (coll === 'pages') { const wanted = dlg._base.slug || slugify(out.title); out.slug = wanted; const clash = list('pages').find(p => p.slug === wanted && p.id !== out.id); if (clash) out.slug = `${wanted}-${uid().slice(0, 4)}`; }
   if (coll === 'assets' && out.odometer != null && !out.odometerOn) out.odometerOn = today(); // a reading needs a date to count
   if (coll === 'schedule' && out.unit === 'miles') { if (out.everyMiles == null) out.everyMiles = out.every; out.every = null; out.unit = 'months'; } // an old miles-only row becomes a mileage interval
-  const after = dlg._after; dlg._after = null;
+  const odo = editorOdo(); // a reading out of step with the car's others waits for a second Save
+  if (odo && dlg._odoSeen !== odo.sig) { const n = editorOdoNote(odo); if (n) n.scrollIntoView({ block: 'nearest' }); return; }
+  // The car's own reading was copied from this entry (Done sheet): a corrected reading or date moves the copy too, or the stale
+  // copy would turn into the next out-of-order reading on the car page right after the fix.
+  const b = dlg._base, twin = coll === 'log' && odoTwin(b);
+  const cnt = !b.id && $('#f-counts'), task = cnt && cnt.value && !$('#counts-field').hidden ? store.schedule[cnt.value] : null; // "Counts as": tagged like a Done's entry, and rolled after the save
+  if (task) out.schedule = task.id;
+  const after = dlg._after || (task ? (saved, o) => rollSchedule(task, saved, o && o.confirmed, false) : null); dlg._after = null; // forward only: it may be old history
   dlg.close();
   const saved = await save(coll, out);
-  if (after) await after(saved); else toast(`${s.one} saved`);
+  if (twin && out.asset === b.asset && out.mileage > 0 && parseDate(out.date) && (Number(out.mileage) !== Number(b.mileage) || out.date !== b.date)) await save('assets', { ...store.assets[b.asset], odometer: Number(out.mileage), odometerOn: out.date });
+  if (after) await after(saved, { confirmed: !!odo }); else toast(`${s.one} saved`);
   if (!dlg._base.id && ['assets', 'projects', 'pages'].includes(coll)) location.hash = coll === 'pages' ? `#/pages/${saved.slug}` : `#/${coll}/${saved.id}`;
 });
-$('#editor-delete').addEventListener('click', async () => {
+$('#editor-delete').addEventListener('click', () => {
   const dlg = $('#editor'); const coll = dlg.dataset.coll; const id = dlg.dataset.id;
-  if (!confirm(`Delete this ${SCHEMA[coll].one.toLowerCase()}? This can't be undone.`)) return;
-  dlg.close(); await remove(coll, id);
-  if (state.route.view === coll && state.route.id) location.hash = `#/${coll}`;
+  // Deleted from its own page: the list it lands on, and Undo goes back to the page if nothing has moved on since. Another record
+  // opened over a page (from the finder, say) leaves that page where it is. A wiki page's route holds its slug, not its id.
+  const r = state.route, onIt = r.view === coll && r.id && (coll === 'pages' ? (pageBySlug(r.id) || {}).id === id : r.id === id);
+  const from = onIt ? location.hash : null, to = `#/${coll}`;
+  dlg.close(); remove(coll, id, from ? () => { if (location.hash.split('?')[0] === to) location.hash = from; } : null); // the list's hash may carry its filters
+  if (from) location.hash = to;
 });
-document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => b.closest('dialog').close()));
-$('#editor').addEventListener('close', () => { $('#editor')._after = null; }); // cancelling the Done sheet rolls nothing
+document.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => { const d = b.closest('dialog'); if (d.id === 'editor' && holdEditor()) return; d.close(); }));
+// A line under an editor field: the odometer warning, or the muted aside for a date after today. It is made empty when the editor
+// opens and after that only its text changes: screen readers read out a live region's new text, not a region that arrives full.
+// The warning is an alert, the aside a status; the same text is not set again, so a keystroke does not read it out twice.
+function fieldNote(input, text, cls) {
+  const id = `${input.id}-note`; let n = document.getElementById(id); text = text || '';
+  if (!n) { n = document.createElement('p'); n.id = id; n.setAttribute('role', cls === 'warn' ? 'alert' : 'status'); input.closest('.field').append(n); }
+  n.className = `field-note ${cls}`; if (n.textContent !== text) n.textContent = text;
+  if (text) input.setAttribute('aria-describedby', id); else input.removeAttribute('aria-describedby');
+  return text ? n : null;
+}
+// The odometer check in the log editor, and so in the Done sheet: a reading on a car, checked against the car's others by date.
+// A reading, date and car left as they were saved is not checked again, so fixing a typo in the notes of an odd entry stays one click.
+function editorOdo() {
+  const dlg = $('#editor'), b = dlg._base || {}, val = k => { const el = $(`#f-${k}`); return el && el.value !== '' ? el.value : null; };
+  if (dlg.dataset.coll !== 'log' || !$('#editor-fields').classList.contains('car')) return null;
+  const mi = val('mileage'), date = val('date'), asset = val('asset');
+  if (mi == null || !isCar(store.assets[asset])) return null;
+  if (String(mi) === String(b.mileage ?? '') && date === (b.date || null) && asset === (b.asset || null)) return null;
+  // Work dated today means "now", as in the car page's box: lower than a reading from earlier today is held too. The car's own reading
+  // copied from this entry moves with the save, so it is left out, or a date fix would be held over the very value it replaces.
+  const msg = odoConflict(asset, Number(mi), date, b.id || null, date === today(), asset === b.asset && odoTwin(b)); return msg ? { msg, sig: [asset, mi, date].join('|') } : null;
+}
+// The car's own reading was copied from this saved log entry (the Done sheet does that): same car, same day, same miles. Saving the
+// entry moves the copy with it (editor submit), and the check above leaves the copy out.
+const odoTwin = b => { const car = b && b.id && store.assets[b.asset]; return !!(isCar(car) && b.mileage != null && b.mileage !== '' && car.odometerOn === b.date && Number(car.odometer) === Number(b.mileage)); };
+// Show (or clear) the odometer warning: the reason under the field, and Save turned into "Save anyway" for the reading it names.
+function editorOdoNote(o) {
+  const dlg = $('#editor'); dlg._odoSeen = o ? o.sig : null; if (o) dlg._odoLive = true; $('#editor-save').textContent = o ? 'Save anyway' : 'Save';
+  const mi = $('#f-mileage'); if (!mi) return null;
+  if (o) mi.setAttribute('aria-invalid', 'true'); else mi.removeAttribute('aria-invalid');
+  return fieldNote(mi, o ? o.msg : '', 'warn');
+}
+// Work dated after today is allowed (booked ahead, or a slip in the date picker) but said out loud: it would head Recent work and
+// move its task's last-done date into the future.
+function editorDateNote() {
+  const d = $('#f-date'); if (!d || $('#editor').dataset.coll !== 'log') return;
+  const n = daysUntil(d.value); fieldNote(d, n > 0 ? `After today (${n === 1 ? 'tomorrow' : `in ${n} days`}). It will count as done on that date.` : '', 'muted');
+}
+$('#editor-fields').addEventListener('input', e => {
+  if (e.target.id === 'f-date') editorDateNote();
+  // Once warned, check as it is edited, until the editor closes: a value that fits on the way (the year 0202 while 2026 is typed,
+  // or another car picked and then this one again) clears the note, and a conflict after it brings the note back.
+  if ($('#editor')._odoLive && /^f-(mileage|date|asset)$/.test(e.target.id)) editorOdoNote(editorOdo());
+});
+$('#editor').addEventListener('close', () => { if (!$('#editor').open) $('#editor')._after = null; }); // cancelling the Done sheet rolls nothing (a close arriving late, the next sheet already open, leaves that one's alone: openEditor cleared the old one)
+// Unsaved changes: anything typed or picked marks the editor dirty. Then the first Cancel, × or Esc only asks: Cancel turns into
+// "Discard changes?" and takes the focus (so a screen reader says it), and a second one discards. Editing again takes the question
+// back. Save and Delete close it as before. Chrome lets a page hold Esc once per user action, so a second Esc closes it regardless.
+// openEditor starts each one clean; not the close event, which can arrive late (a hidden tab) and would wipe the next one's state.
+function editorDirty(on) { const d = $('#editor'); d._dirty = on; editorAsk(false); }
+function editorAsk(on) { const d = $('#editor'), c = $('#editor footer [data-close]'); d._asked = on; c.textContent = on ? 'Discard changes?' : 'Cancel'; c.classList.toggle('danger', on); if (on) c.focus(); }
+function holdEditor() { const d = $('#editor'); if (!d._dirty || d._asked) return false; editorAsk(true); return true; } // true: held, asked instead of closing
+$('#editor-form').addEventListener('input', e => { const d = $('#editor'); if (!e.target.matches('[role="combobox"]')) d._dirty = true; if (d._asked) editorAsk(false); }); // an asset box counts once something is picked (its hidden input): typing undone with Esc changed nothing
+$('#editor-form').addEventListener('change', e => { if (!e.target.matches('[role="combobox"]')) $('#editor')._dirty = true; }); // not a reason to take the question back: a field left for the Cancel button fires it
+$('#editor').addEventListener('cancel', e => { if (e.cancelable && holdEditor()) e.preventDefault(); }); // Esc, and Back on Android
+// Ctrl/Cmd+Enter saves from any field, notes included, through the form's own checks (required fields, "Save anyway"). One save per
+// press: a held key repeats, and the repeat would get past the "Save anyway" hold it just raised (so would a held Enter in a field).
+$('#editor-form').addEventListener('keydown', e => {
+  if (e.key !== 'Enter' || e.isComposing) return; const save = e.ctrlKey || e.metaKey;
+  if (save || (e.repeat && e.target.tagName === 'INPUT')) e.preventDefault(); if (save && !e.repeat) $('#editor-form').requestSubmit($('#editor-save'));
+});
+// Facing only means something on the map: shown once the thing has a room (or keeps the spot it was placed on), its default named
+// as assetShape works it out: things in an outdoor room face the house (north), the rest face the viewer (south).
+function syncFacing() {
+  const rm = $('#f-room'), fc = $('#f-facing'); if (!rm || !fc) return; const b = $('#editor')._base || {};
+  const kept = rm.value === rm.dataset.initial && !!b.map, [fl, ...k] = rm.value.split('|');
+  const r = rm.value ? mapData().rooms.find(x => x.floor === fl && roomKey(x) === k.join('|')) : kept ? assetRoom(b) : null;
+  fc.closest('.field').hidden = !(rm.value || kept); fc.options[0].textContent = `Default (${r && r.kind === 'outdoor' ? 'north' : 'south'})`;
+}
+$('#editor-fields').addEventListener('change', e => { if (e.target.id === 'f-room') syncFacing(); });
+// Specs grows with what it holds: CSS field-sizing where the browser has it, else its height follows its content
+const growArea = el => { if (CSS.supports('field-sizing', 'content')) return; el.style.height = 'auto'; el.style.height = `${el.scrollHeight + 2}px`; };
+$('#editor-fields').addEventListener('input', e => { if (e.target.classList.contains('grow')) growArea(e.target); });
+// On a phone the editor is a full-height sheet with Save at its foot; an on-screen keyboard covers the foot unless the sheet ends
+// above it (--kb, used by the phone rule only). Pinch-zoom also shrinks the visual viewport, so a zoomed page is left alone. Kept up
+// while the editor is closed too, or a keyboard folding away after it closed would leave the next sheet short.
+if (window.visualViewport) { const vv = visualViewport, fit = () => { const d = $('#editor'), kb = vv.scale > 1.01 ? 0 : Math.max(0, document.documentElement.clientHeight - vv.height - vv.offsetTop); d.style.setProperty('--kb', `${Math.round(kb)}px`); }; vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit); }
 
+// The New picker: the two most often added first, each with a key that picks it while the picker is open (n, then L for a log entry)
+const PICK_KEYS = { log: 'L', todos: 'T', assets: 'A', schedule: 'S', projects: 'P', pages: 'W' };
 function openPicker() {
-  $('#picker-grid').innerHTML = COLLS.map(c => `<button type="button" data-action="new" data-coll="${c}"><b>${SCHEMA[c].one}</b><span>${SCHEMA[c].blurb}</span></button>`).join('');
+  if ($('#picker').open) return; // n again while it is open
+  $('#picker-grid').innerHTML = [...Object.keys(PICK_KEYS), ...COLLS.filter(c => !PICK_KEYS[c])].filter(c => SCHEMA[c]).map(c => `<button type="button" data-action="new" data-coll="${c}"${PICK_KEYS[c] ? ` aria-keyshortcuts="${PICK_KEYS[c]}"` : ''}><b>${SCHEMA[c].one}${PICK_KEYS[c] ? `<kbd aria-hidden="true">${PICK_KEYS[c]}</kbd>` : ''}</b><span>${SCHEMA[c].blurb}</span></button>`).join('');
   $('#picker').showModal();
 }
+$('#picker').addEventListener('keydown', e => {
+  if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+  const c = Object.keys(PICK_KEYS).find(k => PICK_KEYS[k] === e.key.toUpperCase()); if (!c) return;
+  e.preventDefault(); e.stopPropagation(); $(`#picker-grid [data-coll="${c}"]`).click(); // the shared "new" action closes the picker and opens the editor
+});
 
 // ---------------------------------------------------------------- actions
-async function completeSchedule(id) {
+async function completeSchedule(id, el = null, kb = false) {
   const s = store.schedule[id]; if (!s) return;
   const a = s.asset ? store.assets[s.asset] : null;
   if (isCar(a) || dueInfo(s).everyMiles) { openDoneSheet(s); return; }
+  if (el) passDone(el, kb);
   const entry = await save('log', { item: s.task, date: today(), area: s.area || null, asset: s.asset || null, doneBy: 'Me', notes: null, schedule: s.id });
   await rollSchedule(s, entry);
 }
+// A one-tap Done sends its task on down the list (or off Home's), and focus left on it would follow it there, out of sight, where
+// another Enter logs it again. So from the keyboard focus goes on to the next task's button (the one before, for the last), which
+// data-keep-focus carries through the redraw; with none, or after a click, it goes to the page (or the map card) the button was on.
+function passDone(el, kb) {
+  const box = el.closest('#map-card') || $('#main'), all = [...box.querySelectorAll('[data-keep-focus^="done:"]')], i = all.indexOf(el), to = kb && (all[i + 1] || all[i - 1]);
+  (to || box).focus({ preventScroll: !to });
+}
+// A held Enter on a task's button acts once: not once per repeat, nor on whatever focus moves to meanwhile (passDone's next task, which
+// may be a "Set last done…" whose dialog then focuses its first pick, or the odometer box behind "Add reading…"). So from an Enter on
+// one of those buttons, and on one, repeats are swallowed until the key comes up: on window in the capture phase, ahead of the
+// baseline dialog's stopPropagation.
+let heldDone = false;
+window.addEventListener('keydown', e => {
+  if (e.key !== 'Enter') return; const onDone = !!(e.target.closest && e.target.closest('[data-keep-focus^="done:"]'));
+  if (!e.repeat) heldDone = onDone; else if (heldDone || onDone) { e.preventDefault(); e.stopPropagation(); }
+}, true);
+window.addEventListener('keyup', e => { if (e.key === 'Enter') heldDone = false; }, true);
 // The sheet behind Done for a car (and behind "Mark done…" anywhere): the log editor prefilled for this task; saving it rolls the task.
 function openDoneSheet(s) {
   const a = s.asset ? store.assets[s.asset] : null; const odo = a ? odometerOf(a.id) : null;
   const lastBy = (list('log').filter(l => l.asset === s.asset && l.doneBy).sort(by('date', -1))[0] || {}).doneBy || 'Me';
   openEditor('log', { schedule: s.id }, { item: s.task, area: s.area || (a && a.area) || 'House', asset: s.asset || '', date: today(), doneBy: lastBy });
   $('#editor-title').textContent = `Done: ${s.task}`;
-  $('#editor')._after = saved => rollSchedule(s, saved);
+  $('#editor')._after = (saved, o) => rollSchedule(s, saved, o && o.confirmed);
   const mi = $('#f-mileage'); if (mi && isCar(a)) { mi.placeholder = odo ? `last ${miles(odo.miles)} mi · ${fmtDate(odo.on)}` : 'odometer now'; mi.focus(); }
 }
+// What a title is about, for matching work to tasks: its words lower-cased, accents and a plural s dropped, without the filler
+// that half the titles share, so "Oil and filter change" and "Oil change" meet on "oil" and not on "and" or "change".
+const TITLE_FILLER = new Set(['and', 'the', 'for', 'with', 'from', 'new', 'replace', 'replaced', 'change', 'changed', 'check', 'service', 'serviced']);
+const titleWords = t => new Set(fnorm(t).split(/[^a-z0-9]+/).map(stem).filter(w => w.length > 2 && !TITLE_FILLER.has(w)));
+// The task a piece of work most likely completes: the most title words shared, and at least half of the task's own, so "Oil change"
+// is "Oil and filter change" while "New brakes" is not taken for "Brake fluid exchange". null when nothing fits that well.
+function bestTask(item, tasks) {
+  const iw = titleWords(item); let best = null, top = 0;
+  for (const t of tasks) { const tw = titleWords(t.task), n = [...tw].filter(w => iw.has(w)).length, sc = n + n / (tw.size + iw.size); if (n && n * 2 >= tw.size && sc > top) { best = t; top = sc; } }
+  return best;
+}
+// "Set last done…": the work is usually in the history already (an oil change logged at 96,627 mi), so it is offered first: the task's
+// asset's entries that share a title word with it and could count (a date for a timed task, a mileage for a mileage one), latest
+// first by mileage, then date (serviceOrder). Likely ones go first: sharing half the task's words, and half of those no other task on
+// the asset uses ("oil" for the oil change, "engine", "cabin", "air" for the air filters), so an air-filter job that shares only
+// "filter", or an "engine coolant" one, sits under "Other matches", while a combined "Oil and filter change, engine air filter" is
+// likely for both. None that fit, or "None of these", goes on to the Done sheet for today.
+function baselineCands(s) {
+  const tw = titleWords(s.task), i = dueInfo(s), timed = !!Number(s.every) && s.unit !== 'miles';
+  const pool = list('log').filter(l => s.asset ? l.asset === s.asset : !l.asset && (!s.area || l.area === s.area)); // a task on no asset: loose work in its area
+  const theirs = new Set(list('schedule').filter(t => t.id !== s.id && (s.asset ? t.asset === s.asset : !t.asset && t.area === s.area)).flatMap(t => [...titleWords(t.task)]));
+  const own = [...tw].filter(w => !theirs.has(w)); // the task's own words; none (every word shared with another task): the half rule alone
+  const fits = l => (timed && parseDate(l.date)) || (i.everyMiles && Number(l.mileage) > 0);
+  return serviceOrder(pool.filter(fits)).map(l => ({ l, shared: new Set([...titleWords(l.item)].filter(w => tw.has(w))) })).filter(x => x.shared.size)
+    .map(x => ({ ...x, strong: x.shared.size * 2 >= tw.size && own.filter(w => x.shared.has(w)).length * 2 >= own.length }))
+    .sort((p, q) => q.strong - p.strong); // stable: service order within each
+}
+// The title with the shared words marked, as the finder marks a match
+const markWords = (t, ws) => String(t || '').split(/([\p{L}\p{N}]+)/u).map((p, k) => k % 2 && ws.has(stem(fnorm(p))) ? `<mark>${esc(p)}</mark>` : esc(p)).join('');
+function baselineDlg() {
+  let d = $('#baseline'); if (d) return d;
+  d = Object.assign(document.createElement('dialog'), { id: 'baseline', className: 'editor baseline' }); d.setAttribute('aria-labelledby', 'baseline-title');
+  d.innerHTML = `<form method="dialog"><header><h2 id="baseline-title"></h2><button class="icon" type="button" data-close aria-label="Close">×</button></header>
+    <div class="baseline-body"><p class="baseline-lead" id="baseline-lead"></p><ul class="rows baseline-rows" id="baseline-rows"></ul></div>
+    <footer><button class="btn" type="button" data-action="baseline-new">None of these, log it now</button><span class="spacer"></span><button class="btn" type="button" data-close>Cancel</button></footer></form>`;
+  d.querySelectorAll('[data-close]').forEach(b => b.addEventListener('click', () => d.close()));
+  d.addEventListener('keydown', e => e.stopPropagation()); // keys stay in the modal: the page's shortcuts (map [ ] and Escape, n, /) check only #editor and #picker; Escape still closes it natively
+  d.addEventListener('close', () => { if (document.activeElement === document.body) $('#main').focus({ preventScroll: true }); }); // the button that opened it went with the redraw (its row left a Needs setup filter)
+  $('#editor').after(d); return d;
+}
+function openBaseline(s) {
+  const cands = baselineCands(s); if (!cands.length) { openDoneSheet(s); return; }
+  const d = baselineDlg(); d.dataset.id = s.id; const where = assetName(s.asset) || (s.area ? `${s.area} work` : 'the log');
+  $('#baseline-title').textContent = `Last done: ${s.task}`;
+  $('#baseline-lead').innerHTML = `Already in ${esc(where)}'s history? Pick the last time; the task counts on from its ${dueInfo(s).everyMiles ? 'mileage and date' : 'date'}. Nothing new is logged.`;
+  $('#baseline-rows').innerHTML = cands.map(({ l, shared, strong }, k) => `${!strong && k && cands[k - 1].strong ? '<li class="sep">Other matches</li>' : ''}<li><button type="button" class="pick" data-action="baseline-pick" data-log="${l.id}"><span class="t">${markWords(l.item, shared)}<span class="sub">${[Number(l.mileage) > 0 ? `${miles(l.mileage)} mi` : '', l.date ? fmtDate(l.date) : 'undated', l.doneBy || ''].filter(Boolean).map(esc).join(' · ')}</span></span><span class="go" aria-hidden="true">›</span></button></li>`).join('');
+  d.showModal(); const first = d.querySelector('.pick'); if (first) first.focus();
+}
+// The picked entry becomes the baseline: the task's last-done mileage (from its own asset's work) and date move up to the entry's,
+// never back, and the next date is counted from it as a Done would (rollSchedule). The entry is linked to the task if it was not
+// linked to one. Nothing is logged; Undo puts the task back (undoDone) and unlinks the entry.
+async function setBaseline(s, l) {
+  const next = { ...s }, mi = Number(l.mileage) > 0 && (l.asset || null) === (s.asset || null) ? Number(l.mileage) : null;
+  if (mi != null && !(Number(s.lastMiles) >= mi)) next.lastMiles = mi;
+  if (parseDate(l.date) && !(s.lastDone && s.lastDone >= l.date)) { next.lastDone = l.date; next.nextDue = s.every && s.unit !== 'miles' ? addInterval(l.date, Number(s.every), s.unit || 'months') : null; }
+  if (next.lastMiles === s.lastMiles && next.lastDone === s.lastDone) { toast(`“${s.task}” already counts from later work than that.`); return; }
+  const rolled = (await save('schedule', next)).updated;
+  const linked = !l.schedule ? await save('log', { ...l, schedule: s.id }) : null;
+  const from = [next.lastMiles !== s.lastMiles ? `${miles(next.lastMiles)} mi` : '', next.lastDone !== s.lastDone ? fmtDate(next.lastDone) : ''].filter(Boolean).join(' on ');
+  const i = dueInfo(next), when = i.basis === 'miles' ? (i.milesLeft < 0 ? `${miles(-i.milesLeft)} mi overdue` : `next in ${miles(i.milesLeft)} mi`) : i.basis === 'date' ? `next due ${fmtDate(next.nextDue)}${i.days < 0 ? `, ${-i.days}d overdue` : ''}` : dueText(next)[0];
+  toast(`“${s.task}” counts from ${from}: ${when}`, { action: { label: 'Undo', run: () => {
+    const e = store.log[l.id]; if (linked && e && e.updated === linked.updated) restore('log', l); // unlinked unless edited since
+    undoDone({ task: s, car: null, log: null, read: null, rolled }); } } });
+}
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-action^="baseline"]'); if (!el) return;
+  const a = el.dataset.action, d = $('#baseline'), s = store.schedule[a === 'baseline' ? el.dataset.id : d && d.dataset.id];
+  if (a !== 'baseline' && d) d.close(); if (!s) return;
+  if (a === 'baseline') openBaseline(s);
+  else if (a === 'baseline-new') openDoneSheet(s);
+  else if (a === 'baseline-pick') { const l = store.log[el.dataset.log]; if (l) setBaseline(s, l); }
+});
+// "Add reading…": the car's page with the caret in its odometer box (after the route change has drawn the page and focused it).
+function goOdo(id) {
+  const focus = () => { const i = $(`form[data-odo="${id}"] input`); if (i) { i.focus({ preventScroll: true }); i.scrollIntoView({ block: 'center' }); } };
+  if (state.route.view === 'assets' && state.route.id === id) { focus(); return; }
+  window.addEventListener('hashchange', () => setTimeout(focus), { once: true }); location.hash = `#/assets/${id}`;
+}
+document.addEventListener('click', e => {
+  const el = e.target.closest('[data-action="odo-go"], [data-action="edit-due"], [data-action="edit-car"]'); if (!el) return;
+  if (el.dataset.action === 'odo-go') goOdo(el.dataset.id);
+  else { const s = store.schedule[el.dataset.id]; if (s) { openEditor('schedule', s); const f = $(el.dataset.action === 'edit-due' ? '#f-nextDue' : '#f-asset-q'); if (f) { f.focus(); if (comboBox(f)) comboShow(comboBox(f)); } } } // "Set date…" / "Set car…": the task editor at that field (the asset's box, its list open)
+});
+// Whether work on a date and at a mileage is later than what a task counts from: each moves the task on only when it is newer (a same-day
+// date or an equal reading moves nothing). Shared by "Counts as" (rollSchedule with back off) and its note under the select.
+const movesTask = (s, date, mi) => ({ date: !!date && !(s.lastDone && s.lastDone >= date), mi: mi != null && !(Number(s.lastMiles) >= mi) });
 // Roll a task forward from the log entry that completed it: last done, the mileage baseline, and the next date (or none, never a stale one).
-async function rollSchedule(s, entry) {
-  const date = entry.date || today(); const next = { ...s, lastDone: date };
-  next.nextDue = s.every && s.unit !== 'miles' ? addInterval(date, Number(s.every), s.unit || 'months') : null;
+// The toast offers Undo: the task as it was, the car's reading as it was, and the new log entry gone.
+// back: false for work logged by hand that "Counts as" the task, which is often old history: then the date and the mileage each move
+// only forward (as setBaseline's do), an undated entry moves no date and no reading, and work older on both counts is linked only.
+async function rollSchedule(s, entry, confirmed = false, back = true) { // confirmed: the odometer warning was already shown and accepted
+  const dated = parseDate(entry.date) ? entry.date : null, date = dated || today(); const next = { ...s };
   const mi = entry.mileage != null && entry.mileage !== '' && Number(entry.mileage) > 0 ? Number(entry.mileage) : null; // 0 is not a reading
   const carId = entry.asset || s.asset; const sameCar = !entry.asset || entry.asset === s.asset;
-  if (mi != null && sameCar) next.lastMiles = mi; // a baseline only makes sense on the task's own car
-  await save('schedule', next);
-  const warn = mi != null && carId ? await bumpOdometer(carId, mi, date) : '';
-  const i = dueInfo(next);
-  toast(`Logged “${s.task}”${next.nextDue ? `, next due ${fmtDate(next.nextDue)}` : ''}${i.milesLeft != null ? `${next.nextDue ? ' or' : ', next'} in ${miles(i.milesLeft)} mi` : ''}${warn ? `. ${warn}` : ''}`);
+  const fwd = back ? { date: true, mi: true } : movesTask(s, dated, sameCar ? mi : null);
+  if (fwd.date) { next.lastDone = date; next.nextDue = s.every && s.unit !== 'miles' ? addInterval(date, Number(s.every), s.unit || 'months') : null; }
+  if (mi != null && sameCar && fwd.mi) next.lastMiles = mi; // a baseline only makes sense on the task's own car
+  if (!back && !fwd.date && !(mi != null && sameCar && fwd.mi)) { // older on both counts: the entry is linked (submit) and the task stays put
+    const last = [s.lastDone ? fmtDate(s.lastDone) : '', s.lastMiles != null && s.lastMiles !== '' ? `${miles(s.lastMiles)} mi` : ''].filter(Boolean).join(' at ');
+    toast(`Logged “${entry.item}”, linked to “${s.task}”${last ? `, which already counts from later work (${last})` : ''}`); return;
+  }
+  const was = { task: store.schedule[s.id] || s, car: carId && store.assets[carId], log: entry.id, read: mi != null && { mi, date } }; // for Undo, before anything moves
+  was.rolled = (await save('schedule', next)).updated; // the task as the Done left it, to tell a later edit apart
+  const warn = mi != null && carId && (back || dated) ? await bumpOdometer(carId, mi, date) : ''; // an undated old entry is no reading for today
+  const i = dueInfo(next), over = i.milesLeft != null && i.milesLeft < 0;
+  const due = [next.nextDue ? `next due ${fmtDate(next.nextDue)}` : '', i.milesLeft == null ? '' : over ? `${miles(-i.milesLeft)} mi overdue` : `${next.nextDue ? 'or' : 'next'} in ${miles(i.milesLeft)} mi`].filter(Boolean).join(over ? ', ' : ' ');
+  toast(`Logged “${entry.item && entry.item !== s.task ? `${entry.item}” as “${s.task}` : s.task}”${due ? `, ${due}` : ''}${warn && !confirmed ? `. ${warn}` : ''}`, { action: { label: 'Undo', run: () => undoDone(was) } });
+}
+// Undo a Done. Only what the Done changed goes back, and only while it still stands: the car gets back its reading (and the time it
+// was last saved) while it still holds the Done's reading, so a newer one from the car page or another device stays; the task comes
+// back word for word unless it was edited since, and then only its last-done, next-due and mileage baseline go back.
+function undoDone({ task, car, log, read, rolled }) {
+  const putBack = (cur, old, keys) => { const back = { ...cur }; for (const k of keys) if (k in old) back[k] = old[k]; else delete back[k]; return back; };
+  const a = car && store.assets[car.id], moved = a && (a.odometer !== car.odometer || a.odometerOn !== car.odometerOn);
+  const ours = moved && read && Number(a.odometer) === read.mi && a.odometerOn === read.date;
+  if (ours) restore('assets', putBack(a, car, ['odometer', 'odometerOn', 'created', 'updated']));
+  const t = store.schedule[task.id];
+  if (t) restore('schedule', t.updated === rolled ? task : putBack(t, task, ['lastDone', 'nextDue', 'lastMiles'])); // deleted since (another device): it stays deleted
+  if (log) unwrite('log', log);
+  toast(!t ? `“${task.task}” was deleted since, so it was not put back` : `“${task.task}” is back as it was${moved && !ours ? `; ${a.name || 'the car'} keeps its newer reading` : ''}`);
 }
 // A new odometer reading. It moves the car's reading when it is the newest (same day: the higher one); an explicit update always does.
-// Returns a warning to show when the reading is lower than the latest known one and is not simply backdated.
+// Returns a warning to show when the reading is lower than the latest known one and is not simply backdated. Same day counts only for
+// today, as in odoConflict's "now", so the toast after a Done never calls out a reading the log editor let through without a word.
 async function bumpOdometer(assetId, mi, date, force = false) {
   const a = store.assets[assetId]; if (!a) return '';
   const cur = odometerOf(assetId);
-  const warn = cur && mi < cur.miles && date >= cur.on ? `${miles(mi)} mi is lower than the last reading, ${miles(cur.miles)} mi on ${fmtDate(cur.on)}` : '';
+  const warn = cur && mi < cur.miles && (date > cur.on || (date === cur.on && date === today())) ? `${miles(mi)} mi is lower than the last reading, ${miles(cur.miles)} mi on ${fmtDate(cur.on)}` : '';
   const stored = a.odometer != null && a.odometer !== '' && parseDate(a.odometerOn) ? { miles: Number(a.odometer), on: a.odometerOn } : null;
   if (!force && stored && (stored.on > date || (stored.on === date && stored.miles > mi))) return warn;
   await save('assets', { ...a, odometer: mi, odometerOn: date });
   return warn;
 }
+// A typed reading: a text box (so a live update can put the caret back, which a number box hides) that takes "99,500" too.
+const odoNum = s => Math.round(Number(String(s).replace(/[,\s]/g, '')));
+// The car page's odometer box. A reading out of step with the car's others is held back with the reason under the box and the
+// button turned to "Save anyway"; pressing it again saves. The hold lives in state.odoWarn so a live update redraws it.
+// role=alert reads the reason out once, on the redraw that sets the hold, not again on every keystroke or live update after it.
+const holdOdo = w => { state.odoWarn = w; render(); w.said = true; };
 document.addEventListener('submit', async e => {
   const f = e.target.closest('form[data-odo]'); if (!f) return;
-  e.preventDefault(); const inp = f.querySelector('input'); const v = Math.round(Number(inp.value));
-  if (!isFinite(v) || v <= 0) { inp.focus(); return; }
-  const warn = await bumpOdometer(f.dataset.odo, v, today(), true); toast(`Odometer: ${miles(v)} mi${warn ? `. ${warn}` : ''}`);
+  e.preventDefault(); const inp = f.querySelector('input'); const v = odoNum(inp.value); const id = f.dataset.odo;
+  if (!inp.value.trim()) { inp.focus(); return; }
+  if (!isFinite(v) || v <= 0) { holdOdo({ id, miles: inp.value, msg: 'Type the reading in miles, like 99,500.', bad: true }); const b = $(`form[data-odo="${id}"] input`); if (b) b.focus({ preventScroll: true }); return; }
+  const msg = odoConflict(id, v, today(), null, true), held = state.odoWarn && !state.odoWarn.bad && state.odoWarn.id === id && state.odoWarn.miles === v;
+  if (msg && !held) { const onBtn = document.activeElement === f.querySelector('button'); holdOdo({ id, miles: v, msg }); if (onBtn) { const b = $(`form[data-odo="${id}"] button`); if (b) b.focus({ preventScroll: true }); } return; }
+  state.odoWarn = null; inp.value = ''; // an accepted reading leaves the box empty, not restored by the redraw
+  const warn = await bumpOdometer(id, v, today(), true); toast(`Odometer: ${miles(v)} mi${warn && !held ? `. ${warn}` : ''}`);
 });
+// Editing a held reading checks it again as it is typed: the reason updates, or goes away with the hold when the reading fits.
+document.addEventListener('input', e => {
+  const f = e.target.closest && e.target.closest('form[data-odo]'); if (!f || !state.odoWarn || state.odoWarn.id !== f.dataset.odo) return;
+  const v = odoNum(e.target.value); const msg = !state.odoWarn.bad && v > 0 ? odoConflict(f.dataset.odo, v, today(), null, true) : ''; // typing clears a not-a-number note
+  state.odoWarn = msg ? { ...state.odoWarn, miles: v, msg } : null; render();
+});
+// Tick or untick a to-do. Undo puts back the copy from before, so a "waiting" or "doing" to-do ticked by mistake keeps its status.
+// Ticked, with an asset: Log it too, for the work as a log entry (logTodo), unless it is logged already (todoEntry, as its page says).
 async function toggleTodo(id) {
-  const t = store.todos[id]; if (!t) return;
-  await save('todos', { ...t, status: t.status === 'done' ? 'open' : 'done', doneOn: t.status === 'done' ? null : today() });
+  const t = store.todos[id]; if (!t) return; const done = t.status !== 'done', n = t.name || 'to-do';
+  const saved = await save('todos', { ...t, status: done ? 'done' : 'open', doneOn: done ? today() : null });
+  const back = () => t.status === 'done' ? `“${n}” is done again` : t.status === 'waiting' || t.status === 'doing' ? `“${n}” is back to ${t.status}` : `“${n}” is open again`;
+  const undo = { label: 'Undo', run: () => {
+    const cur = store.todos[id]; if (!cur) { toast(`“${n}” was deleted, so there is nothing to undo`); return; }
+    if (cur.updated !== saved.updated) { toast(`“${n}” has changed since, so it was left as it is`); return; } // edited meanwhile (another device): keep that
+    restore('todos', t); toast(back()); } };
+  toast(done ? `Done: “${n}”` : `Reopened “${n}”`, { actions: [undo, done && store.assets[t.asset] && !todoEntry(t) && { label: 'Log it', run: () => logTodo(store.todos[id] || { ...t, doneOn: today() }) }] });
 }
+// "Log it": a done to-do as a log entry, in the editor prefilled the way the Done sheet is: its name, asset, area (the asset's when the
+// to-do's is not one a log entry has), the day it was done, its notes; the car's last reading as the mileage hint, left to type.
+// Counts as then offers the asset's task the name matches. Its files can come along, ticked: the entry lists the same Storage
+// objects, which stay while any record lists them (dropFiles), so removing one from either record leaves the other's.
+const todoFiles = t => (Array.isArray(t.files) ? t.files : []).filter(f => f && typeof f === 'object' && (f.path || fileHref(f.url)));
+// A log entry for the same asset under the same name, made since the to-do (not last year's of the same job): what Log it made,
+// so the done to-do's page links it instead of offering it again
+const todoEntry = t => { const n = fnorm(t.name).trim(); return !!n && list('log').filter(l => l.asset === t.asset && fnorm(l.item).trim() === n && !(l.created < t.created)).sort(by('created', -1))[0]; };
+function logTodo(t) {
+  const a = store.assets[t.asset]; if (!a) throw new Error('its asset is gone');
+  const odo = isCar(a) ? odometerOf(a.id) : null, fs = todoFiles(t);
+  const lastBy = (list('log').filter(l => l.asset === a.id && l.doneBy).sort(by('date', -1))[0] || {}).doneBy || 'Me';
+  openEditor('log', fs.length ? { files: fs } : {}, { item: t.name || '', area: AREAS.includes(t.area) ? t.area : AREAS.includes(a.area) ? a.area : 'House', asset: a.id, date: parseDate(t.doneOn) ? t.doneOn : today(), doneBy: lastBy, notes: t.notes || '' });
+  $('#editor-title').textContent = `Log: ${t.name || 'to-do'}`;
+  if (fs.length) { // after the notes: one tick for all of them, named so it is plain which
+    const dlg = $('#editor'), box = Object.assign(document.createElement('div'), { className: 'field wide', id: 'carry-field' }), names = fs.map(fileName);
+    box.innerHTML = `<span class="carry-cap" aria-hidden="true">Files</span><label class="carry"><input type="checkbox" id="f-carry" checked><span>Attach the to-do’s ${fs.length === 1 ? 'file' : `${fs.length} files`}<span class="sub">${esc(names.slice(0, 3).join(', '))}${names.length > 3 ? `, and ${names.length - 3} more` : ''}</span></span></label>`;
+    ($('#f-notes') || $('#f-item')).closest('.field').after(box);
+    $('#f-carry').addEventListener('change', e => { const { files, ...rest } = dlg._base || {}; dlg._base = e.target.checked ? { ...rest, files: fs } : rest; });
+  }
+  const mi = $('#f-mileage'); if (mi && isCar(a)) { mi.placeholder = odo ? `last ${miles(odo.miles)} mi · ${fmtDate(odo.on)}` : 'odometer now'; mi.focus(); }
+}
+// The to-do's page, once it is done: Log it… while no entry has its name (the toast's offer has gone after 6 s)
+document.addEventListener('click', e => { const b = e.target.closest('[data-action="todo-log"]'), t = b && store.todos[b.dataset.id]; if (t) try { logTodo(t); } catch (err) { toast(`Couldn't log it (${err.message}).`, true); } });
 function exportJSON() {
   const data = Object.fromEntries(COLLS.map(c => [c, list(c)]));
   const blob = new Blob([JSON.stringify({ exported: new Date().toISOString(), ...data, map: store.map || null }, null, 2)], { type: 'application/json' });
@@ -1608,7 +3482,7 @@ document.addEventListener('click', async e => {
   }
   else if (a === 'edit') openEditor(el.dataset.coll, store[el.dataset.coll][el.dataset.id]);
   else if (a === 'home-map') { const g = e.target.closest('[data-asset]'), f = e.target.closest('[data-focus]'); mapState.mode = 'view'; mapState.cam = null; mapState.sel = null; mapState.placing = null; mapState.tool = null; if (g) { mapState.sel = g.dataset.asset; mapState.focusAsset = g.dataset.asset; } else if (f) mapState.focus = f.dataset.focus; location.hash = '#/map'; }
-  else if (a === 'complete') completeSchedule(el.dataset.id);
+  else if (a === 'complete') completeSchedule(el.dataset.id, el, !e.detail); // detail 0: Enter or Space, not a click
   else if (a === 'complete-sheet') { const sch = store.schedule[el.dataset.id]; if (sch) openDoneSheet(sch); }
   else if (a === 'toggle-todo') toggleTodo(el.dataset.id);
   else if (a === 'edit-page') { state.editing.page = el.dataset.id; render(); $('#page-editor').focus(); }
@@ -1617,7 +3491,7 @@ document.addEventListener('click', async e => {
   else if (a === 'seed') seed();
   else if (a === 'seed-cars') seedCars();
   else if (a === 'export') exportJSON();
-  else if (a === 'theme') { const v = el.dataset.value; try { if (v === 'system') { delete document.documentElement.dataset.theme; localStorage.removeItem('hb.theme'); } else { document.documentElement.dataset.theme = v; localStorage.setItem('hb.theme', v); } } catch {} render(); }
+  else if (a === 'theme') { const v = el.dataset.value; try { if (v === 'system') { delete document.documentElement.dataset.theme; localStorage.removeItem('hb.theme'); } else { document.documentElement.dataset.theme = v; localStorage.setItem('hb.theme', v); } } catch {} syncThemeColor(); render(); }
 });
 document.addEventListener('click', e => {
   const b = e.target.closest('button[data-filter]'); if (!b) return;
@@ -1625,16 +3499,15 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('input', e => {
   const i = e.target.closest('input[data-filter]'); if (!i) return;
-  (state.filters[i.dataset.filter] ||= {})[i.dataset.key] = i.value;
-  const pos = i.selectionStart; render();
-  const again = $(`input[data-filter="${i.dataset.filter}"]`); if (again) { again.focus(); again.setSelectionRange(pos, pos); }
+  (state.filters[i.dataset.filter] ||= {})[i.dataset.key] = i.value; render(); // render keeps the box focused, caret and all
 });
+document.addEventListener('change', e => { const s = e.target.closest && e.target.closest('select[data-filter]'); if (s) { (state.filters[s.dataset.filter] ||= {})[s.dataset.key] = s.value; render(); } }); // a filter's select, such as Schedule's asset
 document.addEventListener('change', e => { if (e.target.dataset.action === 'import' && e.target.files[0]) importJSON(e.target.files[0]); });
 document.addEventListener('keydown', e => {
   if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('label.btn')) { const inp = e.target.querySelector('input[type="file"]'); if (inp) { e.preventDefault(); inp.click(); } }
   if (e.key === 'Enter' && e.target.dataset && e.target.dataset.action === 'home-map') { e.preventDefault(); e.target.click(); }
   if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && e.target.id === 'page-editor') { e.preventDefault(); $('[data-action="save-page"]').click(); }
-  if (e.key === 'n' && !e.ctrlKey && !e.metaKey && !e.altKey && state.user && !/input|textarea|select/i.test(e.target.tagName) && !$('#editor').open) { e.preventDefault(); openPicker(); }
+  if (e.key === 'n' && !e.ctrlKey && !e.metaKey && !e.altKey && state.user && !typingIn(e.target) && !document.querySelector('dialog[open]')) { e.preventDefault(); openPicker(); }
 });
 // wiki links to pages that don't exist yet open the editor prefilled
 document.addEventListener('click', e => {
@@ -1645,11 +3518,11 @@ document.addEventListener('click', e => {
 // ---------------------------------------------------------------- finder (Ctrl+K)
 // One box that finds anything: a thing by its name, type, model, serial, specs or notes, or by where it is ("garage", "fridge"),
 // and the to-dos, tasks, log entries, pages and projects that mention it. Every word must match somewhere; names count most.
-// A room chip narrows the search to one room. Enter shows a thing on the map, lit and with its card open.
+// A room chip narrows the search to one room. Enter shows a thing on the map, lit and with its card open, and opens anything else.
 const finder = { q: '', scope: null, sel: 0, items: [] };
 const fnorm = s => String(s ?? '').toLowerCase().normalize('NFKD').replace(/[̀-ͯ]/g, '');
 const stem = w => w.length > 3 && w.endsWith('s') && !w.endsWith('ss') ? w.slice(0, -1) : w;
-// how well one query word fits one field: a whole word, the start of a word, anywhere inside, or (fuzzy fields only) its letters in order
+// how well one query word fits one field: a whole word, the start of a word, anywhere inside, or (fuzzy fields only) a typo of it
 function wordScore(field, w, fuzzy) {
   if (!field) return 0;
   for (const x of w === stem(w) ? [w] : [w, stem(w)]) {
@@ -1657,22 +3530,81 @@ function wordScore(field, w, fuzzy) {
     const start = at === 0 || /[^a-z0-9]/.test(field[at - 1]); const end = at + x.length >= field.length || /[^a-z0-9]/.test(field[at + x.length]);
     return start && end ? 3 : start ? 2 : 1;
   }
-  if (fuzzy && w.length >= 3) { let k = 0; for (const ch of field) if (ch === w[k] && ++k === w.length) return 0.4; }
-  return 0;
+  return fuzzy && fuzzySpan(field, w) ? 0.4 : 0;
 }
-// fields: [[text, weight, fuzzy?], ...]; 0 unless every word lands somewhere
+// A typo: the typed word's letters in order inside one word of the field, spread over at most twice its length ("furnce" finds
+// Furnace). Only for words of 4+ letters, so "oil" never lights up "Generator inlet". Returns [from, to) or null.
+function fuzzySpan(field, w) {
+  if (w.length < 4 || !/^[a-z0-9]+$/.test(w)) return null;
+  for (let i = field.indexOf(w[0]); i >= 0; i = field.indexOf(w[0], i + 1)) {
+    let k = 1, j = i + 1;
+    for (; k < w.length && j < field.length && j - i < 2 * w.length && /[a-z0-9]/.test(field[j]); j++) if (field[j] === w[k]) k++;
+    if (k === w.length) return [i, j];
+  }
+  return null;
+}
+// fields: [[text, weight, fuzzy?], ...] → { s, fz }. s is 0 unless every word lands somewhere; fz when some word landed only as a typo.
 function scoreFields(fields, words) {
-  let total = 0;
-  for (const w of words) { let best = 0; for (const [t, wt, fz] of fields) best = Math.max(best, wordScore(t, w, fz) * wt); if (!best) return 0; total += best; }
-  return total;
+  let s = 0, fz = false;
+  for (const w of words) { let best = 0, real = false; for (const [t, wt, f] of fields) { const v = wordScore(t, w, f); if (v >= 1) real = true; best = Math.max(best, v * wt); } if (!best) return { s: 0, fz }; s += best; fz ||= !real; }
+  return { s, fz };
 }
-// the matched words marked in a piece of text
-function hl(text, words) {
+// typo matches only fill a group that has nothing better
+const realFirst = hits => hits.some(h => !h.fz) ? hits.filter(h => !h.fz) : hits;
+// fnorm a character at a time, keeping where each normalized character came from: "…" becomes "...", so indexes into fnorm(t) drift
+function normMap(t) { let n = ''; const from = []; for (let k = 0; k < t.length; k++) { const c = fnorm(t[k]); n += c; for (let j = 0; j < c.length; j++) from.push(k); } return { n, from }; }
+// the matched words marked in a piece of text (and, in a name searched with typos allowed, the letters a typo matched)
+function hl(text, words, fuzzy = false) {
   const t = String(text ?? ''); if (!words.length) return esc(t);
-  const n = fnorm(t); const marks = new Array(t.length).fill(false);
-  for (const w of words) for (const x of new Set([w, stem(w)])) { let i = n.indexOf(x); while (i >= 0) { for (let k = i; k < i + x.length && k < t.length; k++) marks[k] = true; i = n.indexOf(x, i + x.length); } }
+  const { n, from } = normMap(t); const marks = new Array(t.length).fill(false); const mark = (a, b) => { for (let k = a; k < b; k++) marks[from[k]] = true; };
+  for (const w of words) {
+    let hit = false; for (const x of new Set([w, stem(w)])) { let i = n.indexOf(x); while (i >= 0) { hit = true; mark(i, i + x.length); i = n.indexOf(x, i + x.length); } }
+    const sp = !hit && fuzzy && fuzzySpan(n, w); if (sp) mark(...sp);
+  }
   let out = '', on = false; for (let k = 0; k < t.length; k++) { if (marks[k] !== on) { out += on ? '</mark>' : '<mark>'; on = marks[k]; } out += esc(t[k]); } return out + (on ? '</mark>' : '');
 }
+// Markdown as one line of plain text, for a snippet. Only the syntax goes: links to their text, # and > at a line's start, list
+// bullets, emphasis that wraps words, backticks, code fences, rules and a table's pipes. A # or _ that is text stays ("invoice
+// #4471", "scan_2024.pdf", "5W-30 ~6k mi"), and a backslash escape keeps its character.
+function plainText(s) {
+  const lines = String(s || '').replace(/\[\[([^\]|]+)(?:\|([^\]]+))?\]\]/g, (m, t, l) => l || t).replace(/!?\[([^\]]*)\]\([^)]*\)/g, '$1').replace(/<((?:https?|mailto):[^>\s]+)>/g, '$1').split(/\r?\n/);
+  const rule = l => /^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/.test(l) || /^\s*([*_=-])(\s*\1){2,}\s*$/.test(l); // a table's rule row, ---, ***, ===
+  const table = lines.some(l => l.includes('|') && rule(l)); // a real table: every pipe in the note is a cell edge
+  const emph = t => t.replace(/(?<!\\)\*\*(?=\S)(.+?)(?<=[^\s\\])\*\*/g, '$1').replace(/(?<![\w\\])__(?=\S)(.+?)(?<=[^\s\\])__(?!\w)/g, '$1')
+    .replace(/(?<![\\~])(~~?)(?=[^\s~])(.+?)(?<=[^\s~\\])\1(?!~)/g, '$2').replace(/(?<![\w\\])\*(?=[^\s*])(.+?)(?<=[^\s\\])\*(?!\w)/g, '$1').replace(/(?<![\w\\])_(?=[^\s_])(.+?)(?<=[^\s\\])_(?!\w)/g, '$1');
+  const out = []; let fence = false;
+  for (let l of lines) {
+    if (/^\s*(```|~~~)/.test(l)) { fence = !fence; continue; } // a fence's code stays as written, the fence goes
+    if (fence) { out.push(l); continue; }
+    if (rule(l)) continue;
+    l = l.replace(/^\s*(>\s?)+/, '');
+    if (/^\s*#{1,6}(\s|$)/.test(l)) l = l.replace(/^\s*#{1,6}\s*/, '').replace(/\s+#+\s*$/, ''); // "## Heading ##"; "#4471" is no heading
+    l = l.replace(/^\s*[-*+]\s+(\[[ xX]\]\s+)?/, ''); // a bullet and its task box; "1." stays, it says something
+    if (table ? l.includes('|') : /^\s*\|.*\|\s*$/.test(l)) l = l.replace(/(?<!\\)\|/g, ' ');
+    out.push(l.split(/(`+[^`]+`+)/).map((p, i) => i % 2 ? p.replace(/`/g, '') : emph(p).replace(/`/g, '')).join('')); // code spans keep their * and _
+  }
+  return out.join(' ').replace(/\\([\\`*_{}\[\]()#+\-.!|~>])/g, '$1').replace(/\s+/g, ' ').trim();
+}
+// Why a row matched when its name does not show it: the first text that holds one of the words, cut to max characters around
+// the match (snapped to spaces nearby), with … where it was cut. A phone row shows about 40 characters, so the text is cut in
+// front only when the match starts past the 24th, and then with no more than 16 characters of lead-in, even near the end.
+function whyMatched(texts, words, max = 48) {
+  if (!words.length) return '';
+  for (const t of texts.map(x => String(x || '')).filter(Boolean)) {
+    const { n, from } = normMap(t);
+    for (const w of words) for (const x of new Set([w, stem(w)])) {
+      const i = n.indexOf(x); if (i < 0) continue;
+      const at = from[i], end = from[i + x.length - 1] + 1;
+      let s = at <= 24 ? 0 : at - Math.min(16, Math.max(0, (max - (end - at)) >> 1)), e = Math.min(t.length, Math.max(s + max, end));
+      const sp = t.indexOf(' ', s); if (s > 0 && sp >= 0 && sp < at && sp - s < 12) s = sp + 1;
+      const ep = t.lastIndexOf(' ', e); if (e < t.length && ep >= end && e - ep < 12) e = ep;
+      return `${s > 0 ? '…' : ''}${t.slice(s, e).trim()}${e < t.length ? '…' : ''}`;
+    }
+  }
+  return '';
+}
+// the snippet as its own line under the sub line, which a long path or "asset · interval · next date" fills on a phone
+const whyLine = (why, words) => why ? `<span class="why">${hl(why, words)}</span>` : '';
 // where a thing is, as a path: floor (when there are several) › room › the things it sits inside
 function placeOf(a) {
   const chain = []; let p = a.parent ? store.assets[a.parent] : null;
@@ -1687,40 +3619,77 @@ function finderRooms() {
   for (const a of list('assets')) { const k = placeOf(a).key; if (seen.has(k)) seen.get(k).n++; }
   return [...seen.values()].sort((x, y) => y.n - x.n || x.name.localeCompare(y.name));
 }
+// Command palette: the finder runs things as well as finding them. With the box empty, Actions (new work, each car's odometer) and
+// Go to (each section but the one open) head the list. Typed words find them as other rows are found: the name weighs 9, under a
+// thing's own name (10) and over a to-do's or a page's title (8), so "log" or "odo" leads with the action while an asset called
+// "Log splitter" stays on top; the sub line counts a little and is lit like any match; also: synonyms, found but not shown.
+// Each runs what its button runs (openEditor, openPicker, goOdo, the section's link).
+const GO_SUB = { home: ['What is due and what was done lately', 'dashboard start'], map: ['The house, room by room', 'floor plan'], schedule: ['Recurring upkeep, by when it is due', 'due overdue'], todos: ['Open work, big or small', 'todos todo'], log: ['Everything done, by year', 'maintenance history'], assets: ['Every thing in the house and the cars', 'things equipment'], projects: ['Where each lives and how it was built', ''], pages: ['The wiki', 'notes'], settings: ['Theme, account, import and export', 'preferences dark light sign out backup'], costs: ['Spend by year, area and asset', 'cost money spent spending'] };
+function finderActions(words) {
+  const acts = [
+    { label: 'Log work', sub: SCHEMA.log.blurb, also: 'add new entry record', glyph: '✓', keys: ['N', 'L'], run: () => openEditor('log') },
+    { label: 'New to-do', sub: SCHEMA.todos.blurb, also: 'add todo', glyph: '☐', keys: ['N', 'T'], run: () => openEditor('todos') },
+    { label: 'New scheduled task', sub: SCHEMA.schedule.blurb, also: 'add schedule reminder', glyph: '↻', keys: ['N', 'S'], run: () => openEditor('schedule') },
+    { label: 'New…', sub: 'An asset, a project, a page or anything else', also: 'add create', glyph: '+', keys: ['N'], run: openPicker },
+    ...(matchMedia('(max-width: 760px), (hover: none)').matches ? [] : [{ label: 'Keyboard shortcuts', sub: 'Every key Home Base answers to', also: 'keys hotkeys help', glyph: '?', keys: ['?'], run: openKeys }]), // not on a phone, where Settings hides its card too
+    ...list('assets').filter(isCar).sort(by('name')).map(a => { const o = odometerOf(a.id); return { label: 'Update odometer', of: a.name, sub: o ? `${miles(o.miles)} mi, read ${fmtDate(o.on)}` : 'No reading yet', also: 'mileage miles reading', glyph: assetIcon(a), run: () => goOdo(a.id) }; })];
+  // Go to: the sidebar's sections, each with its G-then-letter key, and Costs (no sidebar link, no key: the Log's header leads to it)
+  const r = state.route, gos = [...NAV, ['costs', 'Costs', '']].filter(([v]) => !(v === r.view && !r.id)).map(([v, label, k]) => ({ label, sub: (GO_SUB[v] || [])[0], also: (GO_SUB[v] || [])[1] || '', nav: true, glyph: navIco(v), keys: goKey(v, k) ? ['G', goKey(v, k)] : null, run: () => { location.hash = v === 'home' ? '#/' : `#/${v}`; } }));
+  const score = x => { // each word at the start of a word (or a typo of the name): "odo" inside "todo" is no reason to offer New to-do
+    if (!words.length) return { s: 1, fz: false }; const f = [[fnorm(x.label), 9, true], [fnorm(x.of ? `for ${x.of}` : ''), 4], [fnorm(x.sub), 2], [fnorm(x.also), 1],
+      [x.nav && words.includes('go') ? 'go to' : '', 6]], m = scoreFields(f, words); // "go (to)" finds the Go to rows; "to" alone is in too many words for that
+    return m.s && words.every(w => f.some(([t]) => wordScore(t, w, false) >= 2) || fuzzySpan(f[0][0], w)) ? m : { s: 0, fz: false }; };
+  const keys = ks => `<span class="fkeys" title="Shortcut: ${ks.join(', then ')}" aria-hidden="true">${ks.map(k => `<kbd>${k}</kbd>`).join('')}</span>`;
+  const row = (x, go) => ({ kind: 'action', id: `${x.label} ${x.of || ''}`, go, alt: '', run: x.run, // finderGo runs it
+    html: `<span class="glyph">${x.glyph}</span><span class="t"><span class="nm">${hl(x.of ? `${x.label} for ${x.of}` : x.label, words, true)}</span>${x.sub ? `<span class="sub">${hl(x.sub, words)}</span>` : ''}</span>${x.keys ? keys(x.keys) : ''}<span class="go">${go === 'run' ? 'Run' : 'Open'}</span>` });
+  return [['Actions', acts, 'run'], ['Go to', gos, 'open']].map(([label, xs, go]) => {
+    const hits = realFirst(xs.map(x => ({ x, ...score(x) })).filter(h => h.s)); if (words.length) hits.sort((p, q) => q.s - p.s); // ties keep the list's order
+    return hits.length ? [label, hits.slice(0, words.length ? 5 : 99).map(({ x }) => row(x, go)), hits[0].s] : null;
+  }).filter(Boolean);
+}
 function finderSearch() {
   const words = fnorm(finder.q).split(/[^a-z0-9.#/-]+/).filter(Boolean); const scope = finder.scope;
-  const groups = []; const rooms = finderRooms();
+  const groups = []; const rooms = finderRooms(); // [label, rows, best score, stays on top]
   if (!scope && words.length) {
-    const hits = rooms.map(r => ({ r, s: scoreFields([[fnorm(r.name), 10, true], [fnorm(floorName(r.floor)), 2]], words) })).filter(x => x.s).sort((x, y) => y.s - x.s).slice(0, 4);
-    if (hits.length) groups.push(['Rooms', hits.map(({ r }) => ({ kind: 'room', id: r.key, html: `<span class="glyph">▦</span><span class="t"><span class="nm">${hl(r.name, words)}</span><span class="sub">${esc(floorName(r.floor))} · ${r.n} thing${r.n === 1 ? '' : 's'}</span></span><span class="go">Tab to look inside · Enter to zoom</span>` }))]);
+    const hits = realFirst(rooms.map(r => ({ r, ...scoreFields([[fnorm(r.name), 10, true], [fnorm(floorName(r.floor)), 2]], words) })).filter(x => x.s)).sort((x, y) => y.s - x.s).slice(0, 4);
+    if (hits.length) groups.push(['Rooms', hits.map(({ r }) => ({ kind: 'room', id: r.key, go: 'zoom in on the map', html: `<span class="glyph">▦</span><span class="t"><span class="nm">${hl(r.name, words, true)}</span><span class="sub">${esc(floorName(r.floor))} · ${r.n} thing${r.n === 1 ? '' : 's'}</span></span><span class="go">Tab to look inside · Enter to zoom</span>` })), hits[0].s, true]);
   }
-  const things = [];
+  let things = [];
   for (const a of list('assets')) {
     const pl = placeOf(a); if (scope && pl.key !== scope) continue;
-    const s = words.length ? scoreFields([[fnorm(a.name), 10, true], [fnorm(`${a.type || ''} ${a.make || ''}`), 5], [fnorm(`${a.serial || ''} ${a.specs || ''} ${a.contact || ''}`), 3], [fnorm(pl.path.join(' ')), 3], [fnorm(a.area), 2], [fnorm(a.notes), 1]], words) : 1;
-    if (!s) continue;
-    // say why it matched when the name alone does not show it
-    const nameHit = words.every(w => wordScore(fnorm(a.name), w, false));
-    const extra = !words.length || nameHit ? '' : [a.type, a.make, a.specs, a.serial].map(x => String(x || '')).find(x => words.some(w => fnorm(x).includes(stem(w)))) || '';
+    const m = words.length ? scoreFields([[fnorm(a.name), 10, true], [fnorm(`${a.type || ''} ${a.make || ''}`), 5], [fnorm(`${a.serial || ''} ${a.specs || ''} ${a.contact || ''}`), 3], [fnorm(pl.path.join(' ')), 3], [fnorm(a.area), 2], [fnorm(a.notes), 1]], words) : { s: 1, fz: false };
+    if (!m.s) continue;
+    // say why it matched when the name and the path do not show it
+    const miss = words.filter(w => !wordScore(fnorm(a.name), w, true) && !wordScore(fnorm(pl.path.join(' ')), w, false));
+    const extra = whyMatched([a.type, a.make, a.specs, a.serial, a.contact, plainText(a.notes), a.area, a.notes], miss); // the raw notes last: a word only in a link's address
     const st = assetStatus(a.id); const onMap = !!(pl.room || hostOf(a) || (a.map && a.map.x != null));
-    things.push({ s: s + (a.parent ? 0 : 0.5), name: words.length ? a.name : [...pl.path, a.name].join(' › '), kind: 'asset', id: a.id, // unfiltered, a part lists right under what it is in
-      html: `<span class="glyph">${assetIcon(a)}</span><span class="t"><span class="nm">${hl(a.name, words)}</span><span class="sub">${pl.path.length ? `<span class="path">${pl.path.map(x => hl(x, words)).join('<i>›</i>')}</span>` : '<span class="path dim">Not on the map</span>'}${extra ? ` · ${hl(shortName(extra, 48), words)}` : ''}</span></span><i class="dot ${st.cls}" title="${esc(st.label)}"></i><span class="go">${onMap ? 'Show on map' : 'Open'}</span>` });
+    things.push({ s: m.s + (a.parent ? 0 : 0.5), raw: m.s, fz: m.fz, name: words.length ? a.name : [...pl.path, a.name].join(' › '), kind: 'asset', id: a.id, // unfiltered, a part lists right under what it is in
+      go: onMap ? 'show on map' : 'open', alt: onMap ? 'open page' : '',
+      html: `<span class="glyph">${assetIcon(a)}</span><span class="t"><span class="nm">${hl(a.name, words, true)}</span><span class="sub">${pl.path.length ? `<span class="path">${pl.path.map(x => hl(x, words)).join('<i>›</i>')}</span>` : '<span class="path dim">Not on the map</span>'}</span>${whyLine(extra, words)}</span><i class="dot ${st.cls}" title="${esc(st.label)}"></i><span class="go">${onMap ? 'Show on map' : 'Open'}</span>` });
   }
-  things.sort((x, y) => (words.length ? y.s - x.s : 0) || String(x.name).localeCompare(String(y.name)));
-  if (things.length) groups.push([scope ? `In ${(rooms.find(r => r.key === scope) || {}).name || 'this room'}` : 'Things', things.slice(0, words.length ? 12 : 80)]);
+  things = realFirst(things).sort((x, y) => (words.length ? y.s - x.s : 0) || String(x.name).localeCompare(String(y.name)));
+  if (things.length) groups.push([scope ? `In ${(rooms.find(r => r.key === scope) || {}).name || 'this room'}` : 'Things', things.slice(0, words.length ? 12 : 80), Math.max(...things.map(t => t.raw)), !!scope]);
+  if (!scope) { const acts = finderActions(words); if (words.length) groups.push(...acts); else groups.unshift(...acts); } // the command palette: with the box empty it heads the list
   if (words.length) {
     const inScope = id => !scope || !!(id && store.assets[id] && placeOf(store.assets[id]).key === scope);
-    const other = (coll, label, glyph, title, sub, more) => {
-      const hits = list(coll).filter(x => inScope(x.asset)).map(x => ({ x, s: scoreFields([[fnorm(x[title]), 8, true], [fnorm(assetName(x.asset)), 3], [fnorm(more(x)), 1]], words) })).filter(h => h.s).sort((p, q) => q.s - p.s).slice(0, 5);
-      if (hits.length) groups.push([label, hits.map(({ x }) => ({ kind: coll, id: x.id, html: `<span class="glyph">${glyph}</span><span class="t"><span class="nm">${hl(x[title], words)}</span><span class="sub">${esc(sub(x))}</span></span>` }))]);
+    const other = (coll, label, glyph, title, sub, more) => { // more(x): the other texts it can be found by, in the order a snippet is taken from
+      const hits = realFirst(list(coll).filter(x => inScope(x.asset)).map(x => ({ x, ...scoreFields([[fnorm(x[title]), 8, true], [fnorm(assetName(x.asset)), 3], [fnorm(more(x).join(' ')), 1]], words) })).filter(h => h.s)).sort((p, q) => q.s - p.s).slice(0, 5);
+      const edits = ['todos', 'schedule', 'log'].includes(coll); // these open their page; Shift+Enter edits them in place
+      if (hits.length) groups.push([label, hits.map(({ x }) => {
+        const miss = words.filter(w => !wordScore(fnorm(x[title]), w, true) && !wordScore(fnorm(sub(x)), w, false)); const why = whyMatched([...more(x).map(plainText), ...more(x)], miss); // raw last: a word only in a link's address
+        return { kind: coll, id: x.id, go: 'open', alt: edits ? 'edit' : '', html: `<span class="glyph">${glyph}</span><span class="t"><span class="nm">${hl(x[title], words, true)}</span><span class="sub">${hl(sub(x), words)}</span>${whyLine(why, words)}</span><span class="go">Open</span>` };
+      }), hits[0].s]);
     };
-    other('todos', 'To-dos', '☐', 'name', x => [x.status, assetName(x.asset), x.due && `due ${fmtDate(x.due)}`].filter(Boolean).join(' · '), x => `${x.notes || ''} ${x.area || ''}`);
-    other('schedule', 'Schedule', '↻', 'task', x => [assetName(x.asset), intervalText(x), x.nextDue && `next ${fmtDate(x.nextDue)}`].filter(Boolean).join(' · '), x => `${x.notes || ''} ${x.area || ''}`);
-    other('log', 'Log', '✓', 'item', x => [fmtDate(x.date), assetName(x.asset), x.cost ? money(x.cost) : ''].filter(Boolean).join(' · '), x => `${x.notes || ''} ${x.area || ''} ${x.doneBy || ''}`);
+    other('todos', 'To-dos', '☐', 'name', x => [x.status, assetName(x.asset), x.due && `due ${fmtDate(x.due)}`].filter(Boolean).join(' · '), x => [x.notes, x.area]);
+    other('schedule', 'Schedule', '↻', 'task', x => [assetName(x.asset), intervalText(x), x.nextDue && `next ${fmtDate(x.nextDue)}`].filter(Boolean).join(' · '), x => [x.notes, x.area]);
+    other('log', 'Log', '✓', 'item', x => [fmtDate(x.date), assetName(x.asset), x.cost ? money(x.cost) : ''].filter(Boolean).join(' · '), x => [x.notes, x.area, x.doneBy]);
     if (!scope) {
-      other('pages', 'Pages', '¶', 'title', x => x.area || 'Page', x => x.body || '');
-      other('projects', 'Projects', '◆', 'name', x => [x.status, x.summary].filter(Boolean).join(' · '), x => `${x.summary || ''} ${x.tags || ''} ${x.body || ''}`);
+      other('pages', 'Pages', '¶', 'title', x => x.area || 'Page', x => [x.body]);
+      other('projects', 'Projects', '◆', 'name', x => [x.status, x.summary].filter(Boolean).join(' · '), x => [x.summary, x.tags, x.body]);
     }
+    // Rooms stay on top (so the first row is a room and Tab looks inside it), and so do the things of the room searched in;
+    // the other groups follow by their best match, ties in the order things, actions, go to, to-dos, schedule, log, pages, projects
+    groups.sort((x, y) => !!y[3] - !!x[3] || y[2] - x[2]);
   }
   return { groups, rooms, words };
 }
@@ -1737,6 +3706,14 @@ function renderFinder() {
   $('#finder-q').setAttribute('aria-activedescendant', finder.items.length ? `fr-${finder.sel}` : '');
   $('#finder-q').placeholder = sc ? `Search ${sc.name}…` : 'Find a thing, a part number, a room…';
   const cur = $(`#fr-${finder.sel}`); if (cur) cur.scrollIntoView({ block: 'nearest' });
+  finderFoot();
+}
+// the footer says what Enter, Shift+Enter and Tab do for the selected row
+function finderFoot() {
+  const it = finder.items[finder.sel];
+  $('#finder-enter').hidden = !it; $('#finder-enter b').textContent = it ? it.go : '';
+  $('#finder-alt').hidden = !it || !it.alt; $('#finder-alt b').textContent = it && it.alt || '';
+  $('#finder-tab').hidden = !it || it.kind !== 'room';
 }
 function openFinder(scope) {
   const d = $('#finder'); if (!state.user) return;
@@ -1744,20 +3721,26 @@ function openFinder(scope) {
   finder.scope = scope !== undefined ? scope : pin ? `${mapState.floor}|${pin.dataset.focus}` : null;
   finder.sel = 0; renderFinder();
   if (!d.open) d.showModal();
+  $('#finder-results').scrollTop = 0; // the first row is selected: scrolled while closed (renderFinder cannot), the list would hide it
   const q = $('#finder-q'); q.value = finder.q; q.focus(); q.select();
 }
 function goMap() { if (state.route.view === 'map') render(); else location.hash = '#/map'; }
 function finderGo(it, alt = false) {
   if (!it) return; $('#finder').close(); finder.q = '';
+  if (it.run) { // a command palette row (finderActions) leaves an open editor or picker: unsaved changes ask first, as its Cancel does
+    const ed = $('#editor'); if (ed.open) { if (holdEditor()) return; ed.close(); } if ($('#picker').open) $('#picker').close();
+    it.run(); return;
+  }
   if (it.kind === 'asset') {
     const a = store.assets[it.id]; const carrier = a && (hostOf(a) || (a.map ? a : null));
     const there = carrier && resolvePlaced(carrier.map.floor).some(p => !p.lost && p.a.id === carrier.id);
     if (alt || !there) { location.hash = `#/assets/${it.id}`; return; }
-    Object.assign(mapState, { floor: carrier.map.floor, mode: 'view', sel: it.id, focusAsset: it.id, cam: null, placing: null, tool: null }); goMap();
+    Object.assign(mapState, { floor: carrier.map.floor, mode: 'view', sel: it.id, focusAsset: it.id, cam: null, placing: null, tool: null, cardKey: 'card' }); goMap(); // cardKey: focus goes into the card, as from map-show
   } else if (it.kind === 'room') { const [floor, ...k] = it.id.split('|'); Object.assign(mapState, { floor, mode: 'view', focus: k.join('|'), sel: null, cam: null, placing: null, tool: null }); goMap(); }
   else if (it.kind === 'pages') { const p = store.pages[it.id]; location.hash = `#/pages/${p.slug || slugify(p.title)}`; }
   else if (it.kind === 'projects') location.hash = `#/projects/${it.id}`;
-  else openEditor(it.kind, store[it.kind][it.id]);
+  else if (alt && store[it.kind][it.id]) openEditor(it.kind, store[it.kind][it.id]); // a to-do, task or log entry: Shift+Enter edits it in place
+  else location.hash = `#/${it.kind}/${it.id}`;
 }
 const finderMove = d => { const n = finder.items.length; if (n) { finder.sel = (finder.sel + d + n) % n; renderFinder(); } };
 const finderScope = key => { finder.scope = key; finder.q = $('#finder-q').value = ''; finder.sel = 0; renderFinder(); $('#finder-q').focus(); };
@@ -1779,18 +3762,18 @@ $('#finder').addEventListener('click', e => {
 });
 $('#finder-results').addEventListener('pointermove', e => {
   const li = e.target.closest('[data-i]'); if (!li || Number(li.dataset.i) === finder.sel) return;
-  finder.sel = Number(li.dataset.i); $('#finder-results').querySelectorAll('[aria-selected="true"]').forEach(x => x.setAttribute('aria-selected', 'false')); li.setAttribute('aria-selected', 'true'); $('#finder-q').setAttribute('aria-activedescendant', li.id);
+  finder.sel = Number(li.dataset.i); $('#finder-results').querySelectorAll('[aria-selected="true"]').forEach(x => x.setAttribute('aria-selected', 'false')); li.setAttribute('aria-selected', 'true'); $('#finder-q').setAttribute('aria-activedescendant', li.id); finderFoot();
 });
 document.addEventListener('keydown', e => {
-  const typing = /input|textarea|select/i.test(e.target.tagName) || e.target.isContentEditable;
-  if ((e.key === 'k' && (e.ctrlKey || e.metaKey)) || (e.key === '/' && !typing && !$('#editor').open && !$('#picker').open)) { if (!state.user) return; e.preventDefault(); if ($('#finder').open) $('#finder-q').select(); else openFinder(); }
+  const typing = typingIn(e.target);
+  if ((e.key === 'k' && (e.ctrlKey || e.metaKey)) || (e.key === '/' && !typing && !$('#editor').open && !$('#picker').open)) { if (!state.user) return; e.preventDefault(); if ($('#finder').open) $('#finder-q').select(); else if (!document.querySelector('dialog[open]')) openFinder(); } // not over the editor (its unsaved-changes question) or the New picker: a pick would land under them
 });
 document.addEventListener('click', e => { const b = e.target.closest('[data-action="find"]'); if (b) openFinder(); });
 
 $('#landing-signin').addEventListener('click', signIn);
-$('#signout').addEventListener('click', () => signOut(auth));
 $('#new-btn').addEventListener('click', openPicker);
-try { const t = localStorage.getItem('hb.theme'); if (t) document.documentElement.dataset.theme = t; } catch {}
+$('#fab').addEventListener('click', openPicker);
+syncThemeColor(); // the saved theme itself was set by index.html's inline script, before the boot wordmark painted
 
 window.HB = { state, store, render, save, SCHEMA }; // handy in the console
 render();

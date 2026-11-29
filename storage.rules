@@ -1,0 +1,31 @@
+rules_version = '2';
+// BEFORE DEPLOYING: the Firebase project (trailhead-almanac) is shared with Trailhead Almanac, see the top of firestore.rules.
+// Deploying this file replaces the rules of the WHOLE Storage bucket, for both apps. If Trailhead Almanac keeps anything in
+// Storage, add the rules it needs below first; anything not matched here is refused.
+//
+// Home Base: photos, receipts and manuals attached to records (app.js, "Files"). Each object sits at
+// users/{owner uid}/files/{collection}/{doc id}/{time}-{name}, beside the Firestore layout users/{uid}/{collection}/{id}.
+// Only Google accounts on the household access list (/access/{email} in Firestore, owner: that uid) may read, add or delete
+// them: the household() check of firestore.rules, read across services with firestore.get(). The first deploy asks to let
+// Storage read Firestore; allow it, or every request here is refused.
+// The app shows files through download URLs (getDownloadURL), which carry their own token and are not checked here; it keeps
+// them only in the household's Firestore records.
+service firebase.storage {
+  match /b/{bucket}/o {
+    function household(uid) {
+      return request.auth != null && request.auth.token.email != null
+        && firestore.get(/databases/(default)/documents/access/$(request.auth.token.email.lower())).data.owner == uid;
+    }
+    // Keep in step with FILE_MAX and FILE_OK in app.js: up to 25 MB; photos, PDF, plain text and office documents. Not SVG,
+    // which can carry script that runs when the file is opened.
+    function allowedFile() {
+      return request.resource.size > 0 && request.resource.size <= 25 * 1024 * 1024
+        && request.resource.contentType.matches('image/(jpeg|png|gif|webp|avif|bmp|heic|heif|tiff)|application/pdf|text/(plain|markdown|csv|rtf)|application/(rtf|msword|vnd[.]ms-(excel|powerpoint)|vnd[.]openxmlformats-officedocument[.].+|vnd[.]oasis[.]opendocument[.].+)');
+    }
+    match /users/{uid}/files/{allPaths=**} {
+      allow read, delete: if household(uid);
+      allow create: if household(uid) && allowedFile();
+      allow update: if false; // written once: every upload gets a new path
+    }
+  }
+}

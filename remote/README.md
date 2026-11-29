@@ -1,6 +1,6 @@
 # Home Base remote MCP server
 
-A Cloudflare Worker that serves the Home Base logbook over MCP (Streamable HTTP) so Claude can use it from the phone app, claude.ai and Claude Code on any machine. It is the OAuth server for those clients, signs people in with Google, and admits only Google accounts on the Firestore household list (`access/{email}`). The tools are the same as the local server in `../tools` (`status`, `list`, `get`, `add`, `update`, `remove`, `log_work`, `complete_task`, `add_todo`, `add_asset`, `add_schedule`, `place_on_map`, `map`, `household`); `src/lib.ts` is a port of `../tools/lib.mjs`, so keep the two in step.
+A Cloudflare Worker that serves the Home Base logbook over MCP (Streamable HTTP) so Claude can use it from the phone app, claude.ai and Claude Code on any machine. It is the OAuth server for those clients, signs people in with Google, and admits only Google accounts on the Firestore household list (`access/{email}`). The tools are the same as the local server in `../tools` (`status`, `list`, `get`, `add`, `update`, `remove`, `log_work`, `complete_task`, `odometer`, `add_todo`, `add_asset`, `add_schedule`, `place_on_map`, `map`, `household`); `src/lib.ts` is a port of `../tools/lib.mjs`, so keep the two in step.
 
 - Worker: `https://homebase-mcp.dhumphre.workers.dev`
 - MCP endpoint: `https://homebase-mcp.dhumphre.workers.dev/mcp`
