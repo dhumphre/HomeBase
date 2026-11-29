@@ -736,12 +736,15 @@ function homeModel() {
 }
 
 // The checkbox sits in a label (.tick) that grows to a 44 px target on a phone without moving anything; the priority is a word, not a
-// colour alone; on a phone the chips and due date (.tmeta) stack in at most half the row so the name is never squeezed to a word.
+// colour alone.
 function todoRow(t) {
   const [lbl, cls] = t.due ? dueLabel(t.due) : ['', 'm'];
   const pri = Object.hasOwn(PRI, t.priority) ? `<span class="chip ${t.priority}" title="${esc(t.priority)} priority">${esc(t.priority)}<span class="vh"> priority</span></span>` : '';
-  return `<li class="${t.status === 'done' ? 'done' : ''}"><label class="tick"><input type="checkbox" data-action="toggle-todo" data-id="${t.id}" data-keep-focus="todo:${t.id}" ${t.status === 'done' ? 'checked' : ''} aria-label="Mark done: ${esc(t.name)}"></label>
-    <a class="t" href="#/todos/${t.id}">${esc(t.name)}<span class="sub">${esc(assetName(t.asset) || t.area || '')}</span></a><span class="tmeta">${pri}${t.status === 'waiting' || t.status === 'doing' ? chip(t.status) : ''}<span class="${cls}">${lbl}</span></span></li>`;
+  const st = t.status === 'waiting' || t.status === 'doing' ? chip(t.status) : '', where = assetName(t.asset) || t.area || '';
+  // The name has the row's whole width and wraps, so a narrow card shows all of it; priority, status, when it is due and what it is
+  // for go on the line under it.
+  return `<li class="todo${t.status === 'done' ? ' done' : ''}"><label class="tick"><input type="checkbox" data-action="toggle-todo" data-id="${t.id}" data-keep-focus="todo:${t.id}" ${t.status === 'done' ? 'checked' : ''} aria-label="Mark done: ${esc(t.name)}"></label>
+    <a class="t" href="#/todos/${t.id}"><span class="nm">${esc(t.name)}</span>${pri || st || lbl || where ? `<span class="sub">${pri}${st}${lbl ? `<span class="${cls}">${lbl}</span>` : ''}${where ? `<span class="where">${esc(where)}</span>` : ''}</span>` : ''}</a></li>`;
 }
 // Open to-dos, most pressing first: high, medium, then low or none; within a priority the soonest due (undated last), then by name.
 const PRI = { high: 0, medium: 1, low: 2 }, priRank = p => Object.hasOwn(PRI, p) ? PRI[p] : 2;

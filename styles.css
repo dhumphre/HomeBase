@@ -241,8 +241,14 @@ h1, h2, h3 { font-family: var(--display); font-weight: 600; letter-spacing: -.01
 .rows input[type="checkbox"] { width: 18px; height: 18px; accent-color: var(--accent); margin: 0; flex: none; }
 .rows .tick { display: flex; flex: none; cursor: pointer; -webkit-tap-highlight-color: transparent; } /* a to-do's checkbox: just the box with a mouse */
 @media (max-width: 760px), (pointer: coarse) { .rows .tick { width: 44px; height: 44px; margin: -13px; align-items: center; justify-content: center; } } /* a 44 px target on a phone; the negative margins keep the row as it was */
-.rows .tmeta { display: contents; } /* a to-do's priority, status and due date: plain items of the row */
-@media (max-width: 760px) { .rows .tmeta { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 4px; max-width: 50%; } .rows .tmeta > :last-child:not(:empty) { flex-basis: 100%; text-align: right; } } /* on a phone the chips share a line and the date goes under them, so the name keeps the rest */
+/* A to-do: the name wraps across the row's width, and its priority, status, due date and asset share the line under it */
+.rows li.todo { align-items: flex-start; }
+.rows li.todo .tick { margin-top: 1px; } /* level with the name's first line */
+@media (max-width: 760px), (pointer: coarse) { .rows li.todo .tick { margin-top: -12px; } } /* the 44 px target's negative margin, one px lower */
+.rows li.todo .t { white-space: normal; overflow-wrap: anywhere; line-height: 1.3; }
+.rows li.todo .sub { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 8px; margin-top: 4px; white-space: normal; }
+.rows li.todo .sub .chip { padding: 1px 7px; font-size: 11px; }
+.rows li.todo .sub .where { min-width: 0; overflow-wrap: anywhere; }
 .rows li.done .t { color: var(--ink-3); text-decoration: line-through; }
 
 .table { width: 100%; border-collapse: collapse; font-size: 14px; }
