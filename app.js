@@ -673,6 +673,15 @@ const chip = (v, cls = '') => v ? `<span class="chip ${cls || String(v).toLowerC
 const assetLink = id => id && store.assets[id] ? `<a href="#/assets/${id}">${esc(assetName(id))}</a>` : '';
 
 // ----- home
+// Home's cards are told apart before a heading is read: each header carries a line icon in a hue of its own (styles.css .card.hc),
+// the section's own icon from the nav where it has one. Due soon takes its hue from what it holds (overdue, due, or neither).
+const HC_ICO = {
+  setup: '<circle cx="12" cy="12" r="8" stroke-dasharray="2.6 3.2"/><path d="M12 8.8v6.4M8.8 12h6.4"/>', // a slot still to fill
+  aging: '<path d="M7 4h10M7 20h10M8.5 4v2.5c0 2.6 3.5 3.4 3.5 5.5s-3.5 2.9-3.5 5.5V20M15.5 4v2.5c0 2.6-3.5 3.4-3.5 5.5s3.5 2.9 3.5 5.5V20"/>' // an hourglass
+};
+const hcHead = (ico, title, more = '') => `<header><span class="hc-ico"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true">${HC_ICO[ico] || NAV_ICO[ico]}</svg></span><h2>${title}</h2>${more}</header>`;
+// A log entry's date as a calendar leaf at the head of its row: the month over the day, the full date on hover.
+const dateStub = s => { const d = parseDate(s); return d ? `<span class="when" title="${esc(d.toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' }))}"><i>${esc(d.toLocaleDateString(undefined, { month: 'short' }))}</i><b>${d.getDate()}</b></span>` : `<span class="when"><b>–</b></span>`; };
 function home() {
   const sched = list('schedule').map(s => ({ s, eff: dueInfo(s).eff })).filter(x => x.eff != null).sort((a, b) => a.eff - b.eff);
   const due = sched.filter(x => x.eff <= 30).map(x => x.s);
@@ -696,23 +705,23 @@ function home() {
       <a class="tile" href="#/log?"><div class="n">${list('log').filter(l => { const n = daysUntil(l.date); return n != null && n >= -90; }).length}</div><div class="l">logged, 90 days</div></a>
     </div>
     <div class="grid">
-      <section class="card"><header><h2>Due soon</h2><a class="more" href="#/schedule?">all</a></header>
-        ${due.length ? `<ul class="rows wrap">${due.map(s => { const [lbl, cls] = dueText(s); const where = assetName(s.asset) || s.area || ''; return `<li><a class="t" href="#/schedule/${s.id}">${esc(s.task)}<span class="sub"><span class="${cls}">${lbl}</span>${where ? ` · ${esc(where)}` : ''}</span></a>${doneBtn(s)}</li>`; }).join('')}</ul>` : `<div class="empty">Nothing due in the next month.</div>`}
+      <section class="card hc k-due ${overdue ? 'over' : due.length ? 'soon' : ''}">${hcHead('schedule', 'Due soon', '<a class="more" href="#/schedule?">all</a>')}
+        ${due.length ? `<ul class="rows wrap">${due.map(s => { const [lbl, cls] = dueText(s); const where = assetName(s.asset) || s.area || ''; return `<li class="${/\bover\b/.test(cls) ? 'over' : /\bdue\b/.test(cls) ? 'soon' : ''}"><a class="t" href="#/schedule/${s.id}">${esc(s.task)}<span class="sub"><span class="${cls}">${lbl}</span>${where ? ` · ${esc(where)}` : ''}</span></a>${doneBtn(s)}</li>`; }).join('')}</ul>` : `<div class="empty">Nothing due in the next month.</div>`}
         ${seasonLine()}
       </section>
       ${setupCard()}
-      <section class="card"><header><h2>Open to-dos</h2><a class="more" href="#/todos?">all</a></header>
+      <section class="card hc k-todos">${hcHead('todos', 'Open to-dos', '<a class="more" href="#/todos?">all</a>')}
         ${todos.length ? `<ul class="rows">${todos.map(todoRow).join('')}</ul>` : `<div class="empty">No open to-dos.</div>`}
       </section>
-      <section class="card"><header><h2>Recent work</h2><a class="more" href="#/log?">all</a></header>
-        ${recent.length ? `<ul class="rows">${recent.map(l => `<li><a class="t" href="#/log/${l.id}">${esc(l.item)}<span class="sub">${esc(assetName(l.asset) || l.area || '')}${l.cost ? ' · ' + money(l.cost) : ''}</span></a><span class="m">${fmtDate(l.date)}</span></li>`).join('')}</ul>` : `<div class="empty">No work logged yet.</div>`}
+      <section class="card hc k-log">${hcHead('log', 'Recent work', '<a class="more" href="#/log?">all</a>')}
+        ${recent.length ? `<ul class="rows">${recent.map(l => `<li>${dateStub(l.date)}<a class="t" href="#/log/${l.id}">${esc(l.item)}<span class="sub">${esc(assetName(l.asset) || l.area || '')}${l.cost ? ' · ' + money(l.cost) : ''}</span></a></li>`).join('')}</ul>` : `<div class="empty">No work logged yet.</div>`}
       </section>
-      <section class="card"><header><h2>Projects</h2><a class="more" href="#/projects">all</a></header>
+      <section class="card hc k-projects">${hcHead('projects', 'Projects', '<a class="more" href="#/projects">all</a>')}
         ${projects.length ? `<ul class="rows">${projects.map(p => `<li><a class="t" href="#/projects/${p.id}">${esc(p.name)}<span class="sub">${esc(p.summary || '')}</span></a>${chip(p.status)}${p.liveUrl ? `<a class="m" href="${esc(p.liveUrl)}" target="_blank" rel="noopener">open ↗</a>` : ''}</li>`).join('')}</ul>` : `<div class="empty">No live projects.</div>`}
       </section>
-      ${(() => { const aging = list('assets').map(a => ({ a, lf: lifespan(a) })).filter(x => x.lf && x.lf.pct >= .7).sort((x, y) => y.lf.pct - x.lf.pct).slice(0, 6); return aging.length ? `<section class="card"><header><h2>Getting on in years</h2><a class="more" href="#/assets">assets</a></header>
+      ${(() => { const aging = list('assets').map(a => ({ a, lf: lifespan(a) })).filter(x => x.lf && x.lf.pct >= .7).sort((x, y) => y.lf.pct - x.lf.pct).slice(0, 6); return aging.length ? `<section class="card hc k-aging">${hcHead('aging', 'Getting on in years', '<a class="more" href="#/assets">assets</a>')}
         <ul class="rows">${aging.map(({ a, lf }) => `<li><a class="t" href="#/assets/${a.id}">${esc(a.name)}<span class="sub">${esc(a.make || a.type || '')}</span>${lifeBar(lf)}</a><span class="m ${lf.pct >= 1 ? 'due' : ''}">${lf.pct >= 1 ? 'past typical life' : `${lf.age.years} of ~${lf.years} yrs`}</span></li>`).join('')}</ul></section>` : ''; })()}
-      <section class="card"><header><h2>Recently edited pages</h2><a class="more" href="#/pages?">all</a></header>
+      <section class="card hc k-pages">${hcHead('pages', 'Recently edited pages', '<a class="more" href="#/pages?">all</a>')}
         ${pages.length ? `<ul class="rows">${pages.map(p => `<li><a class="t" href="#/pages/${p.slug}">${esc(p.title)}</a>${chip(p.area)}<span class="m">${new Date(p.updated).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</span></li>`).join('')}</ul>` : `<div class="empty">No pages yet. Pages are free-form notes: a house overview, a car's quirks, a contractor list.</div>`}
       </section>
     </div>`;
@@ -739,7 +748,7 @@ function setupCard() {
   };
   const all = [...[...cars].sort((p, q) => assetName(p[0]).localeCompare(assetName(q[0]))).map(odoRow), ...rows.sort((p, q) => (KIND[p.kind] - KIND[q.kind]) || name(p.s).localeCompare(name(q.s))).map(taskRow)];
   if (!all.length) return '';
-  return `<section class="card setup"><header><h2>Needs setup</h2><span class="more">${all.length}</span></header>
+  return `<section class="card hc k-setup setup">${hcHead('setup', 'Needs setup', `<span class="more">${all.length}</span>`)}
     <ul class="rows wrap">${all.slice(0, 6).join('')}</ul>
     ${all.length > 6 ? `<details class="setup-more" data-keep="home-setup"><summary>${all.length - 6} more</summary><ul class="rows wrap">${all.slice(6).join('')}</ul></details>` : ''}</section>`;
 }

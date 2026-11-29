@@ -200,6 +200,28 @@ h1, h2, h3 { font-family: var(--display); font-weight: 600; letter-spacing: -.01
 .card > header h2 { font-size: 15px; font-weight: 600; }
 .card > header .more { margin-left: auto; font-family: var(--mono); font-size: 12px; }
 .card .empty { padding: 18px 16px; color: var(--ink-3); font-size: 13.5px; }
+/* Home's cards (.hc): a line icon on a tinted badge and a faint wash of the same hue across the header, one hue per card, so
+   each is told apart at a glance. --k is the hue's ink, --k-soft its tint. Due soon is red, amber or moss by what it holds. */
+.card.hc { --k: var(--ink-2); --k-soft: var(--surface-2); }
+.card.k-due, .card.k-todos { --k: var(--accent-ink); --k-soft: var(--accent-soft); }
+.card.k-due.soon, .card.k-setup { --k: var(--amber); --k-soft: var(--amber-soft); }
+.card.k-due.over { --k: var(--danger); --k-soft: var(--danger-soft); }
+.card.k-log { --k: var(--blue-ink); --k-soft: var(--blue-soft); }
+.card.k-projects { --k: var(--purple-ink); --k-soft: var(--purple-soft); }
+.card.k-aging { --k: var(--brown-ink); --k-soft: var(--brown-soft); }
+.card.hc > header { padding-block: 10px; border-radius: calc(var(--radius) - 1px) calc(var(--radius) - 1px) 0 0; border-bottom-color: color-mix(in srgb, var(--k) 16%, var(--rule-2)); background: linear-gradient(100deg, color-mix(in srgb, var(--k-soft) 62%, var(--surface)), var(--surface) 78%); } /* 10 + 26 + 10: the skeleton header's 46 px */
+.hc-ico { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border-radius: 7px; background: color-mix(in srgb, var(--k) 15%, var(--k-soft)); color: var(--k); }
+.hc-ico .ni { width: 16px; height: 16px; stroke-width: 1.9; }
+.card.k-setup .hc-ico { background: none; box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--k) 55%, transparent); } /* an outline, not a fill: nothing here is set yet */
+.card.k-setup > header .more { min-width: 22px; padding: 1px 7px; border-radius: 9px; text-align: center; background: var(--k-soft); color: var(--brown-ink); }
+/* Due soon: a status edge down each row, so the overdue run and the merely due are seen without reading the labels */
+.k-due .rows li.over { box-shadow: inset 3px 0 0 var(--danger); }
+.k-due .rows li.soon { box-shadow: inset 3px 0 0 color-mix(in srgb, var(--amber) 70%, transparent); }
+.k-due > .rows:last-child > li:last-child { border-radius: 0 0 calc(var(--radius) - 1px) calc(var(--radius) - 1px); }
+/* Recent work: the date leads as a calendar leaf (dateStub), the way a logbook's margin does */
+.k-log .rows .when { flex: none; display: grid; justify-items: center; align-content: center; width: 40px; height: 40px; border-radius: 7px; background: color-mix(in srgb, var(--k-soft) 70%, var(--surface)); color: var(--k); line-height: 1; }
+.k-log .rows .when i { font: 500 9.5px var(--mono); letter-spacing: .08em; text-transform: uppercase; }
+.k-log .rows .when b { margin-top: 3px; font: 600 16px var(--display); color: var(--ink); font-variant-numeric: tabular-nums; }
 .rows { list-style: none; margin: 0; padding: 0; }
 .rows li { display: flex; align-items: center; gap: 12px; padding: 10px 16px; border-top: 1px solid var(--rule-2); min-width: 0; }
 .rows li:first-child { border-top: 0; }
