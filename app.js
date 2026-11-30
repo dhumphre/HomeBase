@@ -1704,7 +1704,6 @@ function helpHome() {
       ${helpCard('Cars', `<p>A car task can repeat by months, by miles, or both, and comes due at whichever is first. Home Base estimates the miles from your odometer readings, so add one now and then. To get estimates, a task needs its <b>Last done at (mi)</b>.</p>`)}
       ${helpCard('Finding things', `<p>Press <kbd>Ctrl</kbd> <kbd>K</kbd> (<kbd>⌘</kbd> <kbd>K</kbd> on a Mac), or use Search, to look through everything. <kbd>?</kbd> lists every keyboard shortcut.</p>`)}
       ${helpCard('Offline, undo and backup', `<p>With no signal the logbook still opens, and your changes sync when you are back online. Uploading files needs a connection.</p><p>After a delete, the message at the bottom offers <b>Undo</b> for a few seconds. For a lasting copy, use <b>Export JSON</b> in <a href="#/settings">Settings</a>; it does not include the attached photos and files themselves.</p>`)}
-      ${helpCard('Who can see it', `<p>Only the Google accounts on this logbook’s access list can open it, and everyone on the list can edit everything. To add or remove someone, <a href="#/help/connect">connect an agent</a> and ask it, for example “add sam@example.com to my Home Base household”.</p><p>The person who runs this site administers its database, so they could technically read any logbook kept here.</p>`)}
     </div>`;
 }
 function helpConnect() {
