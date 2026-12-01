@@ -9,19 +9,20 @@ import { initializeApp, cert } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
 
-export const COLLS = ['assets', 'log', 'schedule', 'todos', 'projects', 'pages', 'spices'];
-export const TITLE = { assets: 'name', log: 'item', schedule: 'task', todos: 'name', projects: 'name', pages: 'title', spices: 'name' };
+export const COLLS = ['assets', 'log', 'schedule', 'todos', 'projects', 'pages', 'spices', 'meds'];
+export const TITLE = { assets: 'name', log: 'item', schedule: 'task', todos: 'name', projects: 'name', pages: 'title', spices: 'name', meds: 'name' };
 // Every field the site (app.js SCHEMA and its writes) and the tools read or write, per collection; id, created and updated are the server's.
 // The add and update tools refuse any other key, so a misspelt field (lastDoneMiles for lastMiles) cannot land where nothing reads it.
 // files: the site's attachments on assets, log entries, to-dos and projects, each { name, path, url, type, size, added }, the file
 // itself an object at path in Firebase Storage (the tools leave those objects alone). Keep identical to FIELDS in remote/src/lib.ts.
 export const FIELDS = {
-  assets: ['name', 'area', 'type', 'make', 'serial', 'year', 'color', 'purchased', 'life', 'odometer', 'odometerOn', 'specs', 'contact', 'manual', 'notes', 'map', 'parent', 'files'],
+  assets: ['name', 'area', 'type', 'make', 'serial', 'year', 'color', 'purchased', 'life', 'odometer', 'odometerOn', 'specs', 'contact', 'manual', 'notes', 'map', 'parent', 'files', 'born', 'sex', 'weight', 'coat', 'chip'], // the last five are a pet's (area Pets)
   log: ['item', 'date', 'area', 'asset', 'cost', 'doneBy', 'mileage', 'notes', 'schedule', 'files'],
   schedule: ['task', 'area', 'asset', 'every', 'unit', 'everyMiles', 'lastMiles', 'nextDue', 'lastDone', 'season', 'notes'],
   todos: ['name', 'status', 'priority', 'due', 'area', 'asset', 'notes', 'doneOn', 'files'],
   projects: ['name', 'status', 'started', 'liveUrl', 'repo', 'services', 'tags', 'summary', 'body', 'files'],
   pages: ['title', 'area', 'body', 'slug'],
+  meds: ['name', 'asset', 'dose', 'freq', 'reason', 'started', 'until', 'refill', 'by', 'notes', 'files'], // what a pet takes; asset is the pet's id, current until its until date passes
   spices: ['name', 'category', 'where', 'stock', 'bestBy', 'bought', 'notes'], // a jar; the site works its status out from bestBy, or bought plus the category's shelf life
 };
 export const SERVER_FIELDS = ['id', 'created', 'updated'];

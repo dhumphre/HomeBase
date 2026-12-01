@@ -526,6 +526,9 @@ dialog::backdrop { background: rgba(10, 14, 12, .45); backdrop-filter: blur(2px)
 .fset legend::after { content: ''; flex: 1; border-top: 1px solid var(--rule); }
 .field label.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } /* the only field under its heading: named by the heading on screen */
 .fields:not(.car) .car-only { display: none; }
+.fields:not(.pet) .pet-only { display: none; }
+/* a pet's finished medications, folded under the current ones */
+.meds-past { margin-top: 10px; } .meds-past > summary { cursor: pointer; color: var(--ink-2); font-size: 14px; margin-bottom: 8px; } .meds-past > summary:hover { color: var(--accent-ink); }
 .field label { font-family: var(--mono); font-size: 11.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); }
 .field label.btn { font-family: inherit; font-size: inherit; text-transform: none; letter-spacing: 0; color: var(--ink); } /* a label that is a button (Upload) looks like the buttons beside it, not like a field's caption */
 .field label.btn.small { font-size: 13.5px; }
@@ -769,7 +772,7 @@ a.tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .map-wrap.iso .door .sill { fill: var(--bp-door); stroke: none; }
 .map-wrap.plan .door.wide .sill { stroke-width: 2; }
 /* the cats: each piece takes its colour from the cat (--fur, --mark, --bib…), shaded by which way the face looks */
-.cat { pointer-events: none; }
+.cat { pointer-events: none; } .cat.pet { pointer-events: auto; cursor: pointer; } /* a pet with a page: a click opens its card */
 .cat polygon { --c: var(--fur); stroke: rgba(11,26,46,.3); stroke-width: .4; stroke-linejoin: round; }
 .cat .mark { --c: var(--mark); } .cat .mark2 { --c: var(--mark2); } .cat .bib { --c: var(--bib); } .cat .paw { --c: var(--paw); }
 .cat .ft { fill: color-mix(in srgb, var(--c) 92%, #fff); } .cat .fx { fill: color-mix(in srgb, var(--c) 86%, #0b1a2e); } .cat .fy { fill: color-mix(in srgb, var(--c) 70%, #0b1a2e); }

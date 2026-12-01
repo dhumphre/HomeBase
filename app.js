@@ -75,7 +75,20 @@ if (!navigator.onLine) setOffline(true);
 if ('serviceWorker' in navigator) addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(e => console.warn('Service worker not registered:', e.message)));
 
 // ---------------------------------------------------------------- schema
-const AREAS = ['House', 'Car', 'Yard', 'Other'];
+const AREAS = ['House', 'Car', 'Yard', 'Pets', 'Other'];
+// A cat's coat: what it is called on the pet's page, and how the map draws it (catSvg). pat is the marking, size how big it stands.
+const COATS = {
+  'Brown tabby': { pat: 'tabby', size: 1, tail: 'fur', fur: '#8c7b66', mark: '#4d4338', mark2: '#4d4338', bib: '#bfae93', paw: '#8c7b66', eye: '#a9d68f' },
+  'Brown tabby, long hair': { pat: 'tabby', size: 1.16, tail: 'fur', fur: '#8c7b66', mark: '#4d4338', mark2: '#4d4338', bib: '#bfae93', paw: '#8c7b66', eye: '#a9d68f' },
+  'Grey tabby': { pat: 'tabby', size: 1, tail: 'fur', fur: '#8f949b', mark: '#4b4f56', mark2: '#4b4f56', bib: '#c3c7cc', paw: '#8f949b', eye: '#a9d68f' },
+  'Orange tabby': { pat: 'tabby', size: 1, tail: 'fur', fur: '#dc9a52', mark: '#b06a2a', mark2: '#b06a2a', bib: '#f3e3cc', paw: '#f3e3cc', eye: '#c9a94a' },
+  'Calico': { pat: 'calico', size: 1, tail: 'mark2', fur: '#f3efe6', mark: '#d98b3f', mark2: '#4f443a', bib: '#f3efe6', paw: '#f3efe6', eye: '#c9a94a' },
+  'Tuxedo': { pat: 'tux', size: 1, tail: 'fur', fur: '#2a2a30', mark: '#2a2a30', mark2: '#2a2a30', bib: '#f1eee7', paw: '#f1eee7', eye: '#d9c95a' },
+  'Black': { pat: 'solid', size: 1, tail: 'fur', fur: '#2a2a30', mark: '#2a2a30', mark2: '#2a2a30', bib: '#2a2a30', paw: '#2a2a30', eye: '#d9c95a' },
+  'White': { pat: 'solid', size: 1, tail: 'fur', fur: '#f3efe6', mark: '#f3efe6', mark2: '#f3efe6', bib: '#f3efe6', paw: '#f3efe6', eye: '#8fc1e0' },
+  'Grey': { pat: 'solid', size: 1, tail: 'fur', fur: '#8f949b', mark: '#8f949b', mark2: '#8f949b', bib: '#8f949b', paw: '#8f949b', eye: '#d9c95a' },
+  'Orange': { pat: 'solid', size: 1, tail: 'fur', fur: '#dc9a52', mark: '#dc9a52', mark2: '#dc9a52', bib: '#f3e3cc', paw: '#dc9a52', eye: '#c9a94a' }
+};
 // Spices: how many years a jar of each kind keeps when it has no printed date. Salt, sugar and pantry items have no such rule and
 // go by the date on the package alone.
 const SPICE_LIFE = { 'Whole Spice': 4, 'Ground Spice': 3, 'Dried Herb': 2, 'Seasoning Blend': 2, 'Oily Seeds': 1 };
@@ -93,6 +106,11 @@ const SCHEMA = {
     { k: 'serial', l: 'Serial / VIN', t: 'text', wide: true, g: 'Reference' },
     { k: 'year', l: 'Year', t: 'number', g: 'Basics' },
     { k: 'color', l: 'Color', t: 'text', ph: 'White, khaki, silver', car: true, g: 'Basics' },
+    { k: 'born', l: 'Born', t: 'date', pet: true, g: 'Basics' },
+    { k: 'sex', l: 'Sex', t: 'select', opts: ['', 'Female', 'Male'], pet: true, g: 'Basics' },
+    { k: 'weight', l: 'Weight', t: 'text', ph: '11.4 lb', pet: true, g: 'Basics' },
+    { k: 'coat', l: 'Coat (a cat with one walks the map)', t: 'select', opts: ['', ...Object.keys(COATS)], pet: true, g: 'Basics' },
+    { k: 'chip', l: 'Microchip', t: 'text', pet: true, wide: true, g: 'Reference' },
     { k: 'purchased', l: 'Purchased', t: 'date', g: 'Purchase and life' },
     { k: 'life', l: 'Typical life (years)', t: 'number', ph: 'blank: typical for its kind', g: 'Purchase and life' },
     { k: 'odometer', l: 'Odometer (mi)', t: 'number', car: true, min: 1, g: 'Purchase and life' },
@@ -107,7 +125,7 @@ const SCHEMA = {
     { k: 'area', l: 'Area', t: 'select', opts: AREAS },
     { k: 'asset', l: 'Asset', t: 'asset', wide: true },
     { k: 'cost', l: 'Cost ($)', t: 'number' },
-    { k: 'doneBy', l: 'Done by', t: 'select', opts: ['Me', 'Contractor', 'Dealer or shop'] },
+    { k: 'doneBy', l: 'Done by', t: 'select', opts: ['Me', 'Contractor', 'Dealer or shop', 'Vet'] },
     { k: 'mileage', l: 'Odometer (mi)', t: 'number', car: true, min: 1 },
     { k: 'notes', l: 'Notes (markdown)', t: 'md', wide: true } ] },
   schedule: { one: 'Scheduled task', many: 'Schedule', title: 'task', blurb: 'Recurring upkeep with a next-due date.', fields: [
@@ -144,6 +162,18 @@ const SCHEMA = {
     { k: 'title', l: 'Title', t: 'text', req: true, wide: true },
     { k: 'area', l: 'Area', t: 'select', opts: ['', ...AREAS, 'Projects'] },
     { k: 'body', l: 'Body (markdown)', t: 'md', wide: true } ] },
+  // One per prescription or supplement a pet is on. Current until its Until date has passed; with none, ongoing.
+  meds: { one: 'Medication', many: 'Medications', title: 'name', blurb: 'Something a pet takes: dose, how often, until when.', fields: [
+    { k: 'name', l: 'Medication', t: 'text', req: true, wide: true },
+    { k: 'asset', l: 'For (pet)', t: 'asset', wide: true },
+    { k: 'dose', l: 'Dose', t: 'text', ph: '50 mg, half a tablet' },
+    { k: 'freq', l: 'How often', t: 'text', ph: 'Twice a day with food' },
+    { k: 'reason', l: 'For what', t: 'text', ph: 'Arthritis, thyroid', wide: true },
+    { k: 'started', l: 'Started', t: 'date' },
+    { k: 'until', l: 'Until (blank: ongoing)', t: 'date' },
+    { k: 'refill', l: 'Refill by', t: 'date' },
+    { k: 'by', l: 'Prescribed by', t: 'text' },
+    { k: 'notes', l: 'Notes (markdown)', t: 'md', wide: true } ] },
   // One per jar. Its status (expired, expiring soon, good) is worked out when shown (spiceState), never saved.
   spices: { one: 'Spice', many: 'Spices', title: 'name', blurb: 'A jar on the rack, with its best-by date.', fields: [
     { k: 'name', l: 'Spice', t: 'text', req: true, wide: true },
@@ -161,6 +191,7 @@ const state = { user: null, owner: null, ready: false, route: { view: 'home', id
 const store = Object.fromEntries(COLLS.map(c => [c, {}]));
 const list = c => Object.values(store[c]);
 const assetName = id => (store.assets[id] || {}).name || '';
+const isPet = a => !!a && a.area === 'Pets' && !a.parent;
 const isCar = a => !!a && a.area === 'Car' && !a.parent; // a wheel set installed in a car is a part of it, not a car
 const pageBySlug = slug => list('pages').find(p => p.slug === slug) || list('pages').find(p => slugify(p.title) === slug); // a renamed page still answers to its title
 
@@ -486,7 +517,7 @@ function render() {
   appEl.dataset.state = 'in'; $('#landing').hidden = true; $('#shell').hidden = false;
   renderNav();
   const { view, id } = state.route;
-  const views = { home, map, log, costs, schedule, todos, assets, spices, projects, pages, settings, help };
+  const views = { home, map, log, costs, schedule, todos, assets, meds, spices, projects, pages, settings, help };
   const fn = views[view] || home;
   const main = $('#main'), html = state.ready || view === 'help' ? fn(id) : skeleton(view, id), kept = keepState(main); // a live update must not wipe what is being typed
   keep.swapping = true; main.innerHTML = html; keep.swapping = false; main.classList.toggle('wide', view === 'map');
@@ -1247,29 +1278,52 @@ function assetDetail(id) {
   const open = list('todos').filter(t => mine.has(t.asset) && t.status !== 'done').sort(todoOrder);
   const spent = history.reduce((s, l) => s + (Number(l.cost) || 0), 0);
   const room = assetRoom(a); const host = a.parent ? store.assets[a.parent] : null; const inside = parts(id); const carrier = hostOf(a); const carrierRoom = carrier && assetRoom(carrier);
-  const props = [['Area', chip(a.area)], ['Installed in', host ? `<a href="#/assets/${host.id}">${esc(host.name)}</a>` : ''], ['Type', esc(a.type)], ['Make / model', esc(a.make)], ['Year', esc(a.year)], ['Color', isCar(a) ? esc(a.color) : ''], ['Purchased', fmtDate(a.purchased)], ['Age', (() => { const age = ageOf(a), lf = lifespan(a); return age ? `${ageText(age)} · ${esc(age.since)}${lf ? `${lifeBar(lf)}<span class="sub">${esc(lf.text)}</span>` : ''}` : ''; })()], ['Contact', esc(a.contact)], ['Manual', a.manual ? `<a href="${esc(a.manual)}" target="_blank" rel="noopener">${/\.pdf(\?|$)/i.test(a.manual) ? 'PDF' : 'open'} ↗</a>` : ''], ['On map', a.map && (room || a.map.x != null) ? `<a href="#/map" data-action="map-goto" data-floor="${esc(a.map.floor)}" data-focus="${esc(room ? roomKey(room) : '')}">${esc(room ? room.name : floorName(a.map.floor))}</a>` : carrier ? `<a href="#/map" data-action="map-goto" data-floor="${esc(carrier.map.floor)}" data-focus="${esc(carrierRoom ? roomKey(carrierRoom) : '')}">with ${esc(carrier.name)}${carrierRoom ? ` in ${esc(carrierRoom.name)}` : ''}</a>` : btn('Place on map', 'map-place', `data-id="${id}"`, 'btn small')], ['Spent', spent ? money(spent) : '']].filter(([, v]) => v);
-  const car = isCar(a);
+  const props = [['Area', chip(a.area)], ['Installed in', host ? `<a href="#/assets/${host.id}">${esc(host.name)}</a>` : ''], ['Type', esc(a.type)], ['Make / model', esc(a.make)], ['Year', esc(a.year)], ['Color', isCar(a) ? esc(a.color) : ''], ['Purchased', fmtDate(a.purchased)], ['Age', (() => { const age = ageOf(a), lf = lifespan(a); return age ? `${ageText(age)} · ${esc(age.since)}${lf ? `${lifeBar(lf)}<span class="sub">${esc(lf.text)}</span>` : ''}` : ''; })()], ['Contact', esc(a.contact)], ['Manual', a.manual ? `<a href="${esc(a.manual)}" target="_blank" rel="noopener">${/\.pdf(\?|$)/i.test(a.manual) ? 'PDF' : 'open'} ↗</a>` : ''], ['On map', isPet(a) ? '' : a.map && (room || a.map.x != null) ? `<a href="#/map" data-action="map-goto" data-floor="${esc(a.map.floor)}" data-focus="${esc(room ? roomKey(room) : '')}">${esc(room ? room.name : floorName(a.map.floor))}</a>` : carrier ? `<a href="#/map" data-action="map-goto" data-floor="${esc(carrier.map.floor)}" data-focus="${esc(carrierRoom ? roomKey(carrierRoom) : '')}">with ${esc(carrier.name)}${carrierRoom ? ` in ${esc(carrierRoom.name)}` : ''}</a>` : btn('Place on map', 'map-place', `data-id="${id}"`, 'btn small')], ['Spent', spent ? money(spent) : '']].filter(([, v]) => v);
+  const car = isCar(a), pet = isPet(a);
+  if (pet) props.splice(0, props.length, ...[['Area', chip(a.area)], ['Species', esc(a.type)], ['Breed', esc(a.make)], ['Coat', esc(a.coat)], ['Sex', esc(a.sex)], ['Age', (() => { const age = ageOf(a); return age ? `${ageText(age)} · ${esc(age.since)}` : ''; })()], ['Weight', esc(a.weight)], ['Microchip', esc(a.chip)], ['Vet', esc(a.contact)], ['Vet bills', spent ? money(spent) : '']].filter(([, v]) => v));
   // Status first on each row's sub line (rows wrap), so on a phone the task name keeps the width and the status is never cut off.
-  const schedHtml = `<div class="section"><h2>${car ? 'Service intervals' : 'Schedule'}</h2>
-          <div class="card">${sched.length ? `<ul class="rows wrap intervals">${sched.map(s => { const [lbl, cls] = dueText(s); return `<li><a class="t" href="#/schedule/${s.id}">${esc(s.task)}<span class="sub"><span class="${cls}">${esc(lbl)}</span> · ${onPart(s) ? `${esc(assetName(s.asset))} · ` : ''}${esc(intervalText(s))}${s.lastDone ? ` · last ${fmtDate(s.lastDone)}` : ''}${s.lastMiles != null && s.lastMiles !== '' ? ` at ${miles(s.lastMiles)} mi` : ''}</span>${intervalBar(s)}</a>${doneBtn(s)}</li>`; }).join('')}</ul>` : `<div class="empty">Nothing scheduled for this.</div>`}</div></div>`;
+  const schedHtml = `<div class="section"><h2>${car ? 'Service intervals' : pet ? 'Care schedule' : 'Schedule'}</h2>
+          <div class="card">${sched.length ? `<ul class="rows wrap intervals">${sched.map(s => { const [lbl, cls] = dueText(s); return `<li><a class="t" href="#/schedule/${s.id}">${esc(s.task)}<span class="sub"><span class="${cls}">${esc(lbl)}</span> · ${onPart(s) ? `${esc(assetName(s.asset))} · ` : ''}${esc(intervalText(s))}${s.lastDone ? ` · last ${fmtDate(s.lastDone)}` : ''}${s.lastMiles != null && s.lastMiles !== '' ? ` at ${miles(s.lastMiles)} mi` : ''}</span>${intervalBar(s)}</a>${doneBtn(s)}</li>`; }).join('')}</ul>` : `<div class="empty">${pet ? 'Nothing scheduled: add the yearly check-up, vaccines, flea and tick treatment.' : 'Nothing scheduled for this.'}</div>`}</div></div>`;
   const todosHtml = open.length ? `<div class="section"><h2>Open to-dos</h2><div class="card"><ul class="rows">${open.map(todoRow).join('')}</ul></div></div>` : '';
-  const historyHtml = `<details class="section svc" ${svcOpen() ? 'open' : ''}><summary><h2>Service history <span class="more" id="svc-count">${history.length}</span></h2></summary>
+  const historyHtml = `<details class="section svc" ${svcOpen() ? 'open' : ''}><summary><h2>${pet ? 'Vet history' : 'Service history'} <span class="more" id="svc-count">${history.length}</span></h2></summary>
           ${car && history.length > 1 ? `<input type="search" class="svc-search" data-svc-filter="${id}" placeholder="Search: oil, tires, 2024, >90k" value="${esc((state.filters.svc || {})[id] || '')}" aria-label="Search service history">` : ''}
-          <div class="card">${history.length ? `<ul class="rows" id="svc-rows">${history.map(l => `<li data-q="${esc(svcText(l))}" data-cost="${Number(l.cost) || 0}" data-mi="${esc(l.mileage ?? '')}"><a class="t" href="#/log/${l.id}">${esc(l.item)}<span class="sub">${[onPart(l) ? assetName(l.asset) : '', l.doneBy || '', l.mileage ? `${miles(l.mileage)} mi` : ''].filter(Boolean).map(esc).join(' · ')}</span></a><span class="m">${money(l.cost)}</span><span class="m">${fmtDate(l.date)}</span></li>`).join('')}</ul><div class="empty" id="svc-none" hidden>No service matches that.</div>` : `<div class="empty">No work logged for this yet.</div>`}</div></details>`;
+          <div class="card">${history.length ? `<ul class="rows" id="svc-rows">${history.map(l => `<li data-q="${esc(svcText(l))}" data-cost="${Number(l.cost) || 0}" data-mi="${esc(l.mileage ?? '')}"><a class="t" href="#/log/${l.id}">${esc(l.item)}<span class="sub">${[onPart(l) ? assetName(l.asset) : '', l.doneBy || '', l.mileage ? `${miles(l.mileage)} mi` : ''].filter(Boolean).map(esc).join(' · ')}</span></a><span class="m">${money(l.cost)}</span><span class="m">${fmtDate(l.date)}</span></li>`).join('')}</ul><div class="empty" id="svc-none" hidden>No service matches that.</div>` : `<div class="empty">${pet ? 'No visits logged yet. Each visit can carry its own notes, cost and files.' : 'No work logged for this yet.'}</div>`}</div></details>`;
   // A car's notes are mostly links to manuals, read once in a while: they go last, under a heading. Anything else keeps its notes on top.
   const notesHtml = !a.notes ? '' : car ? `<div class="section"><h2>Notes</h2><div class="page-body prose">${md(a.notes)}</div></div>` : `<div class="page-body prose">${md(a.notes)}</div>`;
   // What is installed in it, one row each with its status dot (the worst of the part and anything inside it), linking to the part.
-  const filesHtml = filesBlock('assets', a); // after the notes, which often say what photo or label to add
+  const filesHtml = filesBlock('assets', a, pet ? 'Nothing attached yet: vet records, vaccine certificates, lab results, a photo. Up to 25 MB each' : undefined); // after the notes, which often say what photo or label to add
   const containsHtml = inside.length ? `<section class="card contains"><header><h2>Contains</h2><span class="more">${inside.length}</span></header><ul class="rows wrap">${inside.map(c => { const st = assetStatusDeep(c.id); return `<li><span class="dot ${st.cls}" title="${esc(st.label)}" aria-hidden="true"></span><a class="t" href="#/assets/${c.id}">${esc(c.name)}<span class="sub">${esc(st.label)}</span></a></li>`; }).join('')}</ul></section>` : '';
   const said = mentionsOf('assets', id), mentionsHtml = said.length ? `<section class="card contains mentions"><header><h2>Mentioned in</h2><span class="more">${said.length}</span></header><ul class="rows wrap">${said.map(m => `<li><a class="t" href="${esc(m.href)}">${esc(m.name)}<span class="sub">${m.what}</span></a></li>`).join('')}</ul></section>` : ''; // the wiki links that lead here
   return `
-    ${head(esc(a.name), { crumbs: `<a href="#/assets">Assets</a> / ${esc(a.area || '')}`, actions: btn('+ Log work', 'new', `data-coll="log" data-asset="${id}" data-area="${esc(a.area || '')}"`, 'btn primary small') + btn('+ Schedule', 'new', `data-coll="schedule" data-asset="${id}" data-area="${esc(a.area || '')}"`) + btn('+ To-do', 'new', `data-coll="todos" data-asset="${id}" data-area="${esc(a.area || '')}"`) + btn('Edit', 'edit', `data-coll="assets" data-id="${id}"`) })}
+    ${head(esc(a.name), { crumbs: `<a href="#/assets">Assets</a> / ${esc(a.area || '')}`, actions: btn(pet ? '+ Vet visit' : '+ Log work', 'new', `data-coll="log" data-asset="${id}" data-area="${esc(a.area || '')}"${pet ? ' data-done-by="Vet"' : ''}`, 'btn primary small') + (pet ? btn('+ Medication', 'new', `data-coll="meds" data-asset="${id}"`) : '') + btn('+ Schedule', 'new', `data-coll="schedule" data-asset="${id}" data-area="${esc(a.area || '')}"`) + btn('+ To-do', 'new', `data-coll="todos" data-asset="${id}" data-area="${esc(a.area || '')}"`) + btn('Edit', 'edit', `data-coll="assets" data-id="${id}"`) })}
     ${refBlock(a)}
     ${car ? carDash(a) : ''}
     <div class="detail">
-      <div>${car ? schedHtml + todosHtml + historyHtml + notesHtml + filesHtml : notesHtml + filesHtml + schedHtml + todosHtml + historyHtml}</div>
+      <div>${car ? schedHtml + todosHtml + historyHtml + notesHtml + filesHtml : pet ? notesHtml + medsBlock(id) + filesHtml + schedHtml + todosHtml + historyHtml : notesHtml + filesHtml + schedHtml + todosHtml + historyHtml}</div>
       <aside class="side"><div class="card"><dl class="props">${props.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl></div>${containsHtml}${mentionsHtml}</aside>
     </div>`;
+}
+// Medications: what a pet is on now, then what it has finished. A row says the dose and how often, and flags a refill coming up.
+const medCurrent = m => !parseDate(m.until) || daysUntil(m.until) >= 0;
+function medRow(m, withPet) {
+  const [rl, rc] = m.refill && medCurrent(m) ? dueLabel(m.refill) : ['', ''], refill = rl && daysUntil(m.refill) <= 30 ? ` · <span class="${rc}">refill ${esc(rl)}</span>` : '';
+  const when = !medCurrent(m) ? `ended ${fmtDate(m.until)}` : parseDate(m.until) ? `until ${fmtDate(m.until)}` : m.started ? `since ${fmtDate(m.started)}` : 'ongoing';
+  return `<li><a class="t" href="#/meds/${m.id}">${esc(m.name)}<span class="sub">${[withPet ? assetName(m.asset) : '', m.dose, m.freq, m.reason].filter(Boolean).map(esc).join(' · ') || 'no dose noted'}${refill}</span></a><span class="m">${esc(when)}</span></li>`;
+}
+const medLists = rows => { const cur = rows.filter(medCurrent).sort(by('name')), past = rows.filter(m => !medCurrent(m)).sort(by('until', -1)); return { cur, past }; };
+function medsBlock(id) {
+  const { cur, past } = medLists(list('meds').filter(m => m.asset === id));
+  return `<div class="section"><h2>Medications${cur.length ? ` <span class="more">${cur.length}</span>` : ''}</h2>
+    <div class="card">${cur.length ? `<ul class="rows wrap">${cur.map(m => medRow(m)).join('')}</ul>` : `<div class="empty">Not on anything just now.</div>`}</div>
+    ${past.length ? `<details class="meds-past" data-keep="meds-past-${id}"><summary>Finished <span class="more">${past.length}</span></summary><div class="card"><ul class="rows wrap">${past.map(m => medRow(m)).join('')}</ul></div></details>` : ''}</div>`;
+}
+// Every medication in the house, on one page (reached from a pet's page or the finder; it has no tab of its own).
+function meds(id) {
+  if (id) return detail('meds', id);
+  const { cur, past } = medLists(list('meds'));
+  const card = (label, rows) => rows.length ? `<section class="card"><header><h2>${label} <span class="n">${rows.length}</span></h2></header><ul class="rows wrap">${rows.map(m => medRow(m, true)).join('')}</ul></section>` : '';
+  return `${head('Medications', { crumbs: '<a href="#/assets">Assets</a>', eyebrow: `${cur.length} current`, actions: btn('+ Medication', 'new', 'data-coll="meds"', 'btn primary small') })}
+    ${cur.length || past.length ? `<div class="grid">${card('Current', cur)}${card('Finished', past)}</div>` : `<div class="card"><div class="empty">No medications yet. Add a pet under Assets (area Pets), then its medications from its page.</div></div>`}`;
 }
 // Specs and the serial or VIN: what gets read off at a parts counter or typed into a form, so they sit full width under the title,
 // each with a Copy button. Line breaks in Specs are kept; a VIN stays on one line.
@@ -1314,7 +1368,7 @@ const upBar = u => { const p = Math.round(u.pct * 100); return u.task ? `<span c
 // anything else, a progress row per upload, and Add file (the input behind it takes several at once; desktop can drop them on).
 // With nothing attached it is the heading and one line, so it does not push the schedule and history down. A thumbnail's image has
 // no alt text: the caption beside it in the same link names the file, so a screen reader says it once.
-function filesBlock(coll, d) {
+function filesBlock(coll, d, none = 'Nothing attached yet: a photo of the label, a receipt, the manual. Up to 25 MB each') {
   const k = `${coll}/${d.id}`, files = (Array.isArray(d.files) ? d.files : []).filter(f => f && typeof f === 'object' && (f.path || /^https:/i.test(String(f.url || '')))), ups = uploads.get(k) || [];
   const pics = files.filter(f => fileShows(f) && fileHref(f.url)), docs = files.filter(f => !pics.includes(f));
   const x = f => `<button type="button" class="file-x" data-action="file-remove" data-coll="${coll}" data-id="${esc(d.id)}" data-file="${esc(fileKey(f))}" aria-label="Remove ${esc(fileName(f))}" title="Remove">×</button>`;
@@ -1329,7 +1383,7 @@ function filesBlock(coll, d) {
       ${docs.length ? `<ul class="fchips">${docs.map(f => `<li>${open(f, `<span class="ext">${esc(fileExt(fileName(f)).toUpperCase() || 'FILE')}</span>${meta(f)}`, 'fchip')}${x(f)}</li>`).join('')}</ul>` : ''}
       ${ups.length ? `<ul class="uploads">${ups.map(u => `<li data-upload="${u.key}" data-st="${upState(u)}"><span class="nm">${esc(u.name)}</span>${upBar(u)}<span class="pct">${pct(u)}</span><button type="button" class="file-x" data-action="file-cancel" data-key="${u.key}" aria-label="Stop uploading ${esc(u.name)}" title="Stop">×</button></li>`).join('')}</ul>` : ''}
       <p class="files-hint" id="files-hint">Photos, PDFs and documents up to 25 MB${drop}.</p>
-    </div>` : `<p class="files-hint solo" id="files-hint">Nothing attached yet: a photo of the label, a receipt, the manual. Up to 25 MB each${drop}.</p>`}
+    </div>` : `<p class="files-hint solo" id="files-hint">${none}${drop}.</p>`}
     <input type="file" multiple hidden accept="${FILE_ACCEPT}" data-files-input data-coll="${coll}" data-id="${esc(d.id)}">
   </section>`;
 }
@@ -1491,6 +1545,7 @@ const LIFE = [
   [/garage door/i, 12], [/roof/i, 22], [/mower|tractor|snow ?blower/i, 10], [/generator/i, 20], [/router|wifi|modem/i, 5], [/thermostat/i, 10],
   [/\btires?\b|\btyres?\b|wheel set|wheels and tires/i, 6], [/crosstrek|outback|forester|legacy|subaru|\bcar\b|sedan|suv|truck|crossover/i, 15]];
 function lifespan(a) {
+  if (isPet(a)) return null; // a pet has an age, not a service life
   const t = `${a.name} ${a.type || ''} ${a.make || ''} ${a.area || ''}`; const years = a.life != null && a.life !== '' ? Number(a.life) : (LIFE.find(([re]) => re.test(t)) || [])[1];
   const age = ageOf(a); if (!years || !age) return null;
   const pct = age.days / (years * 365.25);
@@ -1501,9 +1556,9 @@ const yrs = n => `${n} yr${n === 1 ? '' : 's'}`; const ageText = age => age.year
 const lifeLine = a => { const lf = lifespan(a); return lf ? `<div class="tip-line">${lf.pct >= 1 ? `${ageText(lf.age)} old, past its typical ${lf.years}-year life` : `${ageText(lf.age)} old · typical life ~${yrs(lf.years)}`}</div>` : ''; };
 // A car's dashboard: the odometer (with a one-line update), what is next, a year of spending and its age.
 function ageOf(a) {
-  const from = a.purchased || (/^\d{4}$/.test(String(a.year || '')) ? `${a.year}-07-01` : null); if (!from) return null;
+  const from = a.born || a.purchased || (/^\d{4}$/.test(String(a.year || '')) ? `${a.year}-07-01` : null); if (!from) return null;
   const days = -daysUntil(from); if (!Number.isFinite(days) || days < 0) return null;
-  return { years: Math.floor(days / 365.25), days, since: a.purchased ? `bought ${fmtDate(a.purchased)}` : `${a.year} model` };
+  return { years: Math.floor(days / 365.25), days, since: a.born ? `born ${fmtDate(a.born)}` : a.purchased ? `${isPet(a) ? 'here since' : 'bought'} ${fmtDate(a.purchased)}` : isPet(a) ? `born ${a.year}` : `${a.year} model` };
 }
 function carDash(a) {
   const odo = odometerOf(a.id);
@@ -1700,6 +1755,7 @@ function helpHome() {
         <li><a href="#/assets">Assets</a>: the things themselves, with specs, serials and files</li>
         <li><a href="#/map">Map</a>: the house drawn room by room, and where each asset is</li>
         <li><a href="#/spices">Spices</a>: the jars, when they expire and what to buy</li>
+        <li>Pets: add each one under <a href="#/assets">Assets</a> with the area Pets. Its page holds its medications, vet visits, care schedule and files (records, vaccine certificates, lab results); a cat with a coat chosen walks the <a href="#/map">map</a></li>
         <li><a href="#/projects">Projects</a> and <a href="#/pages">Pages</a>: longer notes; link them with <code>[[Title]]</code></li></ul>`)}
       ${helpCard('Cars', `<p>A car task can repeat by months, by miles, or both, and comes due at whichever is first. Home Base estimates the miles from your odometer readings, so add one now and then. To get estimates, a task needs its <b>Last done at (mi)</b>.</p>`)}
       ${helpCard('Finding things', `<p>Press <kbd>Ctrl</kbd> <kbd>K</kbd> (<kbd>⌘</kbd> <kbd>K</kbd> on a Mac), or use Search, to look through everything. <kbd>?</kbd> lists every keyboard shortcut.</p>`)}
@@ -2047,7 +2103,7 @@ function planCar(w, d, facing, tall) {
       ${tall ? `<path class="rail" d="M${f1(-iu + 2.5)} ${f1(t0 + 5)}V${f1(t1 - 6)}M${f1(iu - 2.5)} ${f1(t0 + 5)}V${f1(t1 - 6)}"/>` : ''}
       <path class="hl" d="${[-1, 1].map(k => quad([k * u * 0.9, v - 5.5], [k * u * 0.45, v - 2.4], [k * u * 0.45, v - 1], [k * u * 0.93, v - 3.6])).join('')}"/><path class="tl" d="${[-1, 1].map(k => quad([k * u * 0.92, -v + 5.5], [k * u * 0.4, -v + 2.6], [k * u * 0.4, -v + 1], [k * u * 0.94, -v + 3.4])).join('')}"/></g>`;
 }
-function assetIcon(a) { if (isCar(a)) return carGlyph(a); const t = `${a.name} ${a.type || ''} ${a.make || ''}`; for (const [re, ic] of ICONS) if (re.test(t)) return ic; return a.area === 'Car' ? '🚗' : a.area === 'Yard' ? '🌿' : '🔧'; }
+function assetIcon(a) { if (isCar(a)) return carGlyph(a); if (isPet(a)) return '🐈'; const t = `${a.name} ${a.type || ''} ${a.make || ''}`; for (const [re, ic] of ICONS) if (re.test(t)) return ic; return a.area === 'Car' ? '🚗' : a.area === 'Yard' ? '🌿' : '🔧'; }
 const SCALE = 11; // map units per foot: the garage is 250 units across, about a 23 ft two-car garage
 const ft = v => Math.round(v * SCALE);
 const feetOf = (w, h) => `${Math.round(w / SCALE)}′ × ${Math.round(h / SCALE)}′`; // a room's size as the editor shows it, from map units
@@ -2245,7 +2301,7 @@ function map() {
   const rooms = m.rooms.filter(r => r.floor === floor.id);
   const doors = m.doors.filter(d => d.floor === floor.id);
   const entries = resolvePlaced(floor.id); const placed = entries.filter(p => !p.lost); placed.forEach((p, i) => { p.n = i + 1; });
-  const unplaced = list('assets').filter(a => !hostOf(a) && (!a.map || entries.some(p => p.lost && p.a.id === a.id))).sort(by('name'));
+  const unplaced = list('assets').filter(a => !hostOf(a) && !isPet(a) && (!a.map || entries.some(p => p.lost && p.a.id === a.id))).sort(by('name'));
   const summary = roomSummary(placed, rooms);
   const edit = mapState.mode === 'edit';
   const sel = edit && mapState.selected ? rooms.find(r => r.id === mapState.selected) : null;
@@ -2317,7 +2373,7 @@ function map() {
         </svg>`;
 
   return `
-    ${head('Map', { eyebrow: `${new Set(m.rooms.map(r => `${r.floor}|${roomKey(r)}`)).size} rooms · ${list('assets').filter(a => (a.map && (a.map.x != null || m.rooms.some(r => r.floor === a.map.floor && roomKey(r) === a.map.room))) || hostOf(a)).length} of ${list('assets').length} components placed${edit ? '' : worstLine}`, actions: floorTabs + viewTabs + (edit ? btn('Done editing', 'map-mode', 'data-value="view"', 'btn primary small') : btn('Edit layout', 'map-mode', 'data-value="edit"', 'btn small')) })}
+    ${head('Map', { eyebrow: `${new Set(m.rooms.map(r => `${r.floor}|${roomKey(r)}`)).size} rooms · ${list('assets').filter(a => (a.map && (a.map.x != null || m.rooms.some(r => r.floor === a.map.floor && roomKey(r) === a.map.room))) || hostOf(a)).length} of ${list('assets').filter(a => !isPet(a)).length} components placed${edit ? '' : worstLine}`, actions: floorTabs + viewTabs + (edit ? btn('Done editing', 'map-mode', 'data-value="view"', 'btn primary small') : btn('Edit layout', 'map-mode', 'data-value="edit"', 'btn small')) })}
     ${!rooms.length && !edit ? `<div class="callout"><p><b>No rooms on ${esc(floor.name)} yet.</b> Draw a few rooms, or upload a floor plan image as the background, then place components. Rough is fine; this is a stage, not a survey.</p><div class="row">${btn('Load my house', 'map-load-house', '', 'btn primary small')}${btn('Edit layout', 'map-mode', 'data-value="edit"', 'btn small')}</div></div>` : ''}
     <div class="map-layout ${edit ? '' : 'railed'}">
       <div class="map-wrap ${edit ? 'edit' : ''} ${placingAsset || mapState.tool === 'door' || mapState.tool === 'wide' ? 'placing' : ''} ${iso ? 'iso' : 'plan'} ${busy ? 'busy' : ''} ${labels ? 'labels' : ''}">
@@ -2520,13 +2576,13 @@ function isoDoor(d, wall, edit = false) {
   const leaf = h ? isoBox(d.x - hw, d.y - 1.5, d.x + hw, d.y + 1.5, H, 'leaf') : isoBox(d.x - 1.5, d.y - hw, d.x + 1.5, d.y + hw, H, 'leaf');
   return { floor, leaf: `<g class="door iso" data-door="${d.id}">${leaf}</g>`, depth: d.x + d.y };
 }
-// The cats. Three live here, and each settles somewhere new every quarter hour or so (its own period, so they do not all get up at
-// once). Where, which way round and how it lies come off the clock, so everyone looking at the same time sees them in the same spots.
-const CATS = [
-  { id: 'tabby', every: 13, size: 1.16, tail: 'fur', fur: '#8c7b66', mark: '#4d4338', mark2: '#4d4338', bib: '#bfae93', paw: '#8c7b66', eye: '#a9d68f' }, // long-haired brown tabby, green eyes
-  { id: 'calico', every: 19, size: 1, tail: 'mark2', fur: '#f3efe6', mark: '#d98b3f', mark2: '#4f443a', bib: '#f3efe6', paw: '#f3efe6', eye: '#c9a94a' }, // white, with orange and tabby patches
-  { id: 'tux', every: 29, size: 1, tail: 'fur', fur: '#2a2a30', mark: '#2a2a30', mark2: '#2a2a30', bib: '#f1eee7', paw: '#f1eee7', eye: '#d9c95a' }, // black, white bib and paws
-];
+// The cats: every pet (an asset in area Pets) with a coat chosen walks the map, and a click on it opens its card. Until one has a
+// coat, the three house cats stand in, unnamed. Each settles somewhere new every quarter hour or so (its own period, so they do not
+// all get up at once). Where, which way round and how it lies come off the clock, so everyone looking at the same time sees the same.
+const CAT_EVERY = [13, 19, 29, 17, 23];
+const CATS = ['Brown tabby, long hair', 'Calico', 'Tuxedo'].map((c, i) => ({ ...COATS[c], key: i * 7919, every: CAT_EVERY[i] }));
+const catHash = s => { let h = 0; for (const ch of String(s)) h = Math.imul(h, 31) + ch.charCodeAt(0) | 0; return h; };
+const mapCats = () => { const pets = list('assets').filter(a => isPet(a) && COATS[a.coat]).sort(by('id')); return pets.length ? pets.map((a, i) => ({ ...COATS[a.coat], pet: a, key: catHash(a.id), every: CAT_EVERY[i % CAT_EVERY.length] })) : CATS; };
 const CAT_POSES = ['sit', 'loaf', 'sprawl', 'curl'];
 const catRng = seed => () => { seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 // A cat as a small model, in the same frame as a component (u across, v along, the nose at +v), in cat lengths: about 1.4 ft a unit,
@@ -2538,17 +2594,17 @@ function catSvg(cat, pose, facing, x, y, asleep) {
   const front = (f, a0, a1, v, zA, zB, cls) => f.push({ cls, n: [0, 1, 0], pts: S([[a0, v + 0.01, zA], [a1, v + 0.01, zA], [a1, v + 0.01, zB], [a0, v + 0.01, zB]]) });
   const coat = (f, a0, b0, a1, b1, z) => { // along the back: a tabby's stripes, a calico's patches
     const w = a1 - a0, d = b1 - b0;
-    if (cat.id === 'tabby') for (let v = b0 + 0.14; v < b1 - 0.06; v += 0.24) top(f, a0, v, a1, v + 0.08, z, 'mark');
-    if (cat.id === 'calico') { top(f, a0, b0 + d * 0.06, a0 + w * 0.62, b0 + d * 0.4, z, 'mark'); top(f, a0 + w * 0.36, b0 + d * 0.48, a1, b0 + d * 0.92, z, 'mark2'); top(f, a0, b0 + d * 0.6, a0 + w * 0.36, b0 + d * 0.84, z, 'mark'); }
+    if (cat.pat === 'tabby') for (let v = b0 + 0.14; v < b1 - 0.06; v += 0.24) top(f, a0, v, a1, v + 0.08, z, 'mark');
+    if (cat.pat === 'calico') { top(f, a0, b0 + d * 0.06, a0 + w * 0.62, b0 + d * 0.4, z, 'mark'); top(f, a0 + w * 0.36, b0 + d * 0.48, a1, b0 + d * 0.92, z, 'mark2'); top(f, a0, b0 + d * 0.6, a0 + w * 0.36, b0 + d * 0.84, z, 'mark'); }
   };
   const head = (cu, v0, z0) => {
     const f = box(cu - 0.3, v0, cu + 0.3, v0 + 0.5, z0, z0 + 0.5, 'fur'), v1 = v0 + 0.5, zt = z0 + 0.5;
-    if (cat.id === 'tabby') for (const du of [-0.14, 0, 0.14]) top(f, cu + du - 0.03, v0 + 0.2, cu + du + 0.03, v1, zt, 'mark');
-    if (cat.id === 'calico') { top(f, cu - 0.3, v0, cu - 0.03, v1, zt, 'mark'); top(f, cu + 0.03, v0, cu + 0.3, v1, zt, 'mark2'); }
+    if (cat.pat === 'tabby') for (const du of [-0.14, 0, 0.14]) top(f, cu + du - 0.03, v0 + 0.2, cu + du + 0.03, v1, zt, 'mark');
+    if (cat.pat === 'calico') { top(f, cu - 0.3, v0, cu - 0.03, v1, zt, 'mark'); top(f, cu + 0.03, v0, cu + 0.3, v1, zt, 'mark2'); }
     front(f, cu - 0.17, cu + 0.17, v1, z0, z0 + 0.22, 'bib');
     for (const k of [-1, 1]) front(f, cu + k * 0.15 - 0.065, cu + k * 0.15 + 0.065, v1, z0 + (asleep ? 0.31 : 0.27), z0 + (asleep ? 0.34 : 0.39), asleep ? 'shut' : 'eye');
     front(f, cu - 0.04, cu + 0.04, v1, z0 + 0.16, z0 + 0.22, 'nose');
-    for (const k of [-1, 1]) box(cu + k * 0.21 - 0.09, v0 + 0.14, cu + k * 0.21 + 0.09, v0 + 0.28, zt, zt + 0.18, cat.id === 'calico' ? (k < 0 ? 'mark' : 'mark2') : 'fur');
+    for (const k of [-1, 1]) box(cu + k * 0.21 - 0.09, v0 + 0.14, cu + k * 0.21 + 0.09, v0 + 0.28, zt, zt + 0.18, cat.pat === 'calico' ? (k < 0 ? 'mark' : 'mark2') : 'fur');
   };
   if (pose === 'sit') { // upright on its haunches, front paws together, tail round its side
     box(0.36, -0.6, 0.5, 0.2, 0, 0.14, cat.tail); const b = box(-0.38, -0.55, 0.38, 0.2, 0, 0.7, 'fur'); coat(b, -0.38, -0.55, 0.38, 0, 0.7);
@@ -2559,7 +2615,7 @@ function catSvg(cat, pose, facing, x, y, asleep) {
     box(0.4, -0.7, 0.54, 0.1, 0, 0.14, cat.tail); const b = box(-0.4, -0.7, 0.4, 0.4, 0, 0.6, 'fur'); coat(b, -0.4, -0.7, 0.4, 0.3, 0.6); front(b, -0.24, 0.24, 0.4, 0.04, 0.5, 'bib');
     head(0, 0.3, 0.38);
   } else if (pose === 'sprawl') { // flat on its side, legs and tail out
-    const b = box(-0.5, -0.75, 0.5, 0.45, 0, 0.36, 'fur'); coat(b, -0.5, -0.75, 0.18, 0.45, 0.36); if (cat.id === 'tux') top(b, 0.14, -0.6, 0.5, 0.4, 0.36, 'bib');
+    const b = box(-0.5, -0.75, 0.5, 0.45, 0, 0.36, 'fur'); coat(b, -0.5, -0.75, 0.18, 0.45, 0.36); if (cat.pat === 'tux') top(b, 0.14, -0.6, 0.5, 0.4, 0.36, 'bib');
     box(0.5, 0.15, 1, 0.3, 0, 0.13, 'paw'); box(0.5, -0.55, 1, -0.4, 0, 0.13, 'paw'); box(-0.1, -1.25, 0.06, -0.75, 0, 0.13, cat.tail);
     head(-0.05, 0.4, 0);
   } else { // curled up, nose to tail
@@ -2575,15 +2631,15 @@ function catsOn(rooms, placed) {
   const home = mapData().rooms.filter(r => r.kind !== 'outdoor' && r.w >= 44 && r.h >= 44).sort((a, b) => String(a.id).localeCompare(String(b.id)));
   const total = home.reduce((s, r) => s + r.w * r.h, 0), now = Date.now() / 60000, out = [];
   if (!total) return out;
-  CATS.forEach((cat, i) => {
-    const rnd = catRng(Math.floor(now / cat.every) * 31 + i * 7919);
+  mapCats().forEach(cat => {
+    const rnd = catRng(Math.floor(now / cat.every) * 31 + cat.key);
     let pick = rnd() * total, room = home[home.length - 1]; for (const r of home) { pick -= r.w * r.h; if (pick <= 0) { room = r; break; } }
     const pose = CAT_POSES[Math.floor(rnd() * CAT_POSES.length)], facing = 'snew'[Math.floor(rnd() * 4)], asleep = pose === 'curl' || pose === 'sprawl' || (pose === 'loaf' && rnd() < 0.5);
     if (!rooms.some(r => r.id === room.id)) return; // on another floor just now
     let x = 0, y = 0;
     for (let t = 0; t < 16; t++) { x = room.x + 20 + rnd() * (room.w - 40); y = room.y + 20 + rnd() * (room.h - 40); if (!placed.some(p => Math.abs(p.x - x) < p.shape.w / 2 + 18 && Math.abs(p.y - y) < p.shape.d / 2 + 18)) break; }
     out.push({ d: x + y, shadow: `<ellipse class="cat-shadow" cx="${f1(x)}" cy="${f1(y)}" rx="${f1(SCALE * cat.size)}" ry="${f1(SCALE * cat.size)}"/>`,
-      html: `<g class="cat ${cat.id}" style="--fur:${cat.fur};--mark:${cat.mark};--mark2:${cat.mark2};--bib:${cat.bib};--paw:${cat.paw};--eye:${cat.eye}">${catSvg(cat, pose, facing, x, y, asleep)}</g>` });
+      html: `<g class="cat${cat.pet ? ' pet' : ''}"${cat.pet ? ` data-asset="${cat.pet.id}"` : ''} style="--fur:${cat.fur};--mark:${cat.mark};--mark2:${cat.mark2};--bib:${cat.bib};--paw:${cat.paw};--eye:${cat.eye}">${catSvg(cat, pose, facing, x, y, asleep)}</g>` });
   });
   return out;
 }
@@ -3281,7 +3337,7 @@ function openEditor(coll, data = {}, presets = {}) {
     else if (f.t === 'md') input = mdBox(id, f, v);
     else if (f.t === 'long') input = `<textarea id="${id}" name="${f.k}" class="grow" rows="2" spellcheck="false" ${f.ph ? `placeholder="${esc(f.ph)}"` : ''}>${esc(v)}</textarea>`; // plain text that may run to lines (Specs): grows with it
     else input = `<input id="${id}" name="${f.k}" type="${f.t === 'md' ? 'text' : f.t}" value="${esc(v)}" ${f.req ? 'required' : ''} ${f.ph ? `placeholder="${esc(f.ph)}"` : ''} ${f.t === 'number' ? `step="any" inputmode="decimal"${f.min != null ? ` min="${f.min}"` : ''}` : ''}>`;
-    return `<div class="field ${f.wide ? 'wide' : ''} ${f.car ? 'car-only' : ''} ${f.t === 'md' ? 'md-field' : ''}"><label for="${f.t === 'asset' ? `${id}-q` : id}"${solo ? ' class="vh"' : ''}>${esc(f.l)}</label>${input}</div>`; // an asset field's label names its text box
+    return `<div class="field ${f.wide ? 'wide' : ''} ${f.car ? 'car-only' : ''} ${f.pet ? 'pet-only' : ''} ${f.t === 'md' ? 'md-field' : ''}"><label for="${f.t === 'asset' ? `${id}-q` : id}"${solo ? ' class="vh"' : ''}>${esc(f.l)}</label>${input}</div>`; // an asset field's label names its text box
   };
   // under headings: a field with no (known) group still shows, under More, or saving would look for an input that is not there;
   // a heading over a single field reads that field's label, so "(markdown)" stays in sight
@@ -3292,7 +3348,8 @@ function openEditor(coll, data = {}, presets = {}) {
     const ar = $('#f-area'), as = $('#f-asset'), pa = $('#f-parent'); const chosen = as && as.value ? store.assets[as.value] : null;
     const notACar = (chosen && !isCar(chosen)) || !!(pa && pa.value); // a part of a car, or anything installed in something, has no odometer of its own
     const holds = [...fields.querySelectorAll('.car-only input')].some(i => i.value !== '');
-    fields.classList.toggle('car', !!(isCar(chosen) || (ar && ar.value === 'Car' && !notACar) || holds)); };
+    fields.classList.toggle('car', !!(isCar(chosen) || (ar && ar.value === 'Car' && !notACar) || holds));
+    fields.classList.toggle('pet', !!((ar && ar.value === 'Pets' && !(pa && pa.value)) || [...fields.querySelectorAll('.pet-only input, .pet-only select')].some(i => i.value !== ''))); }; // a pet's own fields: born, sex, weight, coat, microchip
   fields._syncCar = syncCar; if (!fields._carBound) { fields._carBound = true; fields.addEventListener('change', e => { if (e.target.id === 'f-area' || e.target.id === 'f-asset' || e.target.id === 'f-parent') fields._syncCar(); }); } syncCar(); // #editor-fields outlives every editor: bound once, to the open one's check
   const dlg = $('#editor');
   dlg.dataset.coll = coll; dlg.dataset.id = data.id || '';
@@ -3484,6 +3541,7 @@ $('#editor-form').addEventListener('submit', async e => {
   for (const f of s.fields) {
     const el = $(`#f-${f.k}`); let v = el.value;
     if (f.car && !carOk) continue; // mileage fields that were never shown and never held anything stay untouched
+    if (f.pet && !$('#editor-fields').classList.contains('pet')) continue; // the same for a pet's fields on anything else
     if (f.t === 'room') { if (v !== el.dataset.initial) { const [floor, ...rest] = v.split('|'); out.map = v ? { floor, room: rest.join('|'), ...(dlg._base.map && dlg._base.map.facing ? { facing: dlg._base.map.facing } : {}) } : null; } continue; }
     if (f.t === 'facing') { if (v !== el.dataset.initial) { const m = out.map !== undefined ? out.map : dlg._base.map; if (m) { out.map = { ...m }; if (v) out.map.facing = v; else delete out.map.facing; } } continue; }
     if (f.t === 'number') v = v === '' ? null : Number(v);
@@ -3877,7 +3935,7 @@ document.addEventListener('click', async e => {
   const a = el.dataset.action;
   if (a === 'new') {
     $('#picker').open && $('#picker').close();
-    const presets = {}; if (el.dataset.asset) presets.asset = el.dataset.asset; if (el.dataset.area) presets.area = el.dataset.area; if (el.dataset.title) presets.title = el.dataset.title;
+    const presets = {}; if (el.dataset.asset) presets.asset = el.dataset.asset; if (el.dataset.area) presets.area = el.dataset.area; if (el.dataset.doneBy) presets.doneBy = el.dataset.doneBy; if (el.dataset.title) presets.title = el.dataset.title;
     const base = el.dataset.slug ? { slug: el.dataset.slug } : {};
     openEditor(el.dataset.coll, base, presets);
   }
@@ -4086,6 +4144,7 @@ function finderSearch() {
     other('schedule', 'Schedule', '↻', 'task', x => [assetName(x.asset), intervalText(x), x.nextDue && `next ${fmtDate(x.nextDue)}`].filter(Boolean).join(' · '), x => [x.notes, x.area]);
     other('log', 'Log', '✓', 'item', x => [fmtDate(x.date), assetName(x.asset), x.cost ? money(x.cost) : ''].filter(Boolean).join(' · '), x => [x.notes, x.area, x.doneBy]);
     if (!scope) {
+      other('meds', 'Medications', '💊', 'name', x => [assetName(x.asset), x.dose, x.freq].filter(Boolean).join(' · '), x => [x.reason, x.by, x.notes]);
       other('spices', 'Spices', '🧂', 'name', x => [spiceLabel(x)[0], x.where].filter(Boolean).join(' · '), x => [x.category, x.where, x.notes]);
       other('pages', 'Pages', '¶', 'title', x => x.area || 'Page', x => [x.body]);
       other('projects', 'Projects', '◆', 'name', x => [x.status, x.summary].filter(Boolean).join(' · '), x => [x.summary, x.tags, x.body]);
