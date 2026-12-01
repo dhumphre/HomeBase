@@ -666,7 +666,7 @@ a.tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 :root {
   --sheet: #1c4270; --sheet-2: #112a4d; --sheet-ink: #eef3fa; --sheet-ink-2: #b9cbe0; --sheet-ink-3: #7e97b5; --sheet-line: rgba(255,255,255,.1);
   --model-top: #eef3f8; --model-x: #c3d2e3; --model-y: #94a9c3; --slab-x: #16325a; --slab-y: #0c1f3b;
-  --bp-door: #dca96c; --bp-ok: #5fd39a; --bp-soon: #f4b942; --bp-over: #ff6b6b; --bp-todo: #c9b7f0; --bp-none: #8ea3bb;
+  --bp-door: #a99c88; --bp-ok: #5fd39a; --bp-soon: #f4b942; --bp-over: #ff6b6b; --bp-todo: #c9b7f0; --bp-none: #8ea3bb;
   --tint-0: rgba(126,214,178,.20); --tint-1: rgba(150,170,240,.22); --tint-2: rgba(240,205,140,.20); --tint-3: rgba(206,160,236,.22); --tint-4: rgba(130,196,236,.22); --tint-5: rgba(240,160,150,.20);
 }
 .main.wide { max-width: 1480px; }
@@ -767,12 +767,18 @@ a.tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .wall.int .ft { fill: #dfe7f0; }
 .door .sill { stroke: var(--bp-door); stroke-width: 5; stroke-linecap: butt; }
 .map-wrap.iso .door .sill { fill: var(--bp-door); stroke: none; }
-.door .leaf { stroke: var(--bp-door); stroke-width: 3; stroke-linecap: round; }
-.door .swing { fill: rgba(255,255,255,.06); stroke: rgba(255,255,255,.55); stroke-width: 1.2; stroke-dasharray: 4 3; }
+.map-wrap.plan .door.wide .sill { stroke-width: 2; }
+/* the cats: each piece takes its colour from the cat (--fur, --mark, --bib…), shaded by which way the face looks */
+.cat { pointer-events: none; }
+.cat polygon { --c: var(--fur); stroke: rgba(11,26,46,.3); stroke-width: .4; stroke-linejoin: round; }
+.cat .mark { --c: var(--mark); } .cat .mark2 { --c: var(--mark2); } .cat .bib { --c: var(--bib); } .cat .paw { --c: var(--paw); }
+.cat .ft { fill: color-mix(in srgb, var(--c) 92%, #fff); } .cat .fx { fill: color-mix(in srgb, var(--c) 86%, #0b1a2e); } .cat .fy { fill: color-mix(in srgb, var(--c) 70%, #0b1a2e); }
+.cat .eye { fill: var(--eye); stroke: #10151c; stroke-width: .5; } .cat .nose { fill: #e39aa0; stroke: none; }
+.cat .shut { fill: color-mix(in srgb, var(--fur) 40%, #6d7480); stroke: none; }
+.cat-shadow { fill: rgba(8,20,40,.22); pointer-events: none; }
 .door .hit { fill: transparent; cursor: pointer; }
 .map-wrap.edit .door:hover .sill { stroke: var(--bp-over); }
-.box.leaf .ft { fill: #f1cf9a; } .box.leaf .fx { fill: var(--bp-door); } .box.leaf .fy { fill: #a77a45; }
-.rlabel { cursor: pointer; transform-box: fill-box; transform-origin: center; transition: transform .25s, opacity .18s; }
+.box.leaf .ft { fill: #d3cabb; } .box.leaf .fx { fill: var(--bp-door); } .box.leaf .fy { fill: #857a69; }.rlabel { cursor: pointer; transform-box: fill-box; transform-origin: center; transition: transform .25s, opacity .18s; }
 .plabel { cursor: pointer; transition: opacity .18s; }
 /* room names appear only for the room under the pointer, the room the camera is framing, or a room search is pointing at */
 .map-wrap:not(.edit) .rlabel, .map-wrap:not(.edit) .plabel { opacity: 0; pointer-events: none; }

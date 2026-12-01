@@ -2266,11 +2266,10 @@ function map() {
   // floor with few enough things to show them, its name under it
   const busy = placed.length > 8, things = placed.map(({ a, x, y, shape: { w, d } }) => { const hw = Math.max(w / 2, busy ? 0 : shortName(a.name, 20).length * 3.6), num = parts(a.id).length ? 9 : 0; return { x0: x - hw - 4, x1: x + hw + Math.max(4, num), y0: y - d / 2 - Math.max(4, num), y1: y + d / 2 + (busy ? 4 : 20) }; });
   const labelsSvg = [...groups.values()].map(g => groupStyle(g).main).map(r => planLabel(r, summary.get(roomKey(r)), !labels, things)).join('');
-  // plan doors: a sill across the gap, and for a hinged door its leaf and swing arc
+  // plan doors: shut, a length of wall in the door's colour; a wide opening is a thinner sill across the gap
   const doorsSvg = doors.map(d => {
     const h = d.dir === 'h', hw = d.w / 2, x0 = h ? d.x - hw : d.x, y0 = h ? d.y : d.y - hw, x1 = h ? d.x + hw : d.x, y1 = h ? d.y : d.y + hw;
-    const leaf = d.open || d.w >= 80 ? '' : h ? `<path class="swing" d="M${x0} ${y0 + d.w}A${d.w} ${d.w} 0 0 0 ${x1} ${y0}"/><line class="leaf" x1="${x0}" y1="${y0}" x2="${x0}" y2="${y0 + d.w}"/>` : `<path class="swing" d="M${x0 + d.w} ${y0}A${d.w} ${d.w} 0 0 1 ${x0} ${y1}"/><line class="leaf" x1="${x0}" y1="${y0}" x2="${x0 + d.w}" y2="${y0}"/>`;
-    return `<g class="door" data-door="${d.id}"><line class="sill" x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}"/>${leaf}${edit ? `<rect class="hit" x="${d.x - hw - 6}" y="${d.y - hw - 6}" width="${d.w + 12}" height="${d.w + 12}"/>` : ''}</g>`; }).join('');
+    return `<g class="door${d.open || d.w >= 80 ? ' wide' : ''}" data-door="${d.id}"><line class="sill" x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}"/>${edit ? `<rect class="hit" x="${d.x - hw - 6}" y="${d.y - hw - 6}" width="${d.w + 12}" height="${d.w + 12}"/>` : ''}</g>`; }).join('');
   const markersSvg = placed.map(({ a, x, y, auto, n, shape }) => { const st = assetStatusDeep(a.id); const { w, d } = shape; const gs = Math.max(11, Math.min(26, Math.min(w, d) * 0.6)); const fe = edit && frontEdge(0, 0, w, d, shape.facing); return `<g class="marker ${st.cls} ${auto ? 'auto' : ''} ${thingP && thingP.a.id === a.id ? 'sel' : ''}" data-asset="${a.id}" data-x="${x}" data-y="${y}" transform="translate(${x},${y})"${paintStyle(a)}>
       <rect class="foot" x="${-w / 2}" y="${-d / 2}" width="${w}" height="${d}" rx="3"/>${fe ? `<path class="front" d="M${f1(fe[0][0])} ${f1(fe[0][1])}L${f1(fe[1][0])} ${f1(fe[1][1])}"/>` : ''}
       ${shape.kind === 'car' ? planCar(Math.min(w, d), Math.max(w, d), shape.facing, shape.tall) : `<text class="glyph" y="${gs * 0.36}" text-anchor="middle" font-size="${gs}">${assetIcon(a)}</text>`}
@@ -2484,6 +2483,7 @@ function isoSvg(rooms, doors, placed, bgData, summary = new Map(), opts = {}) {
     p.up = claim([40, 68, 96, 124, 152, 180], up => { const T = isoP(p.x, p.y, p.z0 + top + up); return { x0: T.X - 10, x1: T.X - 10 + w, y0: T.Y - 12, y1: T.Y + 12 }; });
   }
   for (const p of placed) { const m = isoObject(p, ed); ents.push({ d: p.x + p.y, k: 1, html: m.body }); if (!opts.mini) labels.push(m.callout); }
+  if (!ed) for (const c of catsOn(indoor, placed)) { flat.push(`<g transform="matrix(0.866,0.5,-0.866,0.5,0,0)">${c.shadow}</g>`); ents.push({ d: c.d, k: 0.8, html: c.html }); }
   ents.sort((p, q) => p.d - q.d || p.k - q.k);
   // editing: over everything, a resize handle at the selected room piece's front corner (the one nearest the viewer, as Plan's sits
   // at the bottom right; one per piece would crowd a small drawing) and the selected component's turn handle under its pad's front corner; scratch takes the shapes drawn while
@@ -2510,18 +2510,82 @@ function isoSvg(rooms, doors, placed, bgData, summary = new Map(), opts = {}) {
       ${ed ? `<g id="handles">${handles}</g><g id="scratch" transform="${plane}"></g><g id="scratch-top"></g>` : ''}
     </svg>`;
 }
-// A door: its swing arc drawn on the floor, a threshold across the gap, and (unless it is a wide opening) a leaf standing open at one jamb.
+// A door: a threshold across the gap and (unless it is a wide opening) its leaf, shut, filling the gap a little thinner than the wall.
 function isoDoor(d, wall, edit = false) {
   const h = d.dir === 'h', hw = d.w / 2, H = wall ? wall.h : ISO_L, wide = d.open || d.w >= 80;
   const hit = edit ? `<polygon class="hit" points="${isoPts(h ? [isoP(d.x - hw, d.y - 12), isoP(d.x + hw, d.y - 12), isoP(d.x + hw, d.y + 12), isoP(d.x - hw, d.y + 12)] : [isoP(d.x - 12, d.y - hw), isoP(d.x + 12, d.y - hw), isoP(d.x + 12, d.y + hw), isoP(d.x - 12, d.y + hw)])}"/>` : ''; // editing: the gap is the door's to click, to remove it
   const sill = h ? [isoP(d.x - hw, d.y - 3), isoP(d.x + hw, d.y - 3), isoP(d.x + hw, d.y + 3), isoP(d.x - hw, d.y + 3)] : [isoP(d.x - 3, d.y - hw), isoP(d.x + 3, d.y - hw), isoP(d.x + 3, d.y + hw), isoP(d.x - 3, d.y + hw)];
-  const jx = h ? d.x - hw : d.x, jy = h ? d.y : d.y - hw;
-  // the swing arc, drawn in plan space inside the transformed group
-  const arc = wide ? '' : h ? `M${jx} ${jy + d.w}A${d.w} ${d.w} 0 0 0 ${jx + d.w} ${jy}L${jx} ${jy}Z` : `M${jx + d.w} ${jy}A${d.w} ${d.w} 0 0 1 ${jx} ${jy + d.w}L${jx} ${jy}Z`;
-  const floor = `<g class="door iso" data-door="${d.id}"><g transform="matrix(0.866,0.5,-0.866,0.5,0,0)">${arc ? `<path class="swing" d="${arc}"/>` : ''}</g><polygon class="sill" points="${isoPts(sill)}"/>${hit}</g>`;
+  const floor = `<g class="door iso" data-door="${d.id}"><polygon class="sill" points="${isoPts(sill)}"/>${hit}</g>`;
   if (wide) return { floor, leaf: '', depth: 0 };
-  const leaf = h ? isoBox(jx - 1.5, jy, jx + 1.5, jy + d.w, H, 'leaf') : isoBox(jx, jy - 1.5, jx + d.w, jy + 1.5, H, 'leaf');
-  return { floor, leaf: `<g class="door iso" data-door="${d.id}">${leaf}</g>`, depth: h ? jx + jy + d.w / 2 : jx + d.w / 2 + jy };
+  const leaf = h ? isoBox(d.x - hw, d.y - 1.5, d.x + hw, d.y + 1.5, H, 'leaf') : isoBox(d.x - 1.5, d.y - hw, d.x + 1.5, d.y + hw, H, 'leaf');
+  return { floor, leaf: `<g class="door iso" data-door="${d.id}">${leaf}</g>`, depth: d.x + d.y };
+}
+// The cats. Three live here, and each settles somewhere new every quarter hour or so (its own period, so they do not all get up at
+// once). Where, which way round and how it lies come off the clock, so everyone looking at the same time sees them in the same spots.
+const CATS = [
+  { id: 'tabby', every: 13, size: 1.16, tail: 'fur', fur: '#8c7b66', mark: '#4d4338', mark2: '#4d4338', bib: '#bfae93', paw: '#8c7b66', eye: '#a9d68f' }, // long-haired brown tabby, green eyes
+  { id: 'calico', every: 19, size: 1, tail: 'mark2', fur: '#f3efe6', mark: '#d98b3f', mark2: '#4f443a', bib: '#f3efe6', paw: '#f3efe6', eye: '#c9a94a' }, // white, with orange and tabby patches
+  { id: 'tux', every: 29, size: 1, tail: 'fur', fur: '#2a2a30', mark: '#2a2a30', mark2: '#2a2a30', bib: '#f1eee7', paw: '#f1eee7', eye: '#d9c95a' }, // black, white bib and paws
+];
+const CAT_POSES = ['sit', 'loaf', 'sprawl', 'curl'];
+const catRng = seed => () => { seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+// A cat as a small model, in the same frame as a component (u across, v along, the nose at +v), in cat lengths: about 1.4 ft a unit,
+// a little over life size so it reads on the drawing. Each piece is a box with its markings laid on; pieces are drawn back to front.
+function catSvg(cat, pose, facing, x, y, asleep) {
+  const K = SCALE * 1.2 * cat.size, parts = [], S = pts => pts.map(p => p.map(n => n * K));
+  const box = (a0, b0, a1, b1, zA, zB, cls) => { const f = []; faceBox(f, a0 * K, b0 * K, a1 * K, b1 * K, zA * K, zB * K, cls); parts.push({ u: (a0 + a1) / 2, v: (b0 + b1) / 2, z: zA, f }); return f; };
+  const top = (f, a0, b0, a1, b1, z, cls) => f.push({ cls, n: [0, 0, 1], pts: S([[a0, b0, z + 0.01], [a1, b0, z + 0.01], [a1, b1, z + 0.01], [a0, b1, z + 0.01]]) });
+  const front = (f, a0, a1, v, zA, zB, cls) => f.push({ cls, n: [0, 1, 0], pts: S([[a0, v + 0.01, zA], [a1, v + 0.01, zA], [a1, v + 0.01, zB], [a0, v + 0.01, zB]]) });
+  const coat = (f, a0, b0, a1, b1, z) => { // along the back: a tabby's stripes, a calico's patches
+    const w = a1 - a0, d = b1 - b0;
+    if (cat.id === 'tabby') for (let v = b0 + 0.14; v < b1 - 0.06; v += 0.24) top(f, a0, v, a1, v + 0.08, z, 'mark');
+    if (cat.id === 'calico') { top(f, a0, b0 + d * 0.06, a0 + w * 0.62, b0 + d * 0.4, z, 'mark'); top(f, a0 + w * 0.36, b0 + d * 0.48, a1, b0 + d * 0.92, z, 'mark2'); top(f, a0, b0 + d * 0.6, a0 + w * 0.36, b0 + d * 0.84, z, 'mark'); }
+  };
+  const head = (cu, v0, z0) => {
+    const f = box(cu - 0.3, v0, cu + 0.3, v0 + 0.5, z0, z0 + 0.5, 'fur'), v1 = v0 + 0.5, zt = z0 + 0.5;
+    if (cat.id === 'tabby') for (const du of [-0.14, 0, 0.14]) top(f, cu + du - 0.03, v0 + 0.2, cu + du + 0.03, v1, zt, 'mark');
+    if (cat.id === 'calico') { top(f, cu - 0.3, v0, cu - 0.03, v1, zt, 'mark'); top(f, cu + 0.03, v0, cu + 0.3, v1, zt, 'mark2'); }
+    front(f, cu - 0.17, cu + 0.17, v1, z0, z0 + 0.22, 'bib');
+    for (const k of [-1, 1]) front(f, cu + k * 0.15 - 0.065, cu + k * 0.15 + 0.065, v1, z0 + (asleep ? 0.31 : 0.27), z0 + (asleep ? 0.34 : 0.39), asleep ? 'shut' : 'eye');
+    front(f, cu - 0.04, cu + 0.04, v1, z0 + 0.16, z0 + 0.22, 'nose');
+    for (const k of [-1, 1]) box(cu + k * 0.21 - 0.09, v0 + 0.14, cu + k * 0.21 + 0.09, v0 + 0.28, zt, zt + 0.18, cat.id === 'calico' ? (k < 0 ? 'mark' : 'mark2') : 'fur');
+  };
+  if (pose === 'sit') { // upright on its haunches, front paws together, tail round its side
+    box(0.36, -0.6, 0.5, 0.2, 0, 0.14, cat.tail); const b = box(-0.38, -0.55, 0.38, 0.2, 0, 0.7, 'fur'); coat(b, -0.38, -0.55, 0.38, 0, 0.7);
+    const c = box(-0.3, 0, 0.3, 0.42, 0, 1.1, 'fur'); front(c, -0.2, 0.2, 0.42, 0.12, 1, 'bib');
+    for (const k of [-1, 1]) box(k * 0.16 - 0.1, 0.42, k * 0.16 + 0.1, 0.6, 0, 0.14, 'paw');
+    head(0, 0.2, 1);
+  } else if (pose === 'loaf') { // paws tucked under
+    box(0.4, -0.7, 0.54, 0.1, 0, 0.14, cat.tail); const b = box(-0.4, -0.7, 0.4, 0.4, 0, 0.6, 'fur'); coat(b, -0.4, -0.7, 0.4, 0.3, 0.6); front(b, -0.24, 0.24, 0.4, 0.04, 0.5, 'bib');
+    head(0, 0.3, 0.38);
+  } else if (pose === 'sprawl') { // flat on its side, legs and tail out
+    const b = box(-0.5, -0.75, 0.5, 0.45, 0, 0.36, 'fur'); coat(b, -0.5, -0.75, 0.18, 0.45, 0.36); if (cat.id === 'tux') top(b, 0.14, -0.6, 0.5, 0.4, 0.36, 'bib');
+    box(0.5, 0.15, 1, 0.3, 0, 0.13, 'paw'); box(0.5, -0.55, 1, -0.4, 0, 0.13, 'paw'); box(-0.1, -1.25, 0.06, -0.75, 0, 0.13, cat.tail);
+    head(-0.05, 0.4, 0);
+  } else { // curled up, nose to tail
+    const b = box(-0.52, -0.5, 0.52, 0.4, 0, 0.42, 'fur'); coat(b, -0.52, -0.5, 0.52, 0.4, 0.42);
+    box(-0.6, 0.4, 0.1, 0.55, 0, 0.14, cat.tail); head(0.22, 0.22, 0);
+  }
+  const turn = { s: (u, v) => u + v, n: (u, v) => -u - v, e: (u, v) => v - u, w: (u, v) => u - v }[facing];
+  const key = p => turn(p.u, p.v) + p.z * 1.5; // nearer the eye, and whatever stands on something, last
+  return parts.sort((p, q) => key(p) - key(q)).map(p => renderFaces(p.f, x, y, 0, facing)).join('');
+}
+// The cats on the rooms being drawn: each picks a room anywhere indoors (bigger rooms more often), then a clear bit of its floor.
+function catsOn(rooms, placed) {
+  const home = mapData().rooms.filter(r => r.kind !== 'outdoor' && r.w >= 44 && r.h >= 44).sort((a, b) => String(a.id).localeCompare(String(b.id)));
+  const total = home.reduce((s, r) => s + r.w * r.h, 0), now = Date.now() / 60000, out = [];
+  if (!total) return out;
+  CATS.forEach((cat, i) => {
+    const rnd = catRng(Math.floor(now / cat.every) * 31 + i * 7919);
+    let pick = rnd() * total, room = home[home.length - 1]; for (const r of home) { pick -= r.w * r.h; if (pick <= 0) { room = r; break; } }
+    const pose = CAT_POSES[Math.floor(rnd() * CAT_POSES.length)], facing = 'snew'[Math.floor(rnd() * 4)], asleep = pose === 'curl' || pose === 'sprawl' || (pose === 'loaf' && rnd() < 0.5);
+    if (!rooms.some(r => r.id === room.id)) return; // on another floor just now
+    let x = 0, y = 0;
+    for (let t = 0; t < 16; t++) { x = room.x + 20 + rnd() * (room.w - 40); y = room.y + 20 + rnd() * (room.h - 40); if (!placed.some(p => Math.abs(p.x - x) < p.shape.w / 2 + 18 && Math.abs(p.y - y) < p.shape.d / 2 + 18)) break; }
+    out.push({ d: x + y, shadow: `<ellipse class="cat-shadow" cx="${f1(x)}" cy="${f1(y)}" rx="${f1(SCALE * cat.size)}" ry="${f1(SCALE * cat.size)}"/>`,
+      html: `<g class="cat ${cat.id}" style="--fur:${cat.fur};--mark:${cat.mark};--mark2:${cat.mark2};--bib:${cat.bib};--paw:${cat.paw};--eye:${cat.eye}">${catSvg(cat, pose, facing, x, y, asleep)}</g>` });
+  });
+  return out;
 }
 // Every component is modelled in its own frame (u across, v along, the front at +v) as a list of faces, then turned to face shape.facing
 // and projected; only faces that look toward the camera are drawn, in the order listed, shaded by which way they look.
