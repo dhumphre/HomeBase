@@ -2,7 +2,7 @@
 // Single-page app. Data lives in Firestore under users/{uid}/{collection}/{id}, synced live.
 
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js';
-import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, onAuthStateChanged, signOut } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js';
+import { initializeAuth, indexedDBLocalPersistence, browserLocalPersistence, browserSessionPersistence, GoogleAuthProvider, signInWithCredential, onAuthStateChanged, signOut } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js';
 import { initializeFirestore, getFirestore, persistentLocalCache, collection, doc, getDoc, getDocFromServer, setDoc, updateDoc, deleteField, deleteDoc, onSnapshot, writeBatch } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
 import { getStorage, ref as storageRef, uploadBytesResumable, getDownloadURL, deleteObject } from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-storage.js';
 
@@ -14,6 +14,9 @@ const FIREBASE_CONFIG = {
   messagingSenderId: "164229632017",
   appId: "1:164229632017:web:fb5a1be5dfd28a2465e1b0"
 };
+// The project's Web OAuth client (the one Firebase made for it), which signIn() sends to Google. Its "Authorized redirect URIs" in the
+// Google Cloud console (APIs & Services, Credentials) must hold the app's address, https://dhumphre.github.io/HomeBase/, exactly.
+const GOOGLE_CLIENT_ID = '164229632017-u2bd6aakoa322qcioubvksei6k08c9cg.apps.googleusercontent.com';
 
 // ---------------------------------------------------------------- helpers
 const $ = (s, el = document) => el.querySelector(s);
@@ -197,10 +200,11 @@ const pageBySlug = slug => list('pages').find(p => p.slug === slug) || list('pag
 
 // ---------------------------------------------------------------- firebase
 const app = initializeApp(FIREBASE_CONFIG);
-const auth = getAuth(app);
+// getAuth's own persistence, without its popup and redirect helper: sign-in does not use it (signIn() below), and on phones and
+// Safari it would load a frame from trailhead-almanac.firebaseapp.com at every start.
+const auth = initializeAuth(app, { persistence: [indexedDBLocalPersistence, browserLocalPersistence, browserSessionPersistence] });
 let db;
 try { db = initializeFirestore(app, { localCache: persistentLocalCache() }); } catch { db = getFirestore(app); }
-const provider = new GoogleAuthProvider();
 let unsubs = [];
 
 // All household data lives under one owner's user id; the access list says which accounts may open it.
@@ -269,31 +273,47 @@ function subscribeAll() {
 }
 function unsubscribeAll() { for (const u of unsubs) u(); unsubs = []; synced.clear(); }
 
-async function signIn() {
+// Google sign-in is a plain trip from this page to Google's sign-in page and back to this address, and the ID token Google sends
+// back is handed to Firebase. Firebase's own popup and redirect go through its helper on trailhead-almanac.firebaseapp.com, another
+// site than this one, and Safari (on an iPhone above all) breaks both: it keeps that helper's storage apart while it is framed here,
+// so the redirect comes back signed out, and the popup opens only once the helper has answered, which Safari can block as not
+// coming from the tap (firebase.google.com/docs/auth/web/redirect-best-practices). For the trip, sessionStorage keeps this tab's
+// own state and nonce (an answer the tab did not ask for, as from a link made elsewhere, signs nothing in) and the route to come
+// back to.
+const SIGNIN = 'hb.signin';
+function signIn() {
   const msg = $('#landing-msg'); msg.hidden = true;
-  try { await signInWithPopup(auth, provider); }
-  catch (e) {
-    const code = e && e.code || '';
-    if (/popup-blocked|popup-closed|cancelled-popup|operation-not-supported/.test(code)) {
-      try { sessionStorage.setItem('hb-redirect', '1'); } catch {}
-      try { await signInWithRedirect(auth, provider); } catch (e2) { try { sessionStorage.removeItem('hb-redirect'); } catch {} msg.textContent = `Sign-in failed (${e2.code || e2.message}).`; msg.hidden = false; }
-    } else { msg.textContent = `Sign-in failed (${code || e.message}).`; msg.hidden = false; }
-  }
+  const rnd = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
+  const trip = { state: rnd(), nonce: rnd(), back: /^#\//.test(location.hash) ? location.hash : '' };
+  try { sessionStorage.setItem(SIGNIN, JSON.stringify(trip)); }
+  catch { msg.textContent = "Sign-in needs to keep a note in this browser for the trip to Google and back, and the browser refused. If Safari's Block All Cookies is on, turn it off and try again."; msg.hidden = false; return; }
+  const u = new URL('https://accounts.google.com/o/oauth2/v2/auth');
+  u.search = new URLSearchParams({ client_id: GOOGLE_CLIENT_ID, redirect_uri: new URL('./', location.href).href, response_type: 'id_token', scope: 'openid email profile', nonce: trip.nonce, state: trip.state, prompt: 'select_account' }).toString();
+  location.assign(u.href);
 }
-
-// Back from a redirect sign-in with no account: the browser kept the result from the page (Safari on iPhone does this when the
-// auth domain is another site), so say what happened instead of sitting on the sign-in page in silence.
-(async () => {
-  let pending = false;
-  try { pending = sessionStorage.getItem('hb-redirect') === '1'; sessionStorage.removeItem('hb-redirect'); } catch {}
-  if (!pending) return;
-  const msg = $('#landing-msg');
-  try { const r = await getRedirectResult(auth); if (!r && !auth.currentUser) { msg.textContent = "Sign-in didn't finish in this browser. Try again, or open Home Base in Chrome; Safari on iPhone sometimes drops the step that hands the sign-in back to the page."; msg.hidden = false; } }
-  catch (e) { msg.textContent = `Sign-in failed (${e.code || e.message}).`; msg.hidden = false; }
+// Back from Google: the answer is the hash (#state=…&id_token=…, or #error=…), read and put away here, before the router reads it.
+const signInBack = (() => {
+  const h = location.hash;
+  if (/^#\//.test(h) || !/(?:^#|&)(?:id_token|error)=/.test(h)) return null;
+  let trip = null;
+  try { trip = JSON.parse(sessionStorage.getItem(SIGNIN)); sessionStorage.removeItem(SIGNIN); } catch {}
+  history.replaceState(null, '', location.pathname + location.search + (trip && trip.back || ''));
+  return { p: new URLSearchParams(h.slice(1)), trip };
 })();
 
 let authed = false; // sign-in is known (either way): until then render() leaves the boot wordmark up rather than flash the sign-in card
+// Google's answer becoming a Firebase sign-in: until that settles, the signed-out state Firebase starts with is passed over, so the
+// boot wordmark stays up rather than flash the sign-in card.
+let signingIn = signInBack && (async () => {
+  const { p, trip } = signInBack, token = p.get('id_token'), err = p.get('error'), msg = $('#landing-msg'), say = t => { msg.textContent = t; msg.hidden = false; };
+  if (err) { if (err !== 'access_denied') say(`Sign-in failed (${err}).`); return; } // access_denied: Cancel on Google's page
+  let nonce = null; try { nonce = JSON.parse(atob(token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/'))).nonce; } catch {}
+  if (!token || !trip || p.get('state') !== trip.state || nonce !== trip.nonce) { say("Sign-in didn't finish: the answer from Google wasn't for this tab. Try again."); return; }
+  try { await signInWithCredential(auth, GoogleAuthProvider.credential(token)); }
+  catch (e) { say(`Sign-in failed (${e && (e.code || e.message)}).`); }
+})().finally(() => { signingIn = null; if (!authed && !auth.currentUser) { authed = true; render(); } }); // signed in: onAuthStateChanged takes it from here
 onAuthStateChanged(auth, async user => {
+  if (!user && signingIn) return;
   authed = true;
   state.user = user; state.owner = null; state.ready = false;
   for (const c of COLLS) store[c] = {};
