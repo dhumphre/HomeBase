@@ -2629,8 +2629,8 @@ let sunDrawn = 0; // when a drawing last showed the light outside (catTick draws
 // The sunlight on the floor: through each window with the sun on its outside and at least 4° up, its four panes cast down into
 // the room, cut to the room (a same-named room's other pieces too, as no wall stands between them). Each: the window, its room,
 // the patches ([x, y] polygons on the plan; none when the light lands on the far wall, short of the floor), P(s, h), the spot on
-// the floor lit through the window s of the way along it and h up, and the shaft: the light through the air, [x, y, z] points (z as
-// the 3D drawing stands heights) round the window and where its corners' light lands, on the floor or else the room's far wall.
+// the floor lit through the window s of the way along it and h up, and wall(p): the panes' light on wall piece p, where the sun is
+// low enough to reach the room's back wall (top or left, the faces the drawing shows) before the floor.
 function sunBeams(rooms, windows, north, sun) {
   if (sun.el < 4) return [];
   const a = rad(sun.az - north), sx = Math.sin(a), sy = -Math.cos(a), k = 1 / Math.tan(rad(sun.el)), out = []; // (sx, sy): toward the sun on the plan
@@ -2638,33 +2638,28 @@ function sunBeams(rooms, windows, north, sun) {
     const at = windowRoom(rooms, wn); if (!at || sx * at.nx + sy * at.ny < 0.06) continue;
     const h = wn.dir === 'h', P = (s, z) => [(h ? wn.x + (s - 0.5) * wn.w : wn.x) - sx * k * z, (h ? wn.y : wn.y + (s - 0.5) * wn.w) - sy * k * z];
     const pieces = rooms.filter(r => r.floor === wn.floor && r.kind !== 'outdoor' && roomKey(r) === roomKey(at.room)), gs = 1.2 / wn.w, gz = 1.2, zm = (WIN_SILL + WIN_HEAD) / 2, polys = [];
-    for (const [s0, s1] of [[gs, 0.5 - gs], [0.5 + gs, 1 - gs]]) for (const [z0, z1] of [[WIN_SILL + gz, zm - gz], [zm + gz, WIN_HEAD - gz]]) {
-      const pane = [P(s0, z0), P(s1, z0), P(s1, z1), P(s0, z1)];
-      for (const r of pieces) { const c = clipRect(pane, r); if (c.length > 2) polys.push(c); }
-    }
-    // how far the light from a point on the window goes across the room before a wall stops it (through the room's other pieces too)
-    const reach = (x, y) => {
-      let t = 0; x -= at.nx * 0.5; y -= at.ny * 0.5;
-      for (let i = 0; i < 6; i++) {
-        const r = pieces.find(q => x >= q.x - 0.01 && x <= q.x + q.w + 0.01 && y >= q.y - 0.01 && y <= q.y + q.h + 0.01); if (!r) break;
-        const tx = sx < 0 ? (r.x + r.w - x) / -sx : sx > 0 ? (r.x - x) / -sx : Infinity, ty = sy < 0 ? (r.y + r.h - y) / -sy : sy > 0 ? (r.y - y) / -sy : Infinity, te = Math.max(0, Math.min(tx, ty));
-        t += te + 0.5; x -= sx * (te + 0.5); y -= sy * (te + 0.5);
-      }
-      return Math.max(0, t - 0.5);
+    const panes = []; for (const [s0, s1] of [[gs, 0.5 - gs], [0.5 + gs, 1 - gs]]) for (const [z0, z1] of [[WIN_SILL + gz, zm - gz], [zm + gz, WIN_HEAD - gz]]) panes.push([[s0, z0], [s1, z0], [s1, z1], [s0, z1]]);
+    for (const pane of panes) { const q = pane.map(([s, z]) => P(s, z)); for (const r of pieces) { const c = clipRect(q, r); if (c.length > 2) polys.push(c); } }
+    // on a back wall of the room: [u, z] polygons, u along the wall and z the true height, on its face toward the room, cut to the
+    // wall's length and to its height as drawn (a wall cut low shows only the light low on it)
+    const wall = p => {
+      if (roomKey(p.room) !== roomKey(at.room) || (p.side !== 'top' && p.side !== 'left')) return [];
+      const hz = p.horiz, to = hz ? sy : sx, face = (hz ? p.y0 : p.x0) + p.t / 2; if (to < 0.02) return []; // the light goes toward the wall
+      const hit = s => { const [x, y] = P(s, 0), t = ((hz ? y : x) - face) / to; return [hz ? x - sx * t : y - sy * t, t]; };
+      if (hit(0)[1] <= 0 || hit(1)[1] <= 0) return []; // the wall stands behind the window, not across the room from it
+      const r = { x: hz ? p.x0 : p.y0, y: 0, w: hz ? p.x1 - p.x0 : p.y1 - p.y0, h: p.h * ft(8) / ISO_H }, res = [];
+      for (const pane of panes) { const c = clipRect(pane.map(([s, z]) => { const [u, t] = hit(s); return [u, z - t / k]; }), r); if (c.length > 2) res.push(c); }
+      return res;
     };
-    const zk = ISO_H / ft(8), shaft = [];
-    for (const s of [0, 1]) for (const z of [WIN_SILL, WIN_HEAD]) {
-      const [x, y] = P(s, 0).map((v, i) => v - (i ? at.ny : at.nx) * WALL_EXT / 2), d = Math.min(k * z, reach(x, y)); // from the wall's inside face
-      shaft.push([x, y, z * zk], [x - sx * d, y - sy * d, (z - d / k) * zk]);
-    }
-    out.push({ win: wn, room: at.room, floor: wn.floor, polys, P, shaft });
+    out.push({ win: wn, room: at.room, floor: wn.floor, polys, P, wall });
   }
   return out;
 }
-// The north arrow on the sheet: which way north lies on the drawing, as Plan lays the plan out or as 3D turns it
+// The north arrow on the sheet: which way north lies on the drawing, as Plan lays the plan out or as 3D turns it.
+// A shaped <i>, not an svg: every .map-wrap svg rule (the drawing's min-height, its 4:3) would size an svg here too
 function northArrow(north, iso) {
   const a = rad(-north), dx = Math.sin(a), dy = -Math.cos(a), X = iso ? (dx - dy) * 0.866 : dx, Y = iso ? (dx + dy) * 0.5 : dy;
-  return ` · <span class="north" title="North"><svg viewBox="-8 -8 16 16" aria-hidden="true"><path transform="rotate(${f1(Math.atan2(X, -Y) * 180 / Math.PI)})" d="M0 -7L3.4 5L0 2.6L-3.4 5Z"/></svg>N</span>`;
+  return ` · <span class="north" title="North"><i aria-hidden="true" style="transform:rotate(${f1(Math.atan2(X, -Y) * 180 / Math.PI)}deg)"></i>N</span>`;
 }
 // A window on wall piece p, the part of it from a to b along the wall. On a wall standing full height (the back of the house): its
 // frame, glass and glazing bars on the face toward the room. On a wall cut low: the glass where the cut goes through it, along the
@@ -2707,12 +2702,6 @@ function isoSvg(rooms, doors, placed, bgData, summary = new Map(), opts = {}) {
   const sky = ed ? null : skyAt(Date.now(), lay.north), cs = sky && sky.cast, pools = []; if (sky) sunDrawn = Date.now(); // editing: plain light, to draw by
   const winCls = w => sky && sky.night > 0.5 ? 'night' : lit.has(w.id) ? 'sun' : '';
   for (const b of beams) for (const pl of b.polys) flat.push(`<polygon class="sunbeam" points="${isoPts(pl.map(([x, y]) => isoP(x, y)))}"/>`);
-  // the light through the air from each window the sun is on, brightest at the window, laid over the room
-  const shafts = beams.map(b => {
-    const q = b.shaft.map(([x, y, z]) => isoP(x, y, z)), at = (i0, n) => { let X = 0, Y = 0; for (let i = i0; i < q.length; i += 2) { X += q[i].X; Y += q[i].Y; } return [X / n, Y / n]; };
-    const [ax, ay] = at(0, 4), [bx, by] = at(1, 4), id = `shaft-${b.win.id}${sfx}`;
-    return `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${f1(ax)}" y1="${f1(ay)}" x2="${f1(bx)}" y2="${f1(by)}"><stop offset="0" stop-color="#ffe9a8" stop-opacity=".3"/><stop offset="1" stop-color="#ffe9a8" stop-opacity=".05"/></linearGradient><polygon fill="url(#${id})" points="${hull(q.map(p => [p.X, p.Y])).map(([X, Y]) => `${f1(X)},${f1(Y)}`).join(' ')}"/>`;
-  }).join('');
   const taken = []; const free = r => !taken.some(t => r.x0 < t.x1 + 14 && r.x1 > t.x0 - 14 && r.y0 < t.y1 + 6 && r.y1 > t.y0 - 6);
   const claim = (cands, box) => { const hit = cands.find(c => free(box(c))) || cands[0]; taken.push(box(hit)); return hit; };
   for (const r of rooms) {
@@ -2739,12 +2728,16 @@ function isoSvg(rooms, doors, placed, bgData, summary = new Map(), opts = {}) {
     if (p.ext && (p.side === 'bottom' || p.side === 'right')) slab.push(`<polygon class="${p.side === 'bottom' ? 'fy' : 'fx'}" points="${isoPts(p.side === 'bottom' ? [isoP(p.x0, p.y1), isoP(p.x1, p.y1), isoP(p.x1, p.y1, -SLAB), isoP(p.x0, p.y1, -SLAB)] : [isoP(p.x1, p.y0), isoP(p.x1, p.y1), isoP(p.x1, p.y1, -SLAB), isoP(p.x1, p.y0, -SLAB)])}"/>`);
     const lo = p.horiz ? p.x0 : p.y0, hi = p.horiz ? p.x1 : p.y1, ht = p.t / 2;
     const onIt = p.ext ? wins.filter(w => (p.horiz ? w.dir === 'h' && w.y === p.y0 : w.dir === 'v' && w.x === p.x0) && (p.horiz ? w.x : w.y) + w.w / 2 > lo && (p.horiz ? w.x : w.y) - w.w / 2 < hi) : [];
+    // the sun on this wall's face, through a window across the room: each block takes its part, from where the block before it ends
+    // (that one's light under this one's overlap is covered by it), on the face, under any window here
+    const sunOn = beams.flatMap(b => b.wall(p)), fz = (p.horiz ? p.y0 : p.x0) + ht + 0.05, zk = ISO_H / ft(8);
+    const sunPart = (a2, b) => sunOn.map(pl => clipRect(pl, { x: a2, y: -1, w: b - a2, h: 1e4 })).filter(c => c.length > 2).map(c => `<polygon class="sunbeam" points="${isoPts(c.map(([u, z]) => p.horiz ? isoP(u, fz, z * zk) : isoP(fz, u, z * zk)))}"/>`).join('');
     for (let a = lo; a < hi; a += ISO_CHUNK) {
       const b = Math.min(hi, a + ISO_CHUNK), a2 = a === lo ? a - ht : a - 0.6, b2 = b === hi ? b + ht : b + 0.6;
       const box = p.horiz ? [a2, p.y0 - ht, b2, p.y0 + ht] : [p.x0 - ht, a2, p.x0 + ht, b2];
       // a window across this block of wall is drawn with it, so it sorts among the things as the wall does (a cat on the sill in front):
       // its part over the whole block, the overlap at each end too, as the next block covers the end of this one where they meet
-      ents.push({ d: (box[0] + box[2]) / 2 + (box[1] + box[3]) / 2, k: 0, html: `<g class="wall ${p.ext ? `ext${p.side === 'bottom' ? ' out-y' : p.side === 'right' ? ' out-x' : ''}` : 'int'}${ed && ed.sel === p.room.id ? ' sel' : ''}" data-room="${p.room.id}">${isoBox(...box, p.h)}${onIt.map(w => winFace(p, w, a2, b2, winCls(w))).join('')}</g>` });
+      ents.push({ d: (box[0] + box[2]) / 2 + (box[1] + box[3]) / 2, k: 0, html: `<g class="wall ${p.ext ? `ext${p.side === 'bottom' ? ' out-y' : p.side === 'right' ? ' out-x' : ''}` : 'int'}${ed && ed.sel === p.room.id ? ' sel' : ''}" data-room="${p.room.id}">${isoBox(...box, p.h)}${sunOn.length ? sunPart(a2, b) : ''}${onIt.map(w => winFace(p, w, a2, b2, winCls(w))).join('')}</g>` });
     }
   }
   for (const d of doors) { const { floor, leaf, depth } = isoDoor(d, wallAt(pieces, d), !!ed); flat.push(floor); if (leaf) ents.push({ d: depth, k: 0.5, html: leaf }); }
@@ -2789,7 +2782,7 @@ function isoSvg(rooms, doors, placed, bgData, summary = new Map(), opts = {}) {
       ${ground.join('')}<g class="shadow" filter="url(#soft${sfx})"${cs ? ` style="opacity:${cs.op.toFixed(2)}"` : ''}>${shadows.join('')}</g>
       ${pools.length ? `<g class="win-pools" fill="url(#pool${sfx})" transform="translate(0,${SLAB}) ${plane}" style="opacity:${sky.night.toFixed(2)}">${pools.join('')}</g>` : ''}
       <g class="slab">${slab.join('')}</g>
-      ${floors.join('')}${flat.join('')}${ents.map(e => e.html).join('')}${shafts ? `<g class="shafts">${shafts}</g>` : ''}${labels.join('')}
+      ${floors.join('')}${flat.join('')}${ents.map(e => e.html).join('')}${labels.join('')}
       ${ed ? `<g id="handles">${handles}</g><g id="scratch" transform="${plane}"></g><g id="scratch-top"></g>` : ''}
     </svg>`;
 }

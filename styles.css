@@ -783,13 +783,14 @@ a.tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .win .win-bar { fill: none; stroke: #f4f7fa; stroke-width: 1.1; }
 .map-wrap.edit.iso .win { cursor: pointer; } .map-wrap.edit.iso .win:hover .win-glass { fill: var(--bp-over); }
 .sunbeam { fill: #ffe9a8; fill-opacity: .42; pointer-events: none; }
-.win.night .win-glass { fill: #ffd27a; } .win-pools { pointer-events: none; } .shafts { pointer-events: none; }
+.wall .sunbeam { fill: #ffcf6e; fill-opacity: .55; } /* on a wall's pale face the floor's light would hardly show */
+.win.night .win-glass { fill: #ffd27a; } .win-pools { pointer-events: none; }
 /* the sun, or the moon with its phase, out past the house the way it lies */
 .sky { pointer-events: none; }
 .sky-sun .disc { fill: #fff3c4; } .sky-sun.low .disc { fill: #ffc673; }
 .sky-moon .dark { fill: #0b1830; fill-opacity: .6; stroke: rgba(207,224,255,.3); stroke-width: .6; } .sky-moon .lit { fill: #eef2f8; }
 .sheet-title .north { display: inline-flex; align-items: center; gap: 2px; color: #fff; }
-.sheet-title .north svg { width: 13px; height: 13px; fill: currentColor; }
+.sheet-title .north i { display: inline-block; flex: none; width: 6px; height: 10px; margin: 0 2px; background: currentColor; clip-path: polygon(50% 0, 100% 100%, 50% 80%, 0 100%); }
 /* the cats: each piece takes its colour from the cat (--fur, --mark, --bib…), shaded by which way the face looks */
 .cat { pointer-events: none; } .cat.pet { pointer-events: auto; cursor: pointer; } /* a pet with a page: a click opens its card */
 .cat polygon { --c: var(--fur); stroke: rgba(11,26,46,.3); stroke-width: .4; stroke-linejoin: round; }
