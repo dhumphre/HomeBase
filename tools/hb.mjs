@@ -28,12 +28,15 @@
 //   node tools/hb.mjs dock <asset> <parent> | undock <asset>   a part installed in another asset rides with it on the map (surge protector in the panel)
 //   node tools/hb.mjs turn <asset> n|s|e|w           rotate something already on the map (its front faces that way)
 //   node tools/hb.mjs rmdoor <id>                    remove a door
+//   node tools/hb.mjs attach <record> <file or url> [--coll assets|log|todos|projects|meds] [--name "Owner's Manual.pdf"]
+//                                                    put a PDF, photo or document under Files on a record (default an asset), from this computer or the web
 //   node tools/hb.mjs map                            floors, rooms, doors and placed components
 //   node tools/hb.mjs share <email> | unshare <email> | shares     the household access list
 //   node tools/hb.mjs invite <email>                 a separate, empty logbook for that Google account (claimed when it first signs in)
 //   node tools/hb.mjs dump                           everything as JSON
 import { readFileSync } from 'node:fs';
 import * as hb from './lib.mjs';
+import { attachFile } from './files.mjs';
 
 const argv = process.argv.slice(2); const pos = []; const opt = {};
 for (let i = 0; i < argv.length; i++) { const a = argv[i]; if (a.startsWith('--')) { const k = a.slice(2); const v = argv[i + 1]; if (v !== undefined && !v.startsWith('--')) { opt[k] = v; i++; } else opt[k] = true; } else pos.push(a); }
@@ -78,6 +81,7 @@ try {
     case 'dock': { const r = await hb.dock(rest[0], rest[1]); console.log(`${r.asset} is now installed in ${r.in}`); break; }
     case 'undock': { const r = await hb.dock(rest[0], null); console.log(`${r.asset} is on its own again`); break; }
     case 'turn': { const r = await hb.turn(rest[0], rest[1]); console.log(`${r.asset} now faces ${r.facing}`); break; }
+    case 'attach': console.log(await attachFile(opt.coll || 'assets', rest[0], /^https?:\/\//i.test(rest[1] || '') ? { url: rest[1], name: opt.name } : { file: rest[1], name: opt.name })); break;
     case 'map': { const m = await hb.mapSummary(); for (const f of m.floors) { console.log(`${f.name} (${f.id})`); f.rooms.forEach(r => console.log(`  room ${r.name}  x${r.x} y${r.y} w${r.w} h${r.h}  color ${r.color}  ${r.id}`)); f.doors.forEach(d => console.log(`  door ${d.dir} at ${d.x},${d.y} w${d.w}  ${d.id}`)); f.assets.forEach(a => console.log(`  asset ${a.name} in ${a.room || '?'}${a.pinned ? ` (pinned ${a.pinned})` : ''}${a.parts && a.parts.length ? ` [contains ${a.parts.join(', ')}]` : ''}  ${a.id}`)); } console.log(`Unplaced: ${m.unplaced.join(', ') || 'none'}`); break; }
     case 'share': console.log(`Added ${await hb.share(rest[0])} to the household list`); break;
     case 'invite': console.log(`Invited ${await hb.invite(rest[0])} to a logbook of its own; it is set up the first time they sign in at https://dhumphre.github.io/HomeBase/`); break;

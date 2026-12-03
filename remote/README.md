@@ -1,6 +1,6 @@
 # Home Base remote MCP server
 
-A Cloudflare Worker that serves the Home Base logbook over MCP (Streamable HTTP) so Claude can use it from the phone app, claude.ai and Claude Code on any machine. It is the OAuth server for those clients, signs people in with Google, and admits only Google accounts on the Firestore household list (`access/{email}`). The tools are the same as the local server in `../tools` (`status`, `list`, `get`, `add`, `update`, `remove`, `log_work`, `complete_task`, `odometer`, `add_todo`, `add_asset`, `add_schedule`, `place_on_map`, `add_room`, `remove_room`, `add_door`, `remove_door`, `dock`, `turn`, `map`, `spice`, `household`); `src/lib.ts` is a port of `../tools/lib.mjs`, so keep the two in step.
+A Cloudflare Worker that serves the Home Base logbook over MCP (Streamable HTTP) so Claude can use it from the phone app, claude.ai and Claude Code on any machine. It is the OAuth server for those clients, signs people in with Google, and admits only Google accounts on the Firestore household list (`access/{email}`). The tools are the same as the local server in `../tools` (`status`, `list`, `get`, `add`, `update`, `remove`, `log_work`, `complete_task`, `odometer`, `add_todo`, `add_asset`, `add_schedule`, `place_on_map`, `add_room`, `remove_room`, `add_door`, `remove_door`, `dock`, `turn`, `map`, `spice`, `attach_file`, `household`); `src/lib.ts` is a port of `../tools/lib.mjs`, and `src/files.ts` of `../tools/files.mjs`, so keep each pair in step.
 
 - Worker: `https://homebase-mcp.dhumphre.workers.dev`
 - MCP endpoint: `https://homebase-mcp.dhumphre.workers.dev/mcp`
@@ -15,8 +15,9 @@ A Cloudflare Worker that serves the Home Base logbook over MCP (Streamable HTTP)
 | Household check | `src/access.ts`: the lowercased email must have an `access/{email}` document; its `owner` field is the uid whose data is served. Re-checked on every tool call (cached a minute) and on every token refresh. |
 | Firestore | `src/firestore.ts`: the REST API with an access token minted from the service-account key (RS256 JWT signed with WebCrypto). No firebase-admin. |
 | Tools | `src/tools.ts` (`createMcpHandler` from `agents`, MCP SDK v2) |
+| Files (`attach_file`) | `src/files.ts`: puts a file in the Storage bucket (`FIREBASE_BUCKET`) over the JSON API with the same service account, at the path the site's Add file uses, with a download token, and adds it to the record's `files`. It comes from a web address the Worker downloads, or from an upload link: `PUT /upload/<token>`, served by `src/index.ts`, signed with a key derived from `FIREBASE_SERVICE_ACCOUNT`, good for 30 minutes and one file. |
 
-Plain vars live in `wrangler.jsonc` (`MCP_RESOURCE`, `FIREBASE_PROJECT`, `HOUSEHOLD_TZ`, the time zone used for "today").
+Plain vars live in `wrangler.jsonc` (`MCP_RESOURCE`, `FIREBASE_PROJECT`, `FIREBASE_BUCKET`, `HOUSEHOLD_TZ`, the time zone used for "today").
 
 ## Secrets
 

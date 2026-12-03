@@ -2,7 +2,9 @@
 // (claude.ai connectors, Claude Code), signs people in with Google, and admits only the household (Firestore access list).
 import { OAuthProvider, OAuthError, AuthorizationError, CimdFetchError, authorizationErrorRedirect, type OAuthHelpers } from '@cloudflare/workers-oauth-provider';
 import { env } from 'cloudflare:workers';
-import { ownerFor, type AppEnv, type Props } from './access';
+import { bucket, firestore, ownerFor, type AppEnv, type Props } from './access';
+import { attach, attachedText, fileType, readCapped, readLink, withExt, type Link } from './files';
+import { HomeBase, TITLE } from './lib';
 import { consentPage, errorPage, homePage, notHouseholdPage } from './pages';
 import { mcpHandler } from './tools';
 
@@ -41,6 +43,27 @@ async function authorize(req: Request, env: AuthEnv): Promise<Response> {
   return redirect(headers, u.toString());
 }
 
+// PUT /upload/<token>: the bytes of one file for an upload link attach_file handed out (files.ts). The signed link is the only
+// credential: it names the record and the file, lasts 30 minutes and works once. Whoever asked for it must still be on the list.
+async function upload(req: Request, env: AppEnv, token: string): Promise<Response> {
+  const say = (status: number, text: string) => new Response(`${text}\n`, { status, headers: { 'Content-Type': 'text/plain; charset=utf-8' } });
+  if (req.method !== 'PUT' && req.method !== 'POST') return say(405, 'Send the file with PUT, e.g. curl -T <file> <this link>.');
+  let link: Link;
+  try { link = await readLink(env.FIREBASE_SERVICE_ACCOUNT, token); } catch (e) { await req.body?.cancel().catch(() => {}); return say((e as { status?: number }).status || 403, (e as Error).message); }
+  try {
+    if (await ownerFor(env, link.email, true) !== link.owner) return say(403, `${link.email} is no longer on this household's list.`);
+    const hb = new HomeBase(firestore(env), link.owner, env.HOUSEHOLD_TZ || 'UTC');
+    const rec = await hb.get(link.c, link.id);
+    if (!rec) return say(410, `The ${link.c.replace(/s$/, '')} this link was for has been deleted.`);
+    const bytes = await readCapped(req.body, req.headers.get('content-length'), link.name);
+    const type = fileType(bytes, link.name, req.headers.get('content-type') || '');
+    const entry = await attach(bucket(env), hb, link.c, rec, { bytes, name: withExt(link.name, type), type }, link.path);
+    return say(201, attachedText(link.c, rec, TITLE[link.c], entry));
+  } catch (e) {
+    return say((e as { status?: number }).status || 500, (e as Error).message);
+  }
+}
+
 // GET /callback: back from Google. Exchange the code, read the email, admit only the household.
 async function callback(req: Request, env: AuthEnv): Promise<Response> {
   const oauth = env.OAUTH_PROVIDER;
@@ -72,6 +95,7 @@ const defaultHandler = {
     try {
       if (path === '/authorize') return await authorize(req, auth);
       if (path === '/callback') return await callback(req, auth);
+      if (path.startsWith('/upload/')) return await upload(req, env, path.slice('/upload/'.length));
       if (path === '/' || path === '') return html(homePage(env.MCP_RESOURCE));
       return new Response('Not found', { status: 404 });
     } catch (error) {

@@ -8,7 +8,7 @@ export const TITLE: Record<Coll, string> = { assets: 'name', log: 'item', schedu
 // Every field the site (app.js SCHEMA and its writes) and the tools read or write, per collection; id, created and updated are the server's.
 // The add and update tools refuse any other key, so a misspelt field (lastDoneMiles for lastMiles) cannot land where nothing reads it.
 // files: the site's attachments on assets, log entries, to-dos and projects, each { name, path, url, type, size, added }, the file
-// itself an object at path in Firebase Storage (the tools leave those objects alone). Keep identical to FIELDS in tools/lib.mjs.
+// itself an object at path in Firebase Storage (attach_file adds one; no tool deletes them). Keep identical to FIELDS in tools/lib.mjs.
 export const FIELDS: Record<Coll, readonly string[]> = {
   assets: ['name', 'area', 'type', 'make', 'serial', 'year', 'color', 'purchased', 'life', 'odometer', 'odometerOn', 'specs', 'contact', 'manual', 'notes', 'map', 'parent', 'files', 'born', 'sex', 'weight', 'coat', 'chip'], // the last five are a pet's (area Pets)
   log: ['item', 'date', 'area', 'asset', 'cost', 'doneBy', 'mileage', 'notes', 'schedule', 'files'],
@@ -25,11 +25,13 @@ export const SERVER_FIELDS: readonly string[] = ['id', 'created', 'updated'];
 export const SPICE_STOCK = ['have', 'low', 'out'] as const;
 export const SPICE_CATS = ['Whole Spice', 'Ground Spice', 'Dried Herb', 'Seasoning Blend', 'Oily Seeds', 'Salt & Sugar', 'Pantry Item'] as const;
 // What each tool tells the client about itself (MCP annotations), which Claude's apps use to decide when to ask before a call: read only
-// looks; write adds or sets the fields the tool is for; destroy can delete, overwrite or clear anything, or take someone's access away.
+// looks; write adds or sets the fields the tool is for; web does so with something it may download from the internet; destroy can
+// delete, overwrite or clear anything, or take someone's access away.
 // Every tool needs a row: the remote server will not compile without one and the local one will not start. Keep identical to tools/lib.mjs.
 export const TOOL_KINDS = {
   read: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   write: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+  web: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
   destroy: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
 } as const;
 export const TOOLS = {
@@ -37,6 +39,7 @@ export const TOOLS = {
   add: ['Add a document', 'write'], log_work: ['Log work done', 'write'], complete_task: ['Complete a scheduled task', 'write'], odometer: ['Record an odometer reading', 'write'],
   add_todo: ['Add a to-do', 'write'], add_asset: ['Add an asset', 'write'], add_schedule: ['Add a recurring task', 'write'], spice: ['Update or add a spice', 'write'],
   place_on_map: ['Place an asset on the map', 'write'], add_room: ['Add a room to the map', 'write'], add_door: ['Add a door to the map', 'write'], dock: ['Install one asset in another', 'write'], turn: ['Turn an asset on the map', 'write'],
+  attach_file: ['Attach a file', 'web'],
   update: ['Update a document', 'destroy'], remove: ['Delete a document', 'destroy'], remove_room: ['Remove a room from the map', 'destroy'], remove_door: ['Remove a door from the map', 'destroy'], household: ['Household access', 'destroy'],
 } as const satisfies Record<string, readonly [title: string, kind: keyof typeof TOOL_KINDS]>;
 // Words that mean a field without being spelt like it, checked before the spelling match, so a log entry's 'miles' means mileage, not files.
@@ -193,6 +196,10 @@ export class HomeBase {
     await this.db.set(`${this.coll(checkColl(c))}/${id}`, doc); return doc;
   }
   async merge(c: string, id: string, data: Doc): Promise<void> { await this.db.merge(`${this.coll(checkColl(c))}/${id}`, { ...clean(data), updated: Date.now() }); }
+  /** One document by its id, or null when there is none. */
+  async get(c: string, id: string): Promise<Doc | null> { return this.db.get(`${this.coll(checkColl(c))}/${id}`); }
+  /** Add one entry to a record's files (see files.ts), keeping any the site adds at the same moment. */
+  async addFile(c: string, id: string, entry: Doc): Promise<void> { await this.db.append(`${this.coll(checkColl(c))}/${id}`, 'files', entry, { updated: Date.now() }); }
   async remove(c: string, q: string | Doc): Promise<Doc> { const r = q && typeof q === 'object' ? q : await this.find(c, q); await this.db.delete(`${this.coll(checkColl(c))}/${r.id}`); return r; } // q: id/name, or an already-found row
   /** Replaces whole fields of an asset (tools/lib.mjs uses update() for these): a new map takes the place of the old one, where merge would keep its old keys. */
   private async setOnAsset(id: unknown, fields: Doc): Promise<void> { await this.db.update(`${this.coll('assets')}/${id}`, { ...fields, updated: Date.now() }); }

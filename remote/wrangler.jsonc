@@ -12,6 +12,8 @@
     // The URL MCP clients connect to; every token is bound to it.
     "MCP_RESOURCE": "https://homebase-mcp.dhumphre.workers.dev/mcp",
     "FIREBASE_PROJECT": "trailhead-almanac",
+    // Where files on records live (app.js firebaseConfig.storageBucket); attach_file puts them there.
+    "FIREBASE_BUCKET": "trailhead-almanac.firebasestorage.app",
     // "Today" for log entries and due dates, as the household sees it.
     "HOUSEHOLD_TZ": "America/Los_Angeles"
   },

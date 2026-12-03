@@ -7,14 +7,14 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { initializeApp, cert } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
-import { getFirestore } from 'firebase-admin/firestore';
+import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 
 export const COLLS = ['assets', 'log', 'schedule', 'todos', 'projects', 'pages', 'spices', 'meds'];
 export const TITLE = { assets: 'name', log: 'item', schedule: 'task', todos: 'name', projects: 'name', pages: 'title', spices: 'name', meds: 'name' };
 // Every field the site (app.js SCHEMA and its writes) and the tools read or write, per collection; id, created and updated are the server's.
 // The add and update tools refuse any other key, so a misspelt field (lastDoneMiles for lastMiles) cannot land where nothing reads it.
 // files: the site's attachments on assets, log entries, to-dos and projects, each { name, path, url, type, size, added }, the file
-// itself an object at path in Firebase Storage (the tools leave those objects alone). Keep identical to FIELDS in remote/src/lib.ts.
+// itself an object at path in Firebase Storage (attach_file adds one; no tool deletes them). Keep identical to FIELDS in remote/src/lib.ts.
 export const FIELDS = {
   assets: ['name', 'area', 'type', 'make', 'serial', 'year', 'color', 'purchased', 'life', 'odometer', 'odometerOn', 'specs', 'contact', 'manual', 'notes', 'map', 'parent', 'files', 'born', 'sex', 'weight', 'coat', 'chip'], // the last five are a pet's (area Pets)
   log: ['item', 'date', 'area', 'asset', 'cost', 'doneBy', 'mileage', 'notes', 'schedule', 'files'],
@@ -31,11 +31,13 @@ export const SERVER_FIELDS = ['id', 'created', 'updated'];
 export const SPICE_STOCK = ['have', 'low', 'out'];
 export const SPICE_CATS = ['Whole Spice', 'Ground Spice', 'Dried Herb', 'Seasoning Blend', 'Oily Seeds', 'Salt & Sugar', 'Pantry Item'];
 // What each tool tells the client about itself (MCP annotations), which Claude's apps use to decide when to ask before a call: read only
-// looks; write adds or sets the fields the tool is for; destroy can delete, overwrite or clear anything, or take someone's access away.
+// looks; write adds or sets the fields the tool is for; web does so with something it may download from the internet; destroy can
+// delete, overwrite or clear anything, or take someone's access away.
 // Every tool needs a row: the remote server will not compile without one and the local one will not start. Keep identical to remote/src/lib.ts.
 export const TOOL_KINDS = {
   read: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
   write: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+  web: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
   destroy: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
 };
 export const TOOLS = {
@@ -43,6 +45,7 @@ export const TOOLS = {
   add: ['Add a document', 'write'], log_work: ['Log work done', 'write'], complete_task: ['Complete a scheduled task', 'write'], odometer: ['Record an odometer reading', 'write'],
   add_todo: ['Add a to-do', 'write'], add_asset: ['Add an asset', 'write'], add_schedule: ['Add a recurring task', 'write'], spice: ['Update or add a spice', 'write'],
   place_on_map: ['Place an asset on the map', 'write'], add_room: ['Add a room to the map', 'write'], add_door: ['Add a door to the map', 'write'], dock: ['Install one asset in another', 'write'], turn: ['Turn an asset on the map', 'write'],
+  attach_file: ['Attach a file', 'web'],
   update: ['Update a document', 'destroy'], remove: ['Delete a document', 'destroy'], remove_room: ['Remove a room from the map', 'destroy'], remove_door: ['Remove a door from the map', 'destroy'], household: ['Household access', 'destroy'],
 };
 // Words that mean a field without being spelt like it, checked before the spelling match, so a log entry's 'miles' means mileage, not files.
@@ -147,6 +150,10 @@ export function checkColl(c) { if (!COLLS.includes(c)) throw new Error(`Collecti
 export async function all(c) { await init(); return (await coll(checkColl(c)).get()).docs.map(d => d.data()); }
 export async function create(c, data) { await init(); const id = uid(); const now = Date.now(); const doc = { ...clean(data), id, created: now, updated: now }; if (c === 'pages' && !doc.slug) doc.slug = slugify(doc.title); await coll(checkColl(c)).doc(id).set(doc); return doc; }
 export async function merge(c, id, data) { await init(); await coll(checkColl(c)).doc(id).set({ ...clean(data), updated: Date.now() }, { merge: true }); }
+/** Add one entry to a record's files (see files.mjs), keeping any the site adds at the same moment. */
+export async function addFile(c, id, entry) { await init(); await coll(checkColl(c)).doc(id).update({ files: FieldValue.arrayUnion(entry), updated: Date.now() }); }
+/** The household owner's uid, whose Storage folder holds its files. */
+export async function owner() { await init(); return UID; }
 export async function remove(c, q) { const r = q && typeof q === 'object' ? q : await find(c, q); await coll(checkColl(c)).doc(r.id).delete(); return r; } // q: id/name, or an already-found row
 
 // Rows matching q: the id, else the exact title(s), else case-insensitive substrings of the title.

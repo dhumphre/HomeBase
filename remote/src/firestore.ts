@@ -1,11 +1,12 @@
 // Firestore over its REST API, authenticated with a service account (no firebase-admin in a Worker).
-// A short-lived OAuth access token is minted from the key with an RS256 JWT signed by WebCrypto and cached per isolate.
+// A short-lived OAuth access token is minted from the key with an RS256 JWT signed by WebCrypto and cached per isolate; it covers
+// Firestore and Storage (files.ts), so one token serves both.
 
 export interface ServiceAccount { project_id: string; client_email: string; private_key: string }
 export type Doc = Record<string, unknown>;
 
 const enc = new TextEncoder();
-const b64url = (data: ArrayBuffer | Uint8Array | string): string => {
+export const b64url = (data: ArrayBuffer | Uint8Array | string): string => {
   const bytes = typeof data === 'string' ? enc.encode(data) : data instanceof Uint8Array ? data : new Uint8Array(data);
   let s = ''; for (const b of bytes) s += String.fromCharCode(b);
   return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -23,7 +24,7 @@ export async function accessToken(sa: ServiceAccount): Promise<string> {
   if (hit && hit.exp - 60_000 > Date.now()) return hit.token;
   const now = Math.floor(Date.now() / 1000);
   const header = b64url(JSON.stringify({ alg: 'RS256', typ: 'JWT' }));
-  const claims = b64url(JSON.stringify({ iss: sa.client_email, scope: 'https://www.googleapis.com/auth/datastore', aud: 'https://oauth2.googleapis.com/token', iat: now, exp: now + 3600 }));
+  const claims = b64url(JSON.stringify({ iss: sa.client_email, scope: 'https://www.googleapis.com/auth/datastore https://www.googleapis.com/auth/devstorage.read_write', aud: 'https://oauth2.googleapis.com/token', iat: now, exp: now + 3600 }));
   const key = await crypto.subtle.importKey('pkcs8', pemToDer(sa.private_key), { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['sign']);
   const sig = await crypto.subtle.sign('RSASSA-PKCS1-v1_5', key, enc.encode(`${header}.${claims}`));
   const assertion = `${header}.${claims}.${b64url(sig)}`;
@@ -118,6 +119,13 @@ export class Firestore {
     const keys = Object.keys(data).filter(k => data[k] !== undefined); if (!keys.length) return;
     const d = await this.call('PATCH', `${this.url(path)}?currentDocument.exists=true&${keys.map(k => `updateMask.fieldPaths=${encodeURIComponent(quote(k))}`).join('&')}`, { fields: encodeFields(data) });
     if (!d) throw new Error(`No document at ${path} to update.`);
+  }
+  /** Add one element to an array field of a document that exists, as the Admin SDK's arrayUnion does, and set the given fields with it,
+   *  in one write: a file the site adds at the same moment is kept, where reading the list and writing it back could drop it. */
+  async append(path: string, field: string, value: unknown, set: Doc = {}): Promise<void> {
+    const name = `${this.base.replace(/^https:\/\/[^/]+\/v1\//, '')}/${path}`, keys = Object.keys(set).filter(k => set[k] !== undefined);
+    const d = await this.call('POST', `${this.base}:commit`, { writes: [{ update: { name, fields: encodeFields(set) }, updateMask: { fieldPaths: keys.map(quote) }, updateTransforms: [{ fieldPath: quote(field), appendMissingElements: { values: [encodeValue(value)] } }], currentDocument: { exists: true } }] });
+    if (!d) throw new Error(`No document at ${path} to add to.`);
   }
   async delete(path: string): Promise<void> { await this.call('DELETE', this.url(path)); }
 }

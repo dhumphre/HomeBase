@@ -16,7 +16,8 @@ service firebase.storage {
       return request.auth != null && request.auth.token.email != null && request.auth.token.email_verified == true
         && firestore.get(/databases/(default)/documents/access/$(request.auth.token.email.lower())).data.owner == uid;
     }
-    // Keep in step with FILE_MAX and FILE_OK in app.js: up to 25 MB; photos, PDF, plain text and office documents. Not SVG,
+    // Keep in step with FILE_MAX and FILE_OK in app.js, remote/src/files.ts and tools/files.mjs (attach_file, which writes with the
+    // service account and so is not held to these rules): up to 25 MB; photos, PDF, plain text and office documents. Not SVG,
     // which can carry script that runs when the file is opened.
     function allowedFile() {
       return request.resource.size > 0 && request.resource.size <= 25 * 1024 * 1024
