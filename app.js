@@ -2614,8 +2614,9 @@ const CAT_DOINGS = [
   ['mischief', [1, 1.2, 1, 1.5, 1.5], [3, 10]], ['knead', [0.6, 0.6, 0.6, 0.8, 1.2], [2, 5]], ['tail', [0.3, 1, 0.6, 1, 0.8], [1, 2]],
   ['fly', [0.1, 0.4, 0.8, 0.8, 0.3], [2, 6]], ['birds', [0, 1.2, 1.5, 0.6, 0], [5, 20]], ['knock', [0.4, 0.8, 0.5, 0.8, 0.8], [1, 3]],
   ['hide', [0.3, 0.4, 0.6, 0.4, 0.4], [5, 25]], ['splash', [0.3, 0.4, 0.4, 0.4, 0.4], [1, 3]], ['roll', [0.2, 0.8, 0.8, 0.8, 0.6], [2, 4]],
-  ['blink', [0.2, 0.6, 0.8, 0.8, 1], [2, 5]], ['ride', [0, 0.2, 1, 0.3, 0], [6, 18]]];
+  ['blink', [0.2, 0.6, 0.8, 0.8, 1], [2, 5]], ['ride', [0, 0.2, 1, 0.3, 0], [6, 18]], ['poo', [0.2, 1, 1, 1, 1], [4, 10]]];
 const CAT_HOURS = { sunbeam: [9, 16], birds: [7.5, 16.5], ride: [9, 18] }; // only between these hours: the sun in, birds about, the robot vacuum out
+const CAT_ONLY = { poo: /^MC$/i }; // only the cat of this name does it: MC, sitting next to a pile of poo that's on fire
 // ...and what two of them do together, the same way (a pile of sleepers may take in a third)
 const CAT_PAIRS = [['pile', [6, 1, 3, 1, 3], [15, 35]], ['groom2', [1, 2, 2, 2, 2], [4, 10]], ['wrestle', [0.3, 2, 1, 2, 1.5], [2, 5]], ['chase', [0.5, 1.5, 0.5, 1.5, 1], [2, 3]], ['boop', [0.5, 1.5, 1.5, 1.5, 1.5], [2, 3]], ['stare', [0.5, 1, 1, 1, 1], [3, 8]]];
 const CAT_MEALS = [[7, 'breakfast'], [17.5, 'dinner']];
@@ -2625,7 +2626,7 @@ const likeOf = (cat, k) => CAT_LIKES[k] ? cat.likes[CAT_LIKES[k]] : 1;
 function catSpell(cat, m, hourAt) {
   const off = ((cat.key % CAT_DAY) + CAT_DAY) % CAT_DAY, a0 = Math.floor((m - off) / CAT_DAY) * CAT_DAY + off, rnd = catRng(a0 * 31 + cat.key);
   for (let t = a0, prev = ''; ;) {
-    const h = hourAt(t), ws = CAT_DOINGS.map(([k, w]) => k === prev || (CAT_HOURS[k] && (h < CAT_HOURS[k][0] || h >= CAT_HOURS[k][1])) ? 0 : w[dayPart(h)] * likeOf(cat, k));
+    const h = hourAt(t), ws = CAT_DOINGS.map(([k, w]) => k === prev || (CAT_HOURS[k] && (h < CAT_HOURS[k][0] || h >= CAT_HOURS[k][1])) || (CAT_ONLY[k] && !CAT_ONLY[k].test(cat.name || '')) ? 0 : w[dayPart(h)] * likeOf(cat, k));
     const [what, , [lo, hi]] = CAT_DOINGS[pickW(ws, rnd)], len = Math.round(lo + rnd() * (hi - lo)), seed = rnd() * 2147483647 | 0;
     if (t + len > m || t + len >= a0 + CAT_DAY) return { what, from: t, to: Math.min(t + len, a0 + CAT_DAY), seed, hour: h };
     t += len; prev = what;
@@ -2940,6 +2941,16 @@ function catPlace(h, o) {
       h.rider = true; for (let i = 1; i <= 4; i++) h.taken.push({ floor: vac.floor, x: path.a.x + (path.b.x - path.a.x) * i / 4, y: path.a.y + (path.b.y - path.a.y) * i / 4, z: 0, r: 12 });
       return put({ ...path.a, z: RIDE_H }, 'loaf', facingTo(path.b.x - path.a.x, path.b.y - path.a.y), `Riding the ${nounOf(vac.a)} around the ${path.a.room.name}`, { ride: path.b, depth: (path.a.x + path.a.y + path.b.x + path.b.y) / 2 });
     }
+    case 'poo': { // sitting up, looking out at you as if nothing were the matter, the burning pile at his side nearer the eye (clear of his tail)
+      for (let t = 0; t < 4; t++) {
+        const f = floor({ living: 2, kitchen: 1, hall: 1, bed: 1, bath: 0.5, closet: 0 }, 24); if (!f) break;
+        const facing = rnd() < 0.5 ? 's' : 'e', px = f.x + (facing === 's' ? 1.05 : 0.1) * K, py = f.y + (facing === 's' ? 0.1 : 1.05) * K;
+        if (!roomOf(h, f.floor, px, py, 6)) continue;
+        h.taken.push({ floor: f.floor, x: px, y: py, z: 0, r: 8 });
+        return put(f, 'sit', facing, `Sitting next to a pile of poo that's on fire${inThe(f)}`, { poo: { x: px, y: py } });
+      }
+      break;
+    }
   }
   if (o.what !== 'rest') return catPlace(h, { ...o, what: 'rest' }); // nowhere for it just now: a rest instead
   const f = catFloor(h, rnd, {}, 12) || (h.rooms.length ? (r => ({ floor: r.floor, room: r, x: r.x + r.w / 2, y: r.y + r.h / 2, z: 0 }))(h.rooms[0]) : null);
@@ -3064,9 +3075,9 @@ function catSvg(cat, pose, facing, x, y, asleep, z0 = 0) {
     const b = box(-0.4, -0.6, 0.4, 0.42, 0, 0.4, 'fur'); top(b, -0.24, -0.45, 0.24, 0.3, 0.4, 'bib');
     for (const [cu, cv] of [[-0.24, 0.2], [0.24, 0.2], [-0.24, -0.4], [0.24, -0.4]]) box(cu - 0.07, cv - 0.07, cu + 0.07, cv + 0.07, 0.4, 0.72, 'paw');
     box(-0.05, -1.15, 0.05, -0.6, 0, 0.12, cat.tail); head(0, 0.42, 0);
-  } else { // curled up, nose to tail
+  } else { // curled up, nose to tail: the tail round the front, its tip at the side of the head (into it, it showed through his face)
     const b = box(-0.52, -0.5, 0.52, 0.4, 0, 0.42, 'fur'); coat(b, -0.52, -0.5, 0.52, 0.4, 0.42);
-    box(-0.6, 0.4, 0.1, 0.55, 0, 0.14, cat.tail); head(0.22, 0.22, 0);
+    box(-0.6, 0.4, -0.1, 0.55, 0, 0.14, cat.tail); head(0.22, 0.22, 0);
   }
   const turn = { s: (u, v) => u + v, n: (u, v) => -u - v, e: (u, v) => v - u, w: (u, v) => u - v }[facing];
   const key = p => turn(p.u, p.v) + p.z * 1.5; // nearer the eye, and whatever stands on something, last
@@ -3120,6 +3131,15 @@ function peekSvg(c) {
   const { x, y } = c, s = c.facing === 's', q = (u, z) => s ? isoP(x + u, y + 0.4, z) : isoP(x + 0.4, y + u, z), eye = u => { const P = q(u, 2.5); return `<ellipse class="eye" cx="${f1(P.X)}" cy="${f1(P.Y)}" rx="1.05" ry=".85"/>`; };
   return `<polygon class="gap" points="${isoPts([q(-8, 0.4), q(8, 0.4), q(8, 4.6), q(-8, 4.6)])}"/>${eye(-1.9)}${eye(1.9)}`;
 }
+// A pile of poo that's on fire: three coils, a glint on each, flames licking up off the top one and smoke drifting from them.
+// Each flame is a teardrop on its base (cx, b), w either side of the middle and h tall, its tip leaning by lean.
+function pooSvg(x, y) {
+  const P = isoP(x, y, 0), flame = (cls, cx, b, w, h, lean) => `<path class="flame ${cls}" d="M${f1(cx - w)} ${f1(b)}C${f1(cx - w)} ${f1(b - h * 0.45)} ${f1(cx + lean * 0.2)} ${f1(b - h * 0.6)} ${f1(cx + lean)} ${f1(b - h)}C${f1(cx + lean * 0.4 + w * 0.3)} ${f1(b - h * 0.55)} ${f1(cx + w)} ${f1(b - h * 0.4)} ${f1(cx + w)} ${f1(b)}Q${f1(cx)} ${f1(b + w * 0.5)} ${f1(cx - w)} ${f1(b)}Z"/>`;
+  const coil = (cy, rx, ry) => `<ellipse class="coil" cy="${cy}" rx="${rx}" ry="${ry}"/><ellipse class="shine" cx="${f1(-rx * 0.4)}" cy="${f1(cy - ry * 0.4)}" rx="${f1(rx * 0.3)}" ry="${f1(ry * 0.3)}"/>`;
+  return `<g class="cat-prop cat-poo" transform="translate(${f1(P.X)},${f1(P.Y)})"><ellipse class="shade" rx="6.4" ry="2.8"/>${coil(-1.9, 5.4, 2.6)}${coil(-4.5, 4.2, 2.2)}${coil(-6.8, 2.9, 1.7)}`
+    + `${flame('out', -1.6, -7.2, 1.5, 6.5, -1.2)}${flame('out', 1.7, -7.2, 1.5, 7.5, 1.2)}${flame('out', 0, -7.6, 2.5, 11, 0.5)}${flame('mid', 0, -7.7, 1.7, 8, 0.3)}${flame('core', 0, -7.9, 0.9, 4.5, 0)}`
+    + `<circle class="smoke" cx=".6" cy="-19" r="1.6"/><circle class="smoke" cx="-.4" cy="-19" r="1.6"/></g>`;
+}
 // One placed cat onto the drawing: its shadow, props and any sunny patch on the floor (flat), the cat and what stands with it among
 // the things (ents, by depth: on top of something, just after that thing). Its z's, heart or speed lines go with it. What moves is
 // set going from the clock (--age, seconds into the day), so everyone sees it in step and a redraw picks it up where it was.
@@ -3156,6 +3176,7 @@ function catDraw(c, out) {
   if (c.bird) out.ents.push({ d: c.bird.x + c.bird.y, k: 0.7, html: timed(birdSvg(c.bird.x, c.bird.y)) });
   if (c.knock) out.ents.push({ d: c.knock.lx + c.knock.ly, k: 0.7, html: timed(mugSvg(c.knock)) });
   if (c.splash) out.ents.push({ d: c.splash.x + c.splash.y, k: 0.65, html: timed(splashSvg(c.splash.x, c.splash.y)) });
+  if (c.poo) { flat(`<circle class="cat-glow" cx="${f1(c.poo.x)}" cy="${f1(c.poo.y)}" r="11" style="${age}"/>`); out.ents.push({ d: c.poo.x + c.poo.y, k: 0.7, html: timed(pooSvg(c.poo.x, c.poo.y)) }); }
 }
 // The cats on the floor being drawn (rooms: its indoor rooms), with their bowls; a cat on another floor just now is not drawn
 let catShown = ''; // what the cats were doing when a page last showed them (catTick)

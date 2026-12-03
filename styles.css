@@ -840,10 +840,25 @@ a.tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .cat-vac .shade { fill: rgba(8,20,40,.22); } .cat-vac .side { fill: #2a2f37; } .cat-vac .top { fill: #3b414b; stroke: rgba(255,255,255,.14); stroke-width: .5; }
 .cat-vac .led { fill: #6fd3ff; animation: cat-led 1.6s ease-in-out infinite; }
 @keyframes cat-led { 50% { opacity: .3; } }
+/* MC's own: a pile of poo that's on fire, its flames flickering (each its own pace, from its base), smoke drifting up off it, and the
+   floor lit warm around it */
+.cat-poo, .cat-glow { pointer-events: none; }
+.cat-poo .shade { fill: rgba(8,20,40,.28); }
+.cat-poo .coil { fill: #6e4524; stroke: #3b2310; stroke-width: .4; } .cat-poo .shine { fill: #a06c3c; }
+.cat-poo .flame { transform-box: fill-box; transform-origin: 50% 100%; animation: cat-flame .7s ease-in-out infinite alternate; animation-delay: var(--age); }
+.cat-poo .flame.out { fill: #ec4f22; fill-opacity: .92; } .cat-poo .flame.out + .flame.out { animation-delay: calc(var(--age) - .3s); }
+.cat-poo .flame.mid { fill: #ff9d1c; animation-duration: .55s; animation-delay: calc(var(--age) - .2s); }
+.cat-poo .flame.core { fill: #ffe57a; animation-duration: .45s; animation-delay: calc(var(--age) - .1s); }
+@keyframes cat-flame { from { transform: scale(1, 1) skewX(-5deg); } to { transform: scale(.88, 1.15) skewX(6deg); } }
+.cat-poo .smoke { fill: #c3c8cf; opacity: 0; transform-box: fill-box; transform-origin: center; animation: cat-smoke 2.6s ease-out infinite; animation-delay: var(--age); }
+.cat-poo .smoke + .smoke { animation-delay: calc(var(--age) - 1.3s); }
+@keyframes cat-smoke { 0% { transform: translate(0, 0) scale(.5); opacity: 0; } 20% { opacity: .55; } 100% { transform: translate(4px, -14px) scale(1.8); opacity: 0; } }
+.cat-glow { fill: #ffa53a; fill-opacity: .24; animation: cat-glow .6s ease-in-out infinite alternate; animation-delay: var(--age); }
+@keyframes cat-glow { to { fill-opacity: .13; } }
 @media (prefers-reduced-motion: reduce) {
   .cat-zz text, .cat-heart, .cat-speed { animation: none; } .cat-zz text { opacity: .8; } .cat-zz text + text { display: none; }
-  .cat .knead-a, .cat .knead-b, .cat-spin, .cat-swirl, .cat-rolling, .cat-blink .eye, .cat-peek .eye, .cat-fly .buzz, .cat-fly .wing, .cat-bird .hop, .cat-fall, .cat-splash .ring, .cat-ride, .cat-vac .led { animation: none; }
-  .cat-spin ~ .cat-spin, .cat-splash .drop { display: none; }
+  .cat .knead-a, .cat .knead-b, .cat-spin, .cat-swirl, .cat-rolling, .cat-blink .eye, .cat-peek .eye, .cat-fly .buzz, .cat-fly .wing, .cat-bird .hop, .cat-fall, .cat-splash .ring, .cat-ride, .cat-vac .led, .cat-poo .flame, .cat-glow { animation: none; }
+  .cat-spin ~ .cat-spin, .cat-splash .drop, .cat-poo .smoke { display: none; }
 }
 .tip-line.cat-doing { color: var(--ink); font-style: italic; }
 .door .hit { fill: transparent; cursor: pointer; }
