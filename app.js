@@ -831,7 +831,7 @@ function homeModel() {
   const summary = roomSummary(placed, rooms); const counts = { over: 0, soon: 0, todo: 0, need: 0, base: 0 };
   for (const p of placed) { const st = assetStatusDeep(p.a.id); if (counts[st.cls] != null) counts[st.cls]++; if (st.needs === 'odometer') counts.need++; else if (st.needs) counts.base++; }
   const line = [counts.over ? `${counts.over} overdue` : '', counts.soon ? `${counts.soon} due soon` : '', counts.todo ? `${counts.todo} with to-dos` : '', counts.need ? `${counts.need} need${counts.need > 1 ? '' : 's'} a reading` : '', counts.base ? `${counts.base} with no baseline` : ''].filter(Boolean).join(' · ') || 'all quiet';
-  return `<div class="map-wrap iso mini home-model" data-action="home-map" role="link" tabindex="0" aria-label="Open the map">
+  return `<div class="map-wrap iso mini home-model" style="${skyAt(Date.now(), m.north).sheet}" data-action="home-map" role="link" tabindex="0" aria-label="Open the map">
       ${isoSvg(rooms, doors, placed, m.bg[floor.id], summary, { id: 'home-svg', mini: true })}
       <div class="sheet-title"><b>${esc(floor.name)}</b><span>${placed.length} component${placed.length === 1 ? '' : 's'} · ${esc(line)}</span><span>Open the map ›</span></div>
     </div>`;
@@ -2424,7 +2424,7 @@ function map() {
     ${head('Map', { eyebrow: `${new Set(m.rooms.map(r => `${r.floor}|${roomKey(r)}`)).size} rooms · ${list('assets').filter(a => (a.map && (a.map.x != null || m.rooms.some(r => r.floor === a.map.floor && roomKey(r) === a.map.room))) || hostOf(a)).length} of ${list('assets').filter(a => !isPet(a)).length} components placed${edit ? '' : worstLine}`, actions: floorTabs + viewTabs + (edit ? btn('Done editing', 'map-mode', 'data-value="view"', 'btn primary small') : btn('Edit layout', 'map-mode', 'data-value="edit"', 'btn small')) })}
     ${!rooms.length && !edit ? `<div class="callout"><p><b>No rooms on ${esc(floor.name)} yet.</b> Draw a few rooms, or upload a floor plan image as the background, then place components. Rough is fine; this is a stage, not a survey.</p><div class="row">${btn('Load my house', 'map-load-house', '', 'btn primary small')}${btn('Edit layout', 'map-mode', 'data-value="edit"', 'btn small')}</div></div>` : ''}
     <div class="map-layout ${edit ? '' : 'railed'}">
-      <div class="map-wrap ${edit ? 'edit' : ''} ${placingAsset || mapState.tool === 'door' || mapState.tool === 'wide' || mapState.tool === 'window' ? 'placing' : ''} ${iso ? 'iso' : 'plan'} ${busy ? 'busy' : ''} ${labels ? 'labels' : ''}">
+      <div class="map-wrap ${edit ? 'edit' : ''} ${placingAsset || mapState.tool === 'door' || mapState.tool === 'wide' || mapState.tool === 'window' ? 'placing' : ''} ${iso ? 'iso' : 'plan'} ${busy ? 'busy' : ''} ${labels ? 'labels' : ''}"${iso && !edit ? ` style="${skyAt(Date.now(), m.north).sheet}"` : ''}>
         ${edit ? editTools(placingAsset, thingP && thingP.a) : ''}
         ${iso ? isoSvg(rooms, doors, placed, m.bg[floor.id], summary, edit ? { edit: { sel: sel && sel.id, thing: thingP && thingP.a.id } } : {}) : planSvg}
         <div class="map-tip" id="map-tip" hidden></div>
@@ -2437,6 +2437,7 @@ function map() {
           <li>Point at (or tap) a room to name it in the corner; click its floor to zoom in. <b>Labels</b> writes the names on the floor; zoom in for rooms too small to fit one.</li>
           <li>Point at a thing for its status; click it for its card. <b>Open page</b> leaves the map.</li>
           <li>A number on a thing counts the parts docked inside it.</li>
+          <li>The light is the light outside now: the sun or moon out past the house the way it lies, the house's shadow, and after dark the windows lit. Windows you add (<b>Edit layout</b>, <b>Window</b>) let the sun in, and say there which way the top of the plan faces.</li>
           <li><kbd>[</kbd> <kbd>]</kbd> step through things, <kbd>Esc</kbd> closes, <kbd>Ctrl K</kbd> searches everything.</li></ul></div>`}
         <div class="sheet-title"><b>${esc(floor.name)}<span class="sheet-room" id="sheet-room" aria-live="polite"></span></b><span>${new Set(rooms.map(roomKey)).size} rooms · ${placed.length} component${placed.length === 1 ? '' : 's'}${doors.length ? ` · ${doors.length} doors` : ''}${windows.length ? ` · ${windows.length} window${windows.length === 1 ? '' : 's'}` : ''}</span><span class="sheet-view"><span class="sv">${edit ? `Editing layout · ${iso ? '3D' : 'Plan'}` : iso ? 'Isometric · 30°' : 'Plan'} · Home Base${northArrow(m.north, iso)}</span>${labels ? '<span class="map-crowd"></span>' : ''}</span>
           <span class="map-key" role="group" aria-label="Key"><i class="over"></i>overdue<i class="soon"></i>due soon<i class="todo"></i>to-do<i class="ok"></i>ok<i class="none"></i>none</span></div>
@@ -2545,6 +2546,69 @@ function sunAt(t) {
   const el = Math.asin(Math.sin(lat) * Math.sin(dec) + Math.cos(lat) * Math.cos(dec) * Math.cos(H));
   return { az: Math.atan2(Math.sin(H), Math.cos(H) * Math.sin(lat) - Math.tan(dec) * Math.cos(lat)) * 180 / Math.PI + 180, el: el * 180 / Math.PI };
 }
+// The moon: its bearing and height as the sun's, how much of it is lit (0 new, 1 full) and whether it is growing. Its chief wobbles
+// only, good to a degree or so: plenty to draw it.
+function moonAt(t) {
+  const d = t / 864e5 - 10957.5, e = rad(23.4397), lat = rad(SUN_LAT); // d: days from noon on 1 January 2000
+  const L = rad(218.316 + 13.176396 * d), M = rad(134.963 + 13.064993 * d), F = rad(93.272 + 13.22935 * d);
+  const l = L + rad(6.289) * Math.sin(M), b = rad(5.128) * Math.sin(F); // where it stands along the sun's path, and off it
+  const ra = Math.atan2(Math.sin(l) * Math.cos(e) - Math.tan(b) * Math.sin(e), Math.cos(l)), dec = Math.asin(Math.sin(b) * Math.cos(e) + Math.cos(b) * Math.sin(e) * Math.sin(l));
+  const H = rad(280.16 + 360.9856235 * d + SUN_LON) - ra, el = Math.asin(Math.sin(lat) * Math.sin(dec) + Math.cos(lat) * Math.cos(dec) * Math.cos(H));
+  const Ms = rad(357.5291 + 0.98560028 * d), Ls = Ms + rad(1.9148 * Math.sin(Ms) + 0.02 * Math.sin(2 * Ms) + 0.0003 * Math.sin(3 * Ms)) + rad(102.9372) + Math.PI; // the sun's place on its path
+  const k = ((l - Ls) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI); // how far round from the sun: 0 new, half a turn full
+  return { az: Math.atan2(Math.sin(H), Math.cos(H) * Math.sin(lat) - Math.tan(dec) * Math.cos(lat)) * 180 / Math.PI + 180, el: el * 180 / Math.PI, lit: (1 - Math.cos(k)) / 2, waxing: k < Math.PI };
+}
+const clamp01 = v => Math.max(0, Math.min(1, v));
+const mixHex = (a, b, t) => '#' + [1, 3, 5].map(i => Math.round(parseInt(a.slice(i, i + 2), 16) * (1 - t) + parseInt(b.slice(i, i + 2), 16) * t).toString(16).padStart(2, '0')).join('');
+// The light outside at time t, for a plan whose top faces north: the sun and moon, each with (x, y), its way on the plan; night (0 by
+// day, 1 once the sun is 8° down); warm, the sun low and golden; the shadow the house casts (its way per unit of length, its length
+// and how dark), from the sun or else a bright moon; and the colours that follow, the outer faces of the walls and the slab (vars,
+// for the drawing) and the sheet (for the sheet it lies on). The inside keeps its own colours: its lights are on.
+function skyAt(t, north = 0) {
+  const way = b => { const a = rad(b.az - north); return { ...b, x: Math.sin(a), y: -Math.cos(a) }; };
+  const sun = way(sunAt(t)), moon = way(moonAt(t)), night = clamp01((2 - sun.el) / 10), up = clamp01(sun.el / 8), warm = sun.el > 0 ? clamp01(1 - sun.el / 18) : 0;
+  const moonUp = clamp01(moon.el / 8) * moon.lit;
+  const face = (nx, ny) => { // a wall facing (nx, ny): lit as the sun falls on it, by day; by the moon, faintly, by night
+    const d = Math.max(0, sun.x * nx + sun.y * ny) * Math.cos(rad(sun.el)), m = Math.max(0, moon.x * nx + moon.y * ny) * Math.cos(rad(moon.el)) * moonUp;
+    return mixHex(mixHex('#6f86a6', mixHex('#f4f8fc', '#ffd08a', warm * 0.55), 0.3 + 0.7 * up * d), mixHex('#2e4364', '#7d93b5', 0.1 + 0.55 * m), night);
+  };
+  const cast = sun.el > 0 ? { x: -sun.x, y: -sun.y, len: Math.min(170, ISO_H * 1.3 / Math.tan(rad(Math.max(sun.el, 1)))), op: 0.2 + 0.25 * up }
+    : night > 0.9 && moonUp > 0.3 ? { x: -moon.x, y: -moon.y, len: Math.min(150, ISO_H * 1.3 / Math.tan(rad(moon.el))), op: 0.3 * moonUp } : null;
+  return { sun, moon, night, warm, cast,
+    vars: `--out-x:${face(1, 0)};--out-y:${face(0, 1)};--slab-x:${mixHex('#16325a', '#0a1a33', night)};--slab-y:${mixHex('#0c1f3b', '#050f22', night)}`,
+    sheet: `--sheet-0:${mixHex('#1f4a7c', '#122a4c', night)};--sheet:${mixHex('#1c4270', '#0c1f3d', night)};--sheet-2:${mixHex('#112a4d', '#06122a', night)}` };
+}
+// The convex hull of [x, y] points
+function hull(pts) {
+  const p = pts.slice().sort((a, b) => a[0] - b[0] || a[1] - b[1]), cr = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]), lo = [], hi = [];
+  for (const q of p) { while (lo.length > 1 && cr(lo[lo.length - 2], lo[lo.length - 1], q) <= 0) lo.pop(); lo.push(q); }
+  for (const q of p.reverse()) { while (hi.length > 1 && cr(hi[hi.length - 2], hi[hi.length - 1], q) <= 0) hi.pop(); hi.push(q); }
+  return lo.slice(0, -1).concat(hi.slice(0, -1));
+}
+// The sun, or the moon while the sun is down, on the drawing: at its edge (view, inset), the way it lies from the middle as seen from
+// above the house, higher up the higher it stands; slid along the edge, if need be, to the nearest place clear of the house (sil: its
+// outline on the drawing), and behind everything. Sized to the drawing, so a phone shows it as large. The moon shows its phase, lit on
+// the right while it grows.
+function skyBody(sky, sil, view, sfx) {
+  const b = sky.sun.el > -1 ? sky.sun : sky.moon.el > 0 ? sky.moon : null; if (!b) return '';
+  const u = (view[2] - view[0]) / 100, g = Math.cos(rad(Math.max(0, b.el))), dX = (b.x - b.y) * 0.866 * g, dY = (b.x + b.y) * 0.5 * g - Math.sin(rad(Math.max(0, b.el)));
+  const x0 = view[0] + 3.4 * u, y0 = view[1] + 3.4 * u, x1 = view[2] - 3.4 * u, y1 = view[3] - 3.4 * u, W = x1 - x0, H = y1 - y0, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
+  if (W <= 0 || H <= 0) return '';
+  const t = Math.min(dX ? (dX > 0 ? x1 - cx : x0 - cx) / dX : Infinity, dY ? (dY > 0 ? y1 - cy : y0 - cy) / dY : Infinity), ex = cx + dX * t, ey = cy + dY * t;
+  const at = q => { q = ((q % (2 * (W + H))) + 2 * (W + H)) % (2 * (W + H)); return q < W ? [x0 + q, y0] : q < W + H ? [x1, y0 + q - W] : q < 2 * W + H ? [x1 - (q - W - H), y1] : [x0, y1 - (q - 2 * W - H)]; };
+  const q0 = Math.abs(ey - y0) < 1e-6 ? ex - x0 : Math.abs(ex - x1) < 1e-6 ? W + ey - y0 : Math.abs(ey - y1) < 1e-6 ? W + H + x1 - ex : 2 * W + H + y1 - ey;
+  const seg = (P, A, B) => { const vx = B[0] - A[0], vy = B[1] - A[1], k = clamp01(((P[0] - A[0]) * vx + (P[1] - A[1]) * vy) / (vx * vx + vy * vy || 1)); return Math.hypot(P[0] - A[0] - k * vx, P[1] - A[1] - k * vy); };
+  const inside = P => sil.length > 2 && sil.every((A, i) => { const B = sil[(i + 1) % sil.length]; return (B[0] - A[0]) * (P[1] - A[1]) - (B[1] - A[1]) * (P[0] - A[0]) >= 0; }) || sil.every((A, i) => { const B = sil[(i + 1) % sil.length]; return (B[0] - A[0]) * (P[1] - A[1]) - (B[1] - A[1]) * (P[0] - A[0]) <= 0; });
+  const vw = view[2] - view[0], vh = view[3] - view[1], under = P => (P[0] > view[2] - 0.32 * vw && P[1] < view[1] + 0.16 * vh) || (P[0] < view[0] + 0.36 * vw && P[1] > view[3] - 0.18 * vh); // the page's buttons (top right) and title (bottom left) stand over these
+  const clear = P => !under(P) && !inside(P) && sil.every((A, i) => seg(P, A, sil[(i + 1) % sil.length]) > 3 * u);
+  let P = null;
+  for (let k = 0; k * 2 * u < W + H && !P; k++) for (const sg of k ? [1, -1] : [1]) { const Q = at(q0 + sg * k * 2 * u); if (clear(Q)) { P = Q; break; } }
+  if (!P) return '';
+  const tr = `transform="translate(${f1(P[0])},${f1(P[1])})"`;
+  if (b === sky.sun) return `<g class="sky-sun${sky.warm > 0.6 ? ' low' : ''}" ${tr}><circle r="${f1(3.2 * u)}" fill="url(#sunglow${sfx})"/><circle class="disc" r="${f1(1.1 * u)}"/></g>`;
+  const r = u, f = b.lit, rx = r * Math.abs(1 - 2 * f), w = b.waxing; // the lit edge round one side, then the shadow's edge back
+  return `<g class="sky-moon" ${tr}><circle r="${f1(2.6 * u)}" fill="url(#moonglow${sfx})" style="opacity:${(0.3 + 0.7 * f).toFixed(2)}"/><circle class="dark" r="${f1(r)}"/><path class="lit" d="M0 ${f1(-r)}A${f1(r)} ${f1(r)} 0 0 ${w ? 1 : 0} 0 ${f1(r)}A${f1(rx)} ${f1(r)} 0 0 ${(f < 0.5) === w ? 0 : 1} 0 ${f1(-r)}Z"/></g>`;
+}
 // A polygon ([x, y] points) cut to what of it lies in the rectangle r
 function clipRect(pts, r) {
   for (const [i, lim, dir] of [[0, r.x, 1], [0, r.x + r.w, -1], [1, r.y, 1], [1, r.y + r.h, -1]]) {
@@ -2561,7 +2625,7 @@ function clipRect(pts, r) {
 // A window is 4 ft across unless its wall is shorter, its sill 3 ft up and its head at 6 ft 8 in: true heights, which the light
 // is worked out from (a wall standing full height in 3D draws the window at them, scaled as the wall is)
 const WIN_W = ft(4), WIN_SILL = ft(3), WIN_HEAD = ft(6.67);
-let sunDrawn = 0; // when a drawing last cast the sun through windows (catTick draws it again as the sun moves on)
+let sunDrawn = 0; // when a drawing last showed the light outside (catTick draws it again as the sun and moon move on)
 // The sunlight on the floor: through each window with the sun on its outside and at least 4° up, its four panes cast down into
 // the room, cut to the room (a same-named room's other pieces too, as no wall stands between them). Each: the window, its room,
 // the patches ([x, y] polygons on the plan; none when the light lands on the far wall, short of the floor) and P(s, h), the spot on
@@ -2588,10 +2652,10 @@ function northArrow(north, iso) {
 }
 // A window on wall piece p, the part of it from a to b along the wall. On a wall standing full height (the back of the house): its
 // frame, glass and glazing bars on the face toward the room. On a wall cut low: the glass where the cut goes through it, along the
-// top of the wall. Lit: the sun is coming in through it (class sun: the drawing's own .lit marks a picked component).
-function winFace(p, w, a, b, lit) {
+// top of the wall. cls: sun, the sun coming in through it (the drawing's own .lit marks a picked component); night, the lights on.
+function winFace(p, w, a, b, cls) {
   const c = p.horiz ? w.x : w.y, w0 = Math.max(a, c - w.w / 2), w1 = Math.min(b, c + w.w / 2); if (w1 - w0 < 0.1) return '';
-  const ht = p.t / 2, P = q => `${f1(q.X)} ${f1(q.Y)}`, g = s => `<g class="win${lit ? ' sun' : ''}" data-window="${w.id}">${s}</g>`;
+  const ht = p.t / 2, P = q => `${f1(q.X)} ${f1(q.Y)}`, g = s => `<g class="win${cls ? ' ' + cls : ''}" data-window="${w.id}">${s}</g>`;
   if (p.h < ISO_H) {
     const q = (s, k) => p.horiz ? isoP(s, p.y0 + k, p.h + 0.05) : isoP(p.x0 + k, s, p.h + 0.05);
     return g(`<polygon class="win-glass" points="${isoPts([q(w0, -ht + 1.5), q(w1, -ht + 1.5), q(w1, ht - 1.5), q(w0, ht - 1.5)])}"/><path class="win-bar" d="M${P(q(w0, 0))}L${P(q(w1, 0))}"/>`);
@@ -2603,6 +2667,8 @@ function winFace(p, w, a, b, lit) {
   return g(s);
 }
 const wallAt = (pieces, d) => pieces.find(p => p.horiz ? d.dir === 'h' && p.y0 === d.y && d.x >= p.x0 - d.w && d.x <= p.x1 + d.w : d.dir === 'v' && p.x0 === d.x && d.y >= p.y0 - d.w && d.y <= p.y1 + d.w);
+// The house's outline on the 3D drawing, [X, Y] points round it: its rooms from the ground to the top of the walls
+const houseSil = rooms => hull(rooms.flatMap(r => [[r.x, r.y], [r.x + r.w, r.y], [r.x + r.w, r.y + r.h], [r.x, r.y + r.h]].flatMap(([x, y]) => [isoP(x, y, ISO_H), isoP(x, y, -SLAB)]).map(p => [p.X, p.Y])));
 // Floors and slab first, then walls, door leaves and components sorted by depth, labels and callouts on top.
 function isoSvg(rooms, doors, placed, bgData, summary = new Map(), opts = {}) {
   const svgId = opts.id || 'map-svg', sfx = svgId === 'map-svg' ? '' : `-${svgId}`; // defs ids must be unique when two drawings share a page
@@ -2621,14 +2687,18 @@ function isoSvg(rooms, doors, placed, bgData, summary = new Map(), opts = {}) {
   const shadows = [], slab = [], floors = [], ground = [], flat = [], ents = [], labels = [];
   // the windows on this floor's outside walls, and the sun on the floor through them as it is now
   const lay = mapData(), floorId = (rooms[0] || {}).floor, wins = lay.windows.filter(w => w.floor === floorId && windowRoom(rooms, w));
-  const beams = sunBeams(rooms, wins, lay.north, sunAt(Date.now())), lit = new Set(beams.map(b => b.win.id)); if (wins.length) sunDrawn = Date.now();
+  const beams = sunBeams(rooms, wins, lay.north, sunAt(Date.now())), lit = new Set(beams.map(b => b.win.id));
+  const sky = ed ? null : skyAt(Date.now(), lay.north), cs = sky && sky.cast, pools = []; if (sky) sunDrawn = Date.now(); // editing: plain light, to draw by
+  const winCls = w => sky && sky.night > 0.5 ? 'night' : lit.has(w.id) ? 'sun' : '';
   for (const b of beams) for (const pl of b.polys) flat.push(`<polygon class="sunbeam" points="${isoPts(pl.map(([x, y]) => isoP(x, y)))}"/>`);
   const taken = []; const free = r => !taken.some(t => r.x0 < t.x1 + 14 && r.x1 > t.x0 - 14 && r.y0 < t.y1 + 6 && r.y1 > t.y0 - 6);
   const claim = (cands, box) => { const hit = cands.find(c => free(box(c))) || cands[0]; taken.push(box(hit)); return hit; };
   for (const r of rooms) {
     const group = groups.get(roomKey(r)); const { color } = groupStyle(group); const cls = `room t${color}${ed && ed.sel === r.id ? ' sel' : ''}`;
     if (r.kind === 'outdoor') { ground.push(`<g class="${cls}" data-room="${r.id}"><polygon class="floor outdoor" points="${isoPts([isoP(r.x, r.y, -SLAB), isoP(r.x + r.w, r.y, -SLAB), isoP(r.x + r.w, r.y + r.h, -SLAB), isoP(r.x, r.y + r.h, -SLAB)])}"/></g>`); continue; }
-    shadows.push(`<polygon points="${isoPts([isoP(r.x, r.y, -SLAB - 14), isoP(r.x + r.w, r.y, -SLAB - 14), isoP(r.x + r.w, r.y + r.h, -SLAB - 14), isoP(r.x, r.y + r.h, -SLAB - 14)])}"/>`);
+    // its shadow: cast on the ground away from the sun (or a bright moon), as long as the light is low; else soft, just under it
+    const c = [[r.x, r.y], [r.x + r.w, r.y], [r.x + r.w, r.y + r.h], [r.x, r.y + r.h]];
+    shadows.push(`<polygon points="${isoPts(cs ? hull([...c, ...c.map(([x, y]) => [x + cs.x * cs.len, y + cs.y * cs.len])]).map(([x, y]) => isoP(x, y, -SLAB)) : c.map(([x, y]) => isoP(x, y, -SLAB - 14)))}"/>`);
     floors.push(`<g class="${cls}" data-room="${r.id}"><polygon class="floor" points="${isoPts([isoP(r.x, r.y), isoP(r.x + r.w, r.y), isoP(r.x + r.w, r.y + r.h), isoP(r.x, r.y + r.h)])}"/></g>`);
   }
   // room names: biggest rooms claim their spot first; a name tries the back of its room, then the middle, then the front
@@ -2652,10 +2722,16 @@ function isoSvg(rooms, doors, placed, bgData, summary = new Map(), opts = {}) {
       const box = p.horiz ? [a2, p.y0 - ht, b2, p.y0 + ht] : [p.x0 - ht, a2, p.x0 + ht, b2];
       // a window across this block of wall is drawn with it, so it sorts among the things as the wall does (a cat on the sill in front):
       // its part over the whole block, the overlap at each end too, as the next block covers the end of this one where they meet
-      ents.push({ d: (box[0] + box[2]) / 2 + (box[1] + box[3]) / 2, k: 0, html: `<g class="wall ${p.ext ? 'ext' : 'int'}${ed && ed.sel === p.room.id ? ' sel' : ''}" data-room="${p.room.id}">${isoBox(...box, p.h)}${onIt.map(w => winFace(p, w, a2, b2, lit.has(w.id))).join('')}</g>` });
+      ents.push({ d: (box[0] + box[2]) / 2 + (box[1] + box[3]) / 2, k: 0, html: `<g class="wall ${p.ext ? `ext${p.side === 'bottom' ? ' out-y' : p.side === 'right' ? ' out-x' : ''}` : 'int'}${ed && ed.sel === p.room.id ? ' sel' : ''}" data-room="${p.room.id}">${isoBox(...box, p.h)}${onIt.map(w => winFace(p, w, a2, b2, winCls(w))).join('')}</g>` });
     }
   }
   for (const d of doors) { const { floor, leaf, depth } = isoDoor(d, wallAt(pieces, d), !!ed); flat.push(floor); if (leaf) ents.push({ d: depth, k: 0.5, html: leaf }); }
+  // after dark, the light from each front window on the ground outside it: a soft pool laid on the ground, half under the house
+  if (sky && sky.night > 0.3) for (const w of wins) {
+    const at = windowRoom(rooms, w); if (!at || at.nx + at.ny < 1) continue;
+    const h = w.dir === 'h', o = WALL_EXT / 2, rx = h ? w.w * 0.8 : 36, ry = h ? 36 : w.w * 0.8;
+    pools.push(`<ellipse cx="${f1(h ? w.x : w.x + o)}" cy="${f1(h ? w.y + o : w.y)}" rx="${f1(rx)}" ry="${f1(ry)}"/>`);
+  }
   // callouts: back to front, each takes the lowest height above its object whose label does not cover another label
   for (const p of opts.mini ? [] : placed.slice().sort((a, b) => a.x + a.y - b.x - b.y)) {
     const w = shortName(p.a.name, 20).length * 9.2 + 34;
@@ -2671,20 +2747,25 @@ function isoSvg(rooms, doors, placed, bgData, summary = new Map(), opts = {}) {
   const handles = ed ? rooms.filter(r => r.id === ed.sel).map(r => { const c = isoP(r.x + r.w, r.y + r.h, r.kind === 'outdoor' ? -SLAB : 0); return `<g class="rhandle" data-handle="${r.id}" data-at="${f1(c.X)},${f1(c.Y)}" transform="translate(${f1(c.X)},${f1(c.Y)})"><circle class="handle" r="${matchMedia('(hover: none)').matches ? 10 : 6}"/></g>`; }).join('')
     + (() => { const p = ed.thing && placed.find(q => q.a.id === ed.thing); if (!p) return ''; const c = isoP(p.x + p.shape.w / 2 + 4, p.y + p.shape.d / 2 + 4, p.z0); return turnHandle(p.a.id, c.X, c.Y, 0, 22); })() : '';
   const plane = 'matrix(0.866,0.5,-0.866,0.5,0,0)';
-  return `<svg id="${svgId}" viewBox="${minX.toFixed(0)} ${minY.toFixed(0)} ${(maxX - minX).toFixed(0)} ${(maxY - minY).toFixed(0)}" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  return `<svg id="${svgId}"${sky ? ` style="${sky.vars}"` : ''} viewBox="${minX.toFixed(0)} ${minY.toFixed(0)} ${(maxX - minX).toFixed(0)} ${(maxY - minY).toFixed(0)}" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
       <defs>
         <pattern id="grid${sfx}" width="${SNAP * 5}" height="${SNAP * 5}" patternUnits="userSpaceOnUse"><path d="M ${SNAP * 5} 0 L 0 0 0 ${SNAP * 5}" class="gridline"/></pattern>
         <pattern id="grid2${sfx}" width="${SNAP * 10}" height="${SNAP * 10}" patternUnits="userSpaceOnUse"><path d="M ${SNAP * 10} 0 L 0 0 0 ${SNAP * 10}" class="gridline major"/></pattern>
         <radialGradient id="fade${sfx}"><stop offset="35%" stop-color="#fff"/><stop offset="100%" stop-color="#000"/></radialGradient>
         <mask id="gmask${sfx}"><rect x="${gx0}" y="${gy0}" width="${gx1 - gx0}" height="${gy1 - gy0}" fill="url(#fade${sfx})"/></mask>
-        <filter id="soft${sfx}" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="9"/></filter>
+        <filter id="soft${sfx}" x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="${cs ? 4 : 9}"/></filter>
+        ${sky ? `<radialGradient id="sunglow${sfx}"><stop offset="0" stop-color="#ffe9a8" stop-opacity=".85"/><stop offset="1" stop-color="#ffe9a8" stop-opacity="0"/></radialGradient>
+        <radialGradient id="moonglow${sfx}"><stop offset="0" stop-color="#cfe0ff" stop-opacity=".45"/><stop offset="1" stop-color="#cfe0ff" stop-opacity="0"/></radialGradient>
+        <radialGradient id="pool${sfx}"><stop offset="0" stop-color="#ffd88a" stop-opacity=".6"/><stop offset=".55" stop-color="#ffd88a" stop-opacity=".2"/><stop offset="1" stop-color="#ffd88a" stop-opacity="0"/></radialGradient>` : ''}
       </defs>
       <g transform="${plane}" ${ed ? '' : `mask="url(#gmask${sfx})"`}>
         ${ed ? `<rect class="canvas" x="0" y="0" width="${MAP_W}" height="${MAP_H}"/>` : ''}
         ${bgData ? `<image href="${bgData}" x="0" y="0" width="${MAP_W}" height="${MAP_H}" preserveAspectRatio="xMidYMid meet" class="bgimg"/>` : ''}
         <rect x="${gx0}" y="${gy0}" width="${gx1 - gx0}" height="${gy1 - gy0}" fill="url(#grid${sfx})"/><rect x="${gx0}" y="${gy0}" width="${gx1 - gx0}" height="${gy1 - gy0}" fill="url(#grid2${sfx})"/>
       </g>
-      ${ground.join('')}<g class="shadow" filter="url(#soft${sfx})">${shadows.join('')}</g>
+      ${sky ? `<g class="sky">${skyBody(sky, houseSil(indoor), [minX, minY, maxX, maxY], sfx)}</g>` : ''}
+      ${ground.join('')}<g class="shadow" filter="url(#soft${sfx})"${cs ? ` style="opacity:${cs.op.toFixed(2)}"` : ''}>${shadows.join('')}</g>
+      ${pools.length ? `<g class="win-pools" fill="url(#pool${sfx})" transform="translate(0,${SLAB}) ${plane}" style="opacity:${sky.night.toFixed(2)}">${pools.join('')}</g>` : ''}
       <g class="slab">${slab.join('')}</g>
       ${floors.join('')}${flat.join('')}${ents.map(e => e.html).join('')}${labels.join('')}
       ${ed ? `<g id="handles">${handles}</g><g id="scratch" transform="${plane}"></g><g id="scratch-top"></g>` : ''}
@@ -3336,12 +3417,12 @@ function catsOn(rooms) {
   return out;
 }
 // A page with cats on it keeps up with them: every 15 seconds while it is in view (and nothing is being dragged or the layout edited),
-// it is drawn again if any cat has started doing something else since it was drawn, or every 5 minutes as the sun through the windows moves
+// it is drawn again if any cat has started doing something else since it was drawn, or every 5 minutes as the sun and moon move
 function catTick() {
   if (document.hidden || !state.user || !state.ready || !state.route || mapState.drag) return;
   const { view, id } = state.route, a = view === 'assets' && id ? store.assets[id] : null;
   const shows = view === 'map' ? mapState.view === 'iso' && mapState.mode !== 'edit' : view === 'home' ? !!$('#home-svg') : !!(a && isPet(a) && COATS[a.coat]);
-  if (shows && (catSig(catScene()) !== catShown || (Date.now() - sunDrawn > 5 * 60000 && document.querySelector('svg .win')))) render();
+  if (shows && (catSig(catScene()) !== catShown || (Date.now() - sunDrawn > 5 * 60000 && document.querySelector('svg .sky')))) render();
 }
 setInterval(catTick, 15000); document.addEventListener('visibilitychange', catTick);
 // Every component is modelled in its own frame (u across, v along, the front at +v) as a list of faces, then turned to face shape.facing
