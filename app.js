@@ -2628,8 +2628,9 @@ const WIN_W = ft(4), WIN_SILL = ft(3), WIN_HEAD = ft(6.67);
 let sunDrawn = 0; // when a drawing last showed the light outside (catTick draws it again as the sun and moon move on)
 // The sunlight on the floor: through each window with the sun on its outside and at least 4° up, its four panes cast down into
 // the room, cut to the room (a same-named room's other pieces too, as no wall stands between them). Each: the window, its room,
-// the patches ([x, y] polygons on the plan; none when the light lands on the far wall, short of the floor) and P(s, h), the spot on
-// the floor lit through the window s of the way along it and h up.
+// the patches ([x, y] polygons on the plan; none when the light lands on the far wall, short of the floor), P(s, h), the spot on
+// the floor lit through the window s of the way along it and h up, and the shaft: the light through the air, [x, y, z] points (z as
+// the 3D drawing stands heights) round the window and where its corners' light lands, on the floor or else the room's far wall.
 function sunBeams(rooms, windows, north, sun) {
   if (sun.el < 4) return [];
   const a = rad(sun.az - north), sx = Math.sin(a), sy = -Math.cos(a), k = 1 / Math.tan(rad(sun.el)), out = []; // (sx, sy): toward the sun on the plan
@@ -2641,7 +2642,22 @@ function sunBeams(rooms, windows, north, sun) {
       const pane = [P(s0, z0), P(s1, z0), P(s1, z1), P(s0, z1)];
       for (const r of pieces) { const c = clipRect(pane, r); if (c.length > 2) polys.push(c); }
     }
-    out.push({ win: wn, room: at.room, floor: wn.floor, polys, P });
+    // how far the light from a point on the window goes across the room before a wall stops it (through the room's other pieces too)
+    const reach = (x, y) => {
+      let t = 0; x -= at.nx * 0.5; y -= at.ny * 0.5;
+      for (let i = 0; i < 6; i++) {
+        const r = pieces.find(q => x >= q.x - 0.01 && x <= q.x + q.w + 0.01 && y >= q.y - 0.01 && y <= q.y + q.h + 0.01); if (!r) break;
+        const tx = sx < 0 ? (r.x + r.w - x) / -sx : sx > 0 ? (r.x - x) / -sx : Infinity, ty = sy < 0 ? (r.y + r.h - y) / -sy : sy > 0 ? (r.y - y) / -sy : Infinity, te = Math.max(0, Math.min(tx, ty));
+        t += te + 0.5; x -= sx * (te + 0.5); y -= sy * (te + 0.5);
+      }
+      return Math.max(0, t - 0.5);
+    };
+    const zk = ISO_H / ft(8), shaft = [];
+    for (const s of [0, 1]) for (const z of [WIN_SILL, WIN_HEAD]) {
+      const [x, y] = P(s, 0).map((v, i) => v - (i ? at.ny : at.nx) * WALL_EXT / 2), d = Math.min(k * z, reach(x, y)); // from the wall's inside face
+      shaft.push([x, y, z * zk], [x - sx * d, y - sy * d, (z - d / k) * zk]);
+    }
+    out.push({ win: wn, room: at.room, floor: wn.floor, polys, P, shaft });
   }
   return out;
 }
@@ -2691,6 +2707,12 @@ function isoSvg(rooms, doors, placed, bgData, summary = new Map(), opts = {}) {
   const sky = ed ? null : skyAt(Date.now(), lay.north), cs = sky && sky.cast, pools = []; if (sky) sunDrawn = Date.now(); // editing: plain light, to draw by
   const winCls = w => sky && sky.night > 0.5 ? 'night' : lit.has(w.id) ? 'sun' : '';
   for (const b of beams) for (const pl of b.polys) flat.push(`<polygon class="sunbeam" points="${isoPts(pl.map(([x, y]) => isoP(x, y)))}"/>`);
+  // the light through the air from each window the sun is on, brightest at the window, laid over the room
+  const shafts = beams.map(b => {
+    const q = b.shaft.map(([x, y, z]) => isoP(x, y, z)), at = (i0, n) => { let X = 0, Y = 0; for (let i = i0; i < q.length; i += 2) { X += q[i].X; Y += q[i].Y; } return [X / n, Y / n]; };
+    const [ax, ay] = at(0, 4), [bx, by] = at(1, 4), id = `shaft-${b.win.id}${sfx}`;
+    return `<linearGradient id="${id}" gradientUnits="userSpaceOnUse" x1="${f1(ax)}" y1="${f1(ay)}" x2="${f1(bx)}" y2="${f1(by)}"><stop offset="0" stop-color="#ffe9a8" stop-opacity=".3"/><stop offset="1" stop-color="#ffe9a8" stop-opacity=".05"/></linearGradient><polygon fill="url(#${id})" points="${hull(q.map(p => [p.X, p.Y])).map(([X, Y]) => `${f1(X)},${f1(Y)}`).join(' ')}"/>`;
+  }).join('');
   const taken = []; const free = r => !taken.some(t => r.x0 < t.x1 + 14 && r.x1 > t.x0 - 14 && r.y0 < t.y1 + 6 && r.y1 > t.y0 - 6);
   const claim = (cands, box) => { const hit = cands.find(c => free(box(c))) || cands[0]; taken.push(box(hit)); return hit; };
   for (const r of rooms) {
@@ -2767,7 +2789,7 @@ function isoSvg(rooms, doors, placed, bgData, summary = new Map(), opts = {}) {
       ${ground.join('')}<g class="shadow" filter="url(#soft${sfx})"${cs ? ` style="opacity:${cs.op.toFixed(2)}"` : ''}>${shadows.join('')}</g>
       ${pools.length ? `<g class="win-pools" fill="url(#pool${sfx})" transform="translate(0,${SLAB}) ${plane}" style="opacity:${sky.night.toFixed(2)}">${pools.join('')}</g>` : ''}
       <g class="slab">${slab.join('')}</g>
-      ${floors.join('')}${flat.join('')}${ents.map(e => e.html).join('')}${labels.join('')}
+      ${floors.join('')}${flat.join('')}${ents.map(e => e.html).join('')}${shafts ? `<g class="shafts">${shafts}</g>` : ''}${labels.join('')}
       ${ed ? `<g id="handles">${handles}</g><g id="scratch" transform="${plane}"></g><g id="scratch-top"></g>` : ''}
     </svg>`;
 }

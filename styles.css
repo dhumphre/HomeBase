@@ -783,7 +783,7 @@ a.tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .win .win-bar { fill: none; stroke: #f4f7fa; stroke-width: 1.1; }
 .map-wrap.edit.iso .win { cursor: pointer; } .map-wrap.edit.iso .win:hover .win-glass { fill: var(--bp-over); }
 .sunbeam { fill: #ffe9a8; fill-opacity: .42; pointer-events: none; }
-.win.night .win-glass { fill: #ffd27a; } .win-pools { pointer-events: none; }
+.win.night .win-glass { fill: #ffd27a; } .win-pools { pointer-events: none; } .shafts { pointer-events: none; }
 /* the sun, or the moon with its phase, out past the house the way it lies */
 .sky { pointer-events: none; }
 .sky-sun .disc { fill: #fff3c4; } .sky-sun.low .disc { fill: #ffc673; }
