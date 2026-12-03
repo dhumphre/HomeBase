@@ -2810,6 +2810,14 @@ function windowSills(h, out = 22) {
   }
   return res;
 }
+// Has a room a stretch of wall with the outdoors beyond it (no indoor room on the other side: open ground, or a yard or driveway),
+// where the sun could come in? Tested every 12 units along each wall, just outside it.
+function outsideWall(h, r) {
+  const indoor = (x, y) => h.all.some(q => q.floor === r.floor && q.kind !== 'outdoor' && x >= q.x && x <= q.x + q.w && y >= q.y && y <= q.y + q.h); // edges in, so a point where two rooms meet is indoors
+  for (let s = 12; s <= r.w - 12; s += 12) if (!indoor(r.x + s, r.y - 4) || !indoor(r.x + s, r.y + r.h + 4)) return true;
+  for (let s = 12; s <= r.h - 12; s += 12) if (!indoor(r.x - 4, r.y + s) || !indoor(r.x + r.w + 4, r.y + s)) return true;
+  return false;
+}
 // Just out from under a bed or couch, on a side that faces the eye (bottom or right on the plan; never a bed's head end)
 function underSides(gs) {
   const out = [];
@@ -2845,7 +2853,8 @@ function catPlace(h, o) {
       const f = s || floor({ bed: 2, living: 1.5, bath: 0.2, hall: 0.4, kitchen: 0.6 }); if (f) return asleep(f, s ? s.text : `Napping${inThe(f)}`);
       break;
     }
-    case 'sunbeam': { const f = floor({ bath: 0.3, closet: 0, hall: 0.5, kitchen: 0.7 }, 18); if (f) return put(f, ['sprawl', 'belly', 'curl'][Math.floor(rnd() * 3)], any(), `Napping in a sunbeam${inThe(f)}`, { shut: true, zz: true, sun: o.hour < 12 ? 1 : -1, r: 18 }); break; }
+    case 'sunbeam': { // only in a room with a wall to the outdoors, where the sun could come in
+      const f = catFloor({ ...h, rooms: h.rooms.filter(r => outsideWall(h, r)) }, rnd, { bath: 0.3, closet: 0, hall: 0.5, kitchen: 0.7 }, 18); if (f) return put(f, ['sprawl', 'belly', 'curl'][Math.floor(rnd() * 3)], any(), `Napping in a sunbeam${inThe(f)}`, { shut: true, zz: true, sun: o.hour < 12 ? 1 : -1, r: 18 }); break; }
     case 'rest': {
       const s = rnd() < 0.6 && onSomething(h, rnd, [[couches, 2, ['back'], g => `Loafing along the back of the ${g.noun}`], [couches, 1.5, ['seat'], g => `Lounging on the ${g.noun}`], [of('bed'), 1.5, ['bed'], g => `Lounging on the ${g.noun}`]], 9, 12);
       if (s) return put(s, 'loaf', s.s.type === 'back' ? along(s) : any(), s.text);
