@@ -2081,9 +2081,9 @@ function assetStatusDeep(id) {
 const ICONS = [[/(garden|flower|raised) bed|planter/i, '🌱'], [/\b(bed|mattress)\b/i, '🛏️'], [/couch|sofa|sectional|loveseat|settee/i, '🛋️'], [/furnace|heat pump|boiler|hvac/i, '🔥'], [/water heater/i, '🚿'], [/wheel|tire|tyre/i, '🛞'], [/bulb/i, '💡'], [/\bpc\b|computer|desktop|laptop|\bmonitor\b/i, '🖥️'], [/cooler|\bfans?\b/i, '🌀'], [/graphics card|\bgpu\b|(?<!food )processor|\bcpu\b|motherboard|memory|\bram\b|\bssd\b|nvme|hard drive|power supply|\bpsu\b/i, '💾'], [/head unit|\bstereo\b|\bradio\b/i, '📻'], [/\bcars?\b|truck|suv|wagon|sedan|subaru|toyota|honda|ford|jeep|tesla/i, '🚗'], [/mower|tractor/i, '🚜'], [/fridge|refrigerator|freezer/i, '🧊'], [/(?<!dish)washer|dryer|laundry/i, '🧺'], [/dishwasher/i, '🍽️'], [/range|oven|stove|cooktop/i, '🍳'], [/air cond|\bac\b|mini.?split/i, '❄️'], [/sprinkler|irrigation|hose/i, '💦'], [/roof|chimney/i, '🏠'], [/gutter/i, '🌧️'], [/panel|electric|breaker/i, '⚡'], [/garage door/i, '🚪'], [/sump|pump|\bwell\b|septic/i, '💧'], [/generator|battery|solar/i, '🔋'], [/tree|garden|lawn/i, '🌳'], [/bike|bicycle/i, '🚲'], [/smoke|detector|alarm/i, '🚨'], [/window|skylight/i, '🪟'], [/deck|fence|\bshed\b/i, '🪵'], [/entertainment center|media console|tv stand|tv cabinet|credenza|sideboard/i, '🗄️'], [/\btv\b|television|oled|qled/i, '📺'], [/receiver|amplifier|soundbar|speaker|stereo|subwoofer/i, '🔊'], [/router|wifi|network|modem/i, '📡'], [/thermostat/i, '🌡️'], [/fireplace|wood stove/i, '🪵'], [/hot tub|\bspa\b|\bpool\b/i, '🛁'], [/grill|bbq|smoker/i, '🍖'], [/spice/i, '🧂'], [/supplies|spares?|\bbins?\b|storage/i, '📦']];
 // A car's paint, from the first colour word its Color field knows ("Crystal White Pearl" is white, "Desert Khaki" khaki) or a #rrggbb
 // in it; with none, the drawing's own grey-blue. Hues come before pearl and metallic, which only say white or silver on their own.
-const PAINTS = [[/black|ebony|onyx/i, '#30353c'], [/white|ivory/i, '#eef0ec'], [/khaki|tan|beige|sand|desert|champagne/i, '#ada78c'], [/silver/i, '#c2c8ce'], [/gr[ae]y|graphite|charcoal|gunmetal|magnetite/i, '#737a82'],
+const PAINTS = [[/black|ebony|onyx/i, '#30353c'], [/white|ivory/i, '#eef0ec'], [/khaki|\btan\b|beige|sand|desert|champagne/i, '#ada78c'], [/silver/i, '#c2c8ce'], [/gr[ae]y|graphite|charcoal|gunmetal|magnetite/i, '#737a82'],
   [/red|maroon|burgundy|crimson/i, '#b5332f'], [/blue|navy/i, '#2f5f9e'], [/green|olive/i, '#55705a'], [/orange/i, '#d8752c'], [/yellow|gold/i, '#d6b23c'], [/brown|bronze|copper/i, '#735a44'], [/pearl|cream/i, '#eef0ec'], [/metallic/i, '#c2c8ce']];
-const carPaint = a => { const t = String((a && a.color) || ''), hex = /#[0-9a-f]{6}/i.exec(t); return hex ? hex[0] : (PAINTS.find(([re]) => re.test(t)) || [])[1] || null; };
+const carPaint = a => { const t = String((a && a.color) || ''), hex = /#[0-9a-f]{6}\b/i.exec(t); return hex ? hex[0] : (PAINTS.find(([re]) => re.test(t)) || [])[1] || null; };
 const paintStyle = a => { const p = isCar(a) && carPaint(a); return p ? ` style="--paint:${p}"` : ''; };
 const isTall = a => !!(SHAPES.find(([re]) => re.test(`${a.name} ${a.type || ''} ${a.make || ''}`)) || [])[1]?.tall;
 // A car's icon wherever an emoji would stand: its side, nose to the left as the emoji's is, in its paint. A sedan has a boot and a long
@@ -2124,12 +2124,12 @@ const SHAPES = [
   [/entertainment center|media console|tv stand|tv cabinet|credenza|sideboard/i, { kind: 'console', w: 6, d: 1.7, h: 2 }],
   [/\btv\b|television|oled|qled/i, { kind: 'tv', w: 4.8, d: 0.9, h: 2.9 }],
   [/receiver|amplifier|soundbar|console|player/i, { kind: 'box', w: 1.5, d: 1.3, h: 0.6 }],
+  [/dishwasher/i, { kind: 'box', w: 2, d: 2, h: 2.9 }],
   [/washer|washing/i, { kind: 'washer', w: 2.3, d: 2.4, h: 3.2 }],
   [/dryer/i, { kind: 'dryer', w: 2.3, d: 2.4, h: 3.2 }],
   [/fridge|refrigerator|freezer/i, { kind: 'fridge', w: 3, d: 2.6, h: FRIDGE_H }],
   [/spice rack|shelving|\bshelf\b|shelves|bookcase/i, { kind: 'shelf', w: 2.5, d: 1, h: FRIDGE_H }], // before the supplies bin, which a spice rack's type would match
   [/range|oven|stove|cooktop/i, { kind: 'range', w: 2.5, d: 2.3, h: 3 }],
-  [/dishwasher/i, { kind: 'box', w: 2, d: 2, h: 2.9 }],
   [/water heater|tank/i, { kind: 'cyl', w: 1.9, d: 1.9, h: 5 }],
   [/furnace|boiler|hvac|heat pump|air handler/i, { kind: 'box', w: 2.2, d: 2.6, h: 4.6 }],
   [/air cond|condenser|mini.?split|\bac\b/i, { kind: 'fan', w: 3, d: 3, h: 2.6 }],
@@ -2591,8 +2591,8 @@ function isoDoor(d, wall, edit = false) {
 // looking at the same moment sees the same cats doing the same things. Each cat's own time is dealt in spells (a nap, a drink, a
 // game, some mischief), likelier or not by the hour on the household's clock (Pacific, as the connector's "today"); breakfast and
 // dinner bring them all to their bowls; and now and then two of them do something together, which takes both off their own plans
-// while it lasts. Where it happens follows from the house: the bed and the couch, the tops of things, the shut doors, the TV, a
-// patch of sun on the floor, and the bowls along a kitchen wall.
+// while it lasts. Where it happens follows from the house: the bed and the couch (on them, and under them), the tops of things, the
+// shut doors, the TV, a patch of sun on the floor, a windowsill, the robot vacuum, and the bowls along a kitchen wall.
 const catRng = seed => () => { seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
 const catHash = s => { let h = 0; for (const ch of String(s)) h = Math.imul(h, 31) + ch.charCodeAt(0) | 0; return h; };
 const CATS = ['Brown tabby, long hair', 'Calico', 'Tuxedo'].map((c, i) => ({ ...COATS[c], key: i * 7919 + 101 }));
@@ -2611,16 +2611,21 @@ const CAT_DOINGS = [
   ['groom', [1, 2, 2, 2, 2], [3, 8]], ['play', [0.5, 3, 1.5, 3, 2], [3, 8]], ['zoomies', [0.5, 1, 0.3, 1, 0.6], [2, 3]],
   ['patrol', [1, 2, 2, 2, 2], [2, 6]], ['drink', [1, 1.2, 1.2, 1.2, 1.2], [2, 3]], ['snack', [0.3, 0.4, 0.6, 0.4, 0.6], [2, 4]],
   ['watch', [0.5, 1, 1, 1, 2.5], [5, 20]], ['box', [0.5, 0.6, 0.8, 0.6, 0.8], [10, 35]], ['stretch', [0.4, 0.8, 0.6, 0.6, 0.6], [2, 2]],
-  ['mischief', [1, 1.2, 1, 1.5, 1.5], [3, 10]]];
+  ['mischief', [1, 1.2, 1, 1.5, 1.5], [3, 10]], ['knead', [0.6, 0.6, 0.6, 0.8, 1.2], [2, 5]], ['tail', [0.3, 1, 0.6, 1, 0.8], [1, 2]],
+  ['fly', [0.1, 0.4, 0.8, 0.8, 0.3], [2, 6]], ['birds', [0, 1.2, 1.5, 0.6, 0], [5, 20]], ['knock', [0.4, 0.8, 0.5, 0.8, 0.8], [1, 3]],
+  ['hide', [0.3, 0.4, 0.6, 0.4, 0.4], [5, 25]], ['splash', [0.3, 0.4, 0.4, 0.4, 0.4], [1, 3]], ['roll', [0.2, 0.8, 0.8, 0.8, 0.6], [2, 4]],
+  ['blink', [0.2, 0.6, 0.8, 0.8, 1], [2, 5]], ['ride', [0, 0.2, 1, 0.3, 0], [6, 18]]];
+const CAT_HOURS = { sunbeam: [9, 16], birds: [7.5, 16.5], ride: [9, 18] }; // only between these hours: the sun in, birds about, the robot vacuum out
 // ...and what two of them do together, the same way (a pile of sleepers may take in a third)
 const CAT_PAIRS = [['pile', [6, 1, 3, 1, 3], [15, 35]], ['groom2', [1, 2, 2, 2, 2], [4, 10]], ['wrestle', [0.3, 2, 1, 2, 1.5], [2, 5]], ['chase', [0.5, 1.5, 0.5, 1.5, 1], [2, 3]], ['boop', [0.5, 1.5, 1.5, 1.5, 1.5], [2, 3]], ['stare', [0.5, 1, 1, 1, 1], [3, 8]]];
 const CAT_MEALS = [[7, 'breakfast'], [17.5, 'dinner']];
 const CAT_DAY = 180, CAT_PAIR = 45; // a cat's spells are dealt afresh every three hours, each cat from its own minute; two may meet once in 45 minutes
-const likeOf = (cat, k) => k === 'sleep' || k === 'sunbeam' ? cat.likes.sleep : k === 'play' || k === 'zoomies' ? cat.likes.play : k === 'mischief' || k === 'box' ? cat.likes.mischief : 1;
+const CAT_LIKES = { sleep: 'sleep', sunbeam: 'sleep', knead: 'sleep', play: 'play', zoomies: 'play', tail: 'play', fly: 'play', roll: 'play', mischief: 'mischief', box: 'mischief', knock: 'mischief', splash: 'mischief', ride: 'mischief' };
+const likeOf = (cat, k) => CAT_LIKES[k] ? cat.likes[CAT_LIKES[k]] : 1;
 function catSpell(cat, m, hourAt) {
   const off = ((cat.key % CAT_DAY) + CAT_DAY) % CAT_DAY, a0 = Math.floor((m - off) / CAT_DAY) * CAT_DAY + off, rnd = catRng(a0 * 31 + cat.key);
   for (let t = a0, prev = ''; ;) {
-    const h = hourAt(t), ws = CAT_DOINGS.map(([k, w]) => k === prev || (k === 'sunbeam' && (h < 9 || h >= 16)) ? 0 : w[dayPart(h)] * likeOf(cat, k));
+    const h = hourAt(t), ws = CAT_DOINGS.map(([k, w]) => k === prev || (CAT_HOURS[k] && (h < CAT_HOURS[k][0] || h >= CAT_HOURS[k][1])) ? 0 : w[dayPart(h)] * likeOf(cat, k));
     const [what, , [lo, hi]] = CAT_DOINGS[pickW(ws, rnd)], len = Math.round(lo + rnd() * (hi - lo)), seed = rnd() * 2147483647 | 0;
     if (t + len > m || t + len >= a0 + CAT_DAY) return { what, from: t, to: Math.min(t + len, a0 + CAT_DAY), seed, hour: h };
     t += len; prev = what;
@@ -2692,7 +2697,8 @@ function catHouse(n) {
   h.perches = things.map(perchOf).filter(Boolean); h.station = bowlStation(h, n);
   return h;
 }
-// The bowls: one of food for each cat (up to four) and one of water, on a mat along a kitchen wall (else the laundry's), at the first
+// The bowls: one of water and then one of food for each cat (up to four), the water first so a cat splashing in it from the start of
+// the row stands behind it, where it does not hide it; on a mat along a kitchen wall (else the laundry's), at the first
 // stretch of wall that things and doors leave clear with room in front for the cats; back walls first, as they are in plain view
 function bowlStation(h, n) {
   n = Math.max(1, Math.min(4, n)); const len = (n + 1) * 18 + 8, dep = 16, room = 26;
@@ -2704,7 +2710,7 @@ function bowlStation(h, n) {
       const fx0 = nx > 0 ? x1 : nx < 0 ? x0 - room : x0, fx1 = nx > 0 ? x1 + room : nx < 0 ? x0 : x1, fy0 = ny > 0 ? y1 : ny < 0 ? y0 - room : y0, fy1 = ny > 0 ? y1 + room : ny < 0 ? y0 : y1;
       const door = h.doors.some(d => d.floor === r.floor && (horiz ? d.dir === 'h' && d.y === (side === 'top' ? r.y : r.y + r.h) && Math.abs(d.x - (x0 + x1) / 2) < d.w / 2 + len / 2 + 8 : d.dir === 'v' && d.x === (side === 'left' ? r.x : r.x + r.w) && Math.abs(d.y - (y0 + y1) / 2) < d.w / 2 + len / 2 + 8));
       if (door || hit(r, x0, y0, x1, y1) || hit(r, fx0, fy0, fx1, fy1)) continue;
-      const bowls = Array.from({ length: n + 1 }, (_, i) => { const c = a + 13 + i * 18; return { x: horiz ? c : (x0 + x1) / 2, y: horiz ? (y0 + y1) / 2 : c, water: i === n }; });
+      const bowls = Array.from({ length: n + 1 }, (_, i) => { const c = a + 13 + i * 18; return { x: horiz ? c : (x0 + x1) / 2, y: horiz ? (y0 + y1) / 2 : c, water: i === 0 }; });
       return { floor: r.floor, room: r, x0, y0, x1, y1, nx, ny, facing: facingTo(-nx, -ny), bowls };
     }
   }
@@ -2765,6 +2771,43 @@ function beside(s1, sep, n, rnd, fits) {
   for (let i = 0; i < 4 && out.length < n; i++) { const [dx, dy] = dirs[(k0 + i) % 4], x = s1.x + dx * sep, y = s1.y + dy * sep, z = fits(x, y); if (z != null && !out.some(q => Math.hypot(q.x - x, q.y - y) < sep * 0.8)) out.push({ ...s1, x, y, z, dir: [dx, dy] }); }
   return out.length === n ? out : null;
 }
+// Up on an outside wall that faces the eye (bottom or right: drawn low, so a cat on it shows and the birds out past it do too), every
+// 16 units along it, clear of doors, with open ground outside: the sill, and where a bird might be out there
+function windowSills(h, out = 22) {
+  const res = [], inRoom = (floor, x, y) => h.all.some(q => q.floor === floor && x > q.x && x < q.x + q.w && y > q.y && y < q.y + q.h);
+  for (const r of h.rooms) {
+    if (roomLike(r, 'garage') || roomLike(r, 'closet')) continue;
+    for (const [nx, ny] of [[0, 1], [1, 0]]) {
+      const len = ny ? r.w : r.h;
+      for (let s = 24; s <= len - 24; s += 16) {
+        const wx = ny ? r.x + s : r.x + r.w, wy = ny ? r.y + r.h : r.y + s;
+        if (inRoom(r.floor, wx + nx * 4, wy + ny * 4) || inRoom(r.floor, wx + nx * out, wy + ny * out)) continue;
+        if (h.doors.some(d => d.floor === r.floor && (ny ? d.dir === 'h' && d.y === wy && Math.abs(d.x - wx) < d.w / 2 + 14 : d.dir === 'v' && d.x === wx && Math.abs(d.y - wy) < d.w / 2 + 14))) continue;
+        res.push({ floor: r.floor, room: r, x: wx, y: wy, z: ISO_L, facing: ny ? 's' : 'e', bx: wx + nx * out, by: wy + ny * out });
+      }
+    }
+  }
+  return res;
+}
+// Just out from under a bed or couch, on a side that faces the eye (bottom or right on the plan; never a bed's head end)
+function underSides(gs) {
+  const out = [];
+  for (const g of gs) for (const side of ['s', 'e']) {
+    const p = g.p; if (g.kind === 'bed' && side === OPP[p.shape.facing]) continue;
+    const [nx, ny] = FRONT[side]; out.push({ g, side, x: nx ? p.x + p.shape.w / 2 : p.x, y: ny ? p.y + p.shape.d / 2 : p.y, span: (nx ? p.shape.d : p.shape.w) * 0.3 });
+  }
+  return out;
+}
+// A robot vacuum out of its dock: from just in front of it, the longest clear straight run across its room (at least 30 units)
+const VACUUM = /robot(ic)? ?vac|roomba|roborock|deebot|\beufy\b|vacuum/i;
+function ridePath(h, vac, rnd) {
+  const [fx, fy] = FRONT[vac.shape.facing] || FRONT.s, half = fx ? vac.shape.w / 2 : vac.shape.d / 2, clear = (x, y) => !!roomOf(h, vac.floor, x, y, 14) && floorClear(h, vac.floor, x, y, 11, vac);
+  let a = { x: vac.x + fx * (half + 14), y: vac.y + fy * (half + 14) };
+  if (!clear(a.x, a.y)) { const f = floorSpot(h, vac.room, rnd, 14); if (!f) return null; a = f; }
+  let best = null;
+  for (const [dx, dy] of [[fx, fy], [-fy, fx], [fy, -fx], [-fx, -fy]]) { let n = 0; while (n < 15 && clear(a.x + dx * (n + 1) * 6, a.y + dy * (n + 1) * 6)) n++; if (n >= 5 && (!best || n > best.n)) best = { n, dx, dy }; }
+  return best && { a: { floor: vac.floor, room: roomOf(h, vac.floor, a.x, a.y) || vac.room, x: a.x, y: a.y, z: 0 }, b: { x: a.x + best.dx * best.n * 6, y: a.y + best.dy * best.n * 6 } };
+}
 
 // ---- one cat at what it is doing: where, which pose and way round, the line its card shows, and what is out with it
 function catPlace(h, o) {
@@ -2811,9 +2854,9 @@ function catPlace(h, o) {
     case 'drink': case 'snack': case 'eat': case 'wait': {
       const st = h.station; if (!st) break;
       if (o.what === 'wait' && rnd() < 0.35) { const fr = of('fridge').map(g => frontOf(h, g.p, 16)).find(Boolean); if (fr) return put(fr, 'sit', fr.facing, `Staring at the fridge, waiting for ${o.meal}`); }
-      const b = o.what === 'drink' ? st.bowls[st.bowls.length - 1] : st.bowls[Math.min(o.cat.i, st.bowls.length - 2)], back = o.what === 'wait' ? 0.8 * K + 14 : 0.82 * K - 3;
+      const b = o.what === 'drink' ? st.bowls[0] : st.bowls[1 + Math.min(o.cat.i, st.bowls.length - 2)], back = o.what === 'wait' ? 0.8 * K + 14 : 0.82 * K - 3;
       const s = { floor: st.floor, room: st.room, x: b.x + st.nx * back, y: b.y + st.ny * back, z: 0 };
-      if (o.what === 'drink' && takenAt(h, s.floor, s.x, s.y, 0, 6)) return put({ ...s, x: s.x + st.ny * 16 + st.nx * 12, y: s.y + st.nx * 16 + st.ny * 12 }, 'sit', st.facing, 'Waiting for a turn at the water bowl');
+      if (o.what === 'drink' && takenAt(h, s.floor, s.x, s.y, 0, 6)) return put({ ...s, x: s.x - Math.abs(st.ny) * 16 + st.nx * 12, y: s.y - Math.abs(st.nx) * 16 + st.ny * 12 }, 'sit', st.facing, 'Waiting for a turn at the water bowl');
       return put(s, o.what === 'wait' ? 'sit' : 'crouch', st.facing, { eat: `Eating ${o.meal}`, wait: `Waiting for ${o.meal}`, snack: 'Having a snack', drink: 'Having a drink of water' }[o.what], { shut: o.what !== 'wait', r: 8 });
     }
     case 'watch': {
@@ -2843,7 +2886,62 @@ function catPlace(h, o) {
       if (s) return s;
       break;
     }
+    case 'knead': { // treading on something soft, eyes shut
+      const s = rnd() < 0.85 && onSomething(h, rnd, [[of('bed'), 3, ['bed'], g => `Making biscuits on the ${g.noun}`], [couches, 3, ['seat'], g => `Making biscuits on the ${g.noun}`]], 9, 16);
+      const f = s || floor({ bed: 2, living: 1.5, bath: 0, closet: 0.3 }); if (f) return put(f, 'knead', any(), s ? s.text : `Making biscuits${inThe(f)}`, { shut: true });
+      break;
+    }
+    case 'tail': { const f = floor({ living: 2, hall: 1.5, bed: 1, bath: 0.2, closet: 0 }, 18); if (f) return put(f, 'stand', 's', `Chasing its own tail${inThe(f)}`, { spin: true, r: 18 }); break; }
+    case 'fly': {
+      const f = floor({ kitchen: 2, living: 1.5, bath: 0.5, closet: 0 }, 18); if (!f) break;
+      const swat = rnd() < 0.5; return put(f, swat ? 'rear' : 'sit', any(), `${swat ? 'Swatting at' : 'Watching'} a fly${inThe(f)}`, { fly: true, r: 18 });
+    }
+    case 'birds': {
+      const w = windowSills(h).filter(s => !takenAt(h, s.floor, s.x, s.y, s.z, 12)); if (!w.length) break;
+      const s = w[Math.floor(rnd() * w.length)], [nx, ny] = FRONT[s.facing], side = (rnd() - 0.5) * 24;
+      return put(s, rnd() < 0.7 ? 'sit' : 'loaf', s.facing, `Watching birds from the windowsill${inThe(s)}`, { bird: { x: s.bx + ny * side, y: s.by + nx * side }, depth: s.x + s.y + 20 });
+    }
+    case 'knock': { // on top of something, pushing a mug off its front or right-hand edge
+      const s = onSomething(h, rnd, [[of('range', 'box', 'washer', 'dryer', 'fridge', 'console'), 2, ['top', 'tv'], g => `Knocking things off the ${g.noun}`]], 9, 16); if (!s) break;
+      const p = s.on, sides = rnd() < 0.5 ? ['s', 'e'] : ['e', 's'];
+      for (const side of sides) {
+        const [nx, ny] = FRONT[side], lx = nx ? p.x + p.shape.w / 2 + 7 : s.x, ly = ny ? p.y + p.shape.d / 2 + 7 : s.y;
+        if (!roomOf(h, p.floor, lx, ly, 4) || !floorClear(h, p.floor, lx, ly, 3, p)) continue;
+        const x = nx ? Math.max(s.s.x0 + 4, s.s.x1 - 0.55 * K) : s.x, y = ny ? Math.max(s.s.y0 + 4, s.s.y1 - 0.55 * K) : s.y;
+        return put({ ...s, x, y }, 'stand', side, s.text, { knock: { sx: nx ? s.s.x1 - 2 : x, sy: ny ? s.s.y1 - 2 : y, sz: s.z, lx, ly } });
+      }
+      break;
+    }
+    case 'hide': { // under the bed (or a couch), only its eyes and the tip of its tail showing
+      const sides = underSides([...of('bed'), ...couches].filter(g => g.kind === 'bed' || rnd() < 0.5));
+      while (sides.length) {
+        const u = sides.splice(Math.floor(rnd() * sides.length), 1)[0], [nx, ny] = FRONT[u.side], along = (rnd() - 0.5) * 2 * u.span, x = u.x + ny * along, y = u.y + nx * along;
+        if (roomOf(h, u.g.p.floor, x + nx * 8, y + ny * 8, 2) && floorClear(h, u.g.p.floor, x + nx * 8, y + ny * 8, 6, u.g.p)) return put({ floor: u.g.p.floor, room: u.g.p.room, x, y, z: 0 }, 'peek', u.side, `Hiding under the ${u.g.noun}`, { r: 8 });
+      }
+      break;
+    }
+    case 'splash': { // paws in the water bowl, reaching in from the start of the row, behind it, so the splashing shows (else from in front)
+      const st = h.station; if (!st) break;
+      const b = st.bowls[0], ax = Math.abs(st.ny), ay = Math.abs(st.nx), side = { floor: st.floor, room: st.room, x: b.x - ax * 0.7 * K, y: b.y - ay * 0.7 * K, z: 0 };
+      const free = !h.things.some(p => p.floor === st.floor && Math.abs(p.x - side.x) < p.shape.w / 2 + 10 && Math.abs(p.y - side.y) < p.shape.d / 2 + 10); // the mat is no bar here, as it is to floorClear
+      const s = free && roomOf(h, st.floor, side.x, side.y, 8) ? { ...side, facing: facingTo(ax, ay) } : { floor: st.floor, room: st.room, x: b.x + st.nx * 0.62 * K, y: b.y + st.ny * 0.62 * K, z: 0, facing: st.facing };
+      if (!takenAt(h, s.floor, s.x, s.y, 0, 6)) return put(s, 'pounce', s.facing, 'Splashing in the water bowl', { splash: { x: b.x, y: b.y }, r: 8 });
+      break;
+    }
+    case 'roll': { const f = floor({ living: 2, bed: 1.5, hall: 1, bath: 0.2, closet: 0 }, 18); if (f) return put(f, 'belly', any(), `Rolling around on the floor${inThe(f)}`, { roll: true, r: 16 }); break; }
+    case 'blink': { // looking out of the drawing, eyes closing slowly now and then
+      const s = rnd() < 0.5 && onSomething(h, rnd, [[of('bed'), 2, ['bed'], g => `Slow-blinking at you from the ${g.noun}`], [couches, 2, ['seat', 'back'], g => `Slow-blinking at you from the ${g.noun}`]], 9, 16);
+      const f = s || floor({ living: 2, bed: 1.5, kitchen: 1, bath: 0.2, closet: 0 }); if (!f) break;
+      const back = s && s.s.type === 'back', facing = back ? (s.s.x1 - s.s.x0 > s.s.y1 - s.s.y0 ? 'e' : 's') : rnd() < 0.5 ? 's' : 'e';
+      return put(f, back || rnd() < 0.4 ? 'loaf' : 'sit', facing, s ? s.text : `Slow-blinking at you${inThe(f)}`, { blink: true });
+    }
+    case 'ride': { // on the robot vacuum, back and forth across its room
+      const vac = !h.rider && h.things.find(p => VACUUM.test(`${p.a.name} ${p.a.type || ''} ${p.a.specs || ''}`)), path = vac && ridePath(h, vac, rnd); if (!path) break;
+      h.rider = true; for (let i = 1; i <= 4; i++) h.taken.push({ floor: vac.floor, x: path.a.x + (path.b.x - path.a.x) * i / 4, y: path.a.y + (path.b.y - path.a.y) * i / 4, z: 0, r: 12 });
+      return put({ ...path.a, z: RIDE_H }, 'loaf', facingTo(path.b.x - path.a.x, path.b.y - path.a.y), `Riding the ${nounOf(vac.a)} around the ${path.a.room.name}`, { ride: path.b, depth: (path.a.x + path.a.y + path.b.x + path.b.y) / 2 });
+    }
   }
+  if (o.what !== 'rest') return catPlace(h, { ...o, what: 'rest' }); // nowhere for it just now: a rest instead
   const f = catFloor(h, rnd, {}, 12) || (h.rooms.length ? (r => ({ floor: r.floor, room: r, x: r.x + r.w / 2, y: r.y + r.h / 2, z: 0 }))(h.rooms[0]) : null);
   return f ? put(f, 'sit', any(), `Sitting${inThe(f)}`) : null;
 }
@@ -2901,7 +2999,8 @@ const catLine = id => { const c = catDoing(id); return c ? `<div class="tip-line
 // z0 lifts it onto whatever it is on.
 function catSvg(cat, pose, facing, x, y, asleep, z0 = 0) {
   const K = SCALE * 1.2 * cat.size, parts = [], S = pts => pts.map(p => p.map(n => n * K));
-  const box = (a0, b0, a1, b1, zA, zB, cls) => { const f = []; faceBox(f, a0 * K, b0 * K, a1 * K, b1 * K, zA * K, zB * K, cls); parts.push({ u: (a0 + a1) / 2, v: (b0 + b1) / 2, z: zA, f }); return f; };
+  let grp = ''; // a class for the pieces made while it is set, which CSS moves (a kneading paw)
+  const box = (a0, b0, a1, b1, zA, zB, cls) => { const f = []; faceBox(f, a0 * K, b0 * K, a1 * K, b1 * K, zA * K, zB * K, cls); parts.push({ u: (a0 + a1) / 2, v: (b0 + b1) / 2, z: zA, f, g: grp }); return f; };
   const top = (f, a0, b0, a1, b1, z, cls) => f.push({ cls, n: [0, 0, 1], pts: S([[a0, b0, z + 0.01], [a1, b0, z + 0.01], [a1, b1, z + 0.01], [a0, b1, z + 0.01]]) });
   const front = (f, a0, a1, v, zA, zB, cls) => f.push({ cls, n: [0, 1, 0], pts: S([[a0, v + 0.01, zA], [a1, v + 0.01, zA], [a1, v + 0.01, zB], [a0, v + 0.01, zB]]) });
   const coat = (f, a0, b0, a1, b1, z) => { // along the back: a tabby's stripes, a calico's patches
@@ -2956,6 +3055,11 @@ function catSvg(cat, pose, facing, x, y, asleep, z0 = 0) {
     for (const k of [-1, 1]) box(k * 0.14 - 0.07, 0.55, k * 0.14 + 0.07, 0.95, 0.06, 0.2, 'paw');
     const b = box(-0.24, -0.72, 0.24, 0.55, 0.22, 0.62, 'fur'); coat(b, -0.24, -0.72, 0.24, 0.55, 0.62); front(b, -0.15, 0.15, 0.55, 0.24, 0.56, 'bib');
     head(0, 0.5, 0.4);
+  } else if (pose === 'knead') { // haunches down and chest up, treading with one front paw and then the other
+    box(0.36, -0.62, 0.5, 0.12, 0, 0.14, cat.tail); const b = box(-0.36, -0.6, 0.36, 0.1, 0, 0.6, 'fur'); coat(b, -0.36, -0.6, 0.36, 0.1, 0.6);
+    const c = box(-0.28, 0.02, 0.28, 0.38, 0.12, 0.84, 'fur'); front(c, -0.18, 0.18, 0.38, 0.18, 0.76, 'bib');
+    for (const k of [-1, 1]) { grp = k < 0 ? 'knead-a' : 'knead-b'; box(k * 0.15 - 0.07, 0.38, k * 0.15 + 0.07, 0.56, 0.12, 0.36, 'fur'); box(k * 0.15 - 0.07, 0.38, k * 0.15 + 0.07, 0.58, 0, 0.12, 'paw'); }
+    grp = ''; head(0, 0.3, 0.8);
   } else if (pose === 'belly') { // on its back, paws in the air
     const b = box(-0.4, -0.6, 0.4, 0.42, 0, 0.4, 'fur'); top(b, -0.24, -0.45, 0.24, 0.3, 0.4, 'bib');
     for (const [cu, cv] of [[-0.24, 0.2], [0.24, 0.2], [-0.24, -0.4], [0.24, -0.4]]) box(cu - 0.07, cv - 0.07, cu + 0.07, cv + 0.07, 0.4, 0.72, 'paw');
@@ -2966,7 +3070,7 @@ function catSvg(cat, pose, facing, x, y, asleep, z0 = 0) {
   }
   const turn = { s: (u, v) => u + v, n: (u, v) => -u - v, e: (u, v) => v - u, w: (u, v) => u - v }[facing];
   const key = p => turn(p.u, p.v) + p.z * 1.5; // nearer the eye, and whatever stands on something, last
-  return parts.sort((p, q) => key(p) - key(q)).map(p => renderFaces(p.f, x, y, z0, facing)).join('');
+  return parts.sort((p, q) => key(p) - key(q)).map(p => p.g ? `<g class="${p.g}">${renderFaces(p.f, x, y, z0, facing)}</g>` : renderFaces(p.f, x, y, z0, facing)).join('');
 }
 // What is out with the cats, drawn to the same scale: the bowls, a toy, a cardboard box, a sunny patch of floor, the toilet paper
 const CAT_PLANE = 'matrix(0.866,0.5,-0.866,0.5,0,0)'; // plan units laid flat on the floor
@@ -2991,22 +3095,67 @@ function boxAround(x, y, alongX) {
 // the light through a window lying on the floor, slanting one way in the morning and the other in the afternoon (plan units)
 const sunSvg = (x, y, dir) => { let s = ''; for (const i of [0, 1]) for (const j of [0, 1]) { const x0 = x - 21 + i * 22, y0 = y - 14 + j * 15, x1 = x0 + 20, y1 = y0 + 13, sh = v => (v - y) * 0.45 * dir; s += `<polygon class="cat-sun" points="${f1(x0 + sh(y0))},${f1(y0)} ${f1(x1 + sh(y0))},${f1(y0)} ${f1(x1 + sh(y1))},${f1(y1)} ${f1(x0 + sh(y1))},${f1(y1)}"/>`; } return s; };
 const speedLines = (x, y, z, facing, K) => { const [fx, fy] = FRONT[facing]; let d = ''; for (const [k, dz, off] of [[1.45, 0.3, -0.22], [1.7, 0.5, 0], [1.45, 0.7, 0.22]]) { const sx = x - fx * k * K - fy * off * K, sy = y - fy * k * K + fx * off * K, A = isoP(sx, sy, z + dz * K), B = isoP(sx - fx * 0.75 * K, sy - fy * 0.75 * K, z + dz * K); d += `M${f1(A.X)} ${f1(A.Y)}L${f1(B.X)} ${f1(B.Y)}`; } return `<path class="cat-speed" d="${d}"/>`; };
+// A fly buzzing about (P: where, on the drawing), a bird hopping on the ground, a mug that goes over an edge (drawn where it lands,
+// and sent up to where it starts from), ripples and drops in the water bowl, the robot vacuum a cat rides, and what shows of a cat
+// under a bed: its eyes in the dark beneath it
+const flySvg = P => `<g class="cat-prop cat-fly"><g transform="translate(${f1(P.X)},${f1(P.Y)})"><g class="buzz"><ellipse class="wing" cx="-.9" cy="-.9" rx="1.3" ry=".6"/><ellipse class="wing" cx=".9" cy="-.9" rx="1.3" ry=".6"/><ellipse class="body" rx="1.1" ry=".8"/></g></g></g>`;
+function birdSvg(x, y) {
+  const P = isoP(x, y, 0);
+  return `<g class="cat-prop cat-bird" transform="translate(${f1(P.X)},${f1(P.Y)})"><ellipse class="shade" rx="2.6" ry="1"/><g class="hop"><path class="leg" d="M-.6 -1.5v1.5M.6 -1.5v1.5"/><path class="body" d="M-2 -2.6l-2.8 -1.4l.5 2z"/><ellipse class="body" cy="-2.9" rx="2.6" ry="1.7"/><ellipse class="breast" cx="1" cy="-2.4" rx="1.4" ry="1.1"/><circle class="body" cx="2.2" cy="-4.6" r="1.3"/><path class="beak" d="M3.3 -4.9l1.5 .4l-1.5 .4z"/><circle class="eye" cx="2.6" cy="-4.9" r=".3"/></g></g>`;
+}
+function mugSvg(m) {
+  const P0 = isoP(m.sx, m.sy, m.sz), P1 = isoP(m.lx, m.ly, 0);
+  return `<g class="cat-prop cat-fall" style="--dx:${f1(P0.X - P1.X)}px;--dy:${f1(P0.Y - P1.Y)}px">${isoBox(m.lx - 1.8, m.ly - 1.8, m.lx + 1.8, m.ly + 1.8, 4, 'cat-mug')}</g>`;
+}
+function splashSvg(x, y) {
+  const P = isoP(x, y, 2.7);
+  return `<g class="cat-prop cat-splash" transform="translate(${f1(P.X)},${f1(P.Y)})"><ellipse class="ring" rx="4.4" ry="2.5"/><ellipse class="ring" rx="4.4" ry="2.5"/>${[[-4, 0], [1, -0.4], [5, -0.75]].map(([jx, o]) => `<circle class="drop" r=".7" style="--jx:${jx}px;--o:${o}s"/>`).join('')}</g>`;
+}
+const RIDE_H = 4; // how high a robot vacuum stands, for the cat on it
+function vacSvg(x, y) {
+  const r = 7.5, P = isoP(x, y, RIDE_H), Q = isoP(x, y, 0), rx = r * 1.2247, ry = r * 0.7071; // a circle on the plan is this ellipse on the drawing
+  return `<g class="cat-prop cat-vac"><ellipse class="shade" cx="${f1(Q.X)}" cy="${f1(Q.Y + 0.6)}" rx="${f1(rx + 1)}" ry="${f1(ry + 0.6)}"/><path class="side" d="M${f1(P.X - rx)} ${f1(P.Y)}L${f1(Q.X - rx)} ${f1(Q.Y)}A${f1(rx)} ${f1(ry)} 0 0 0 ${f1(Q.X + rx)} ${f1(Q.Y)}L${f1(P.X + rx)} ${f1(P.Y)}Z"/><ellipse class="top" cx="${f1(P.X)}" cy="${f1(P.Y)}" rx="${f1(rx)}" ry="${f1(ry)}"/><circle class="led" cx="${f1(P.X + rx * 0.45)}" cy="${f1(P.Y + ry * 0.35)}" r=".9"/></g>`;
+}
+function peekSvg(c) {
+  const { x, y } = c, s = c.facing === 's', q = (u, z) => s ? isoP(x + u, y + 0.4, z) : isoP(x + 0.4, y + u, z), eye = u => { const P = q(u, 2.5); return `<ellipse class="eye" cx="${f1(P.X)}" cy="${f1(P.Y)}" rx="1.05" ry=".85"/>`; };
+  return `<polygon class="gap" points="${isoPts([q(-8, 0.4), q(8, 0.4), q(8, 4.6), q(-8, 4.6)])}"/>${eye(-1.9)}${eye(1.9)}`;
+}
 // One placed cat onto the drawing: its shadow, props and any sunny patch on the floor (flat), the cat and what stands with it among
-// the things (ents, by depth: on top of something, just after that thing). Its z's, heart or speed lines go with it.
+// the things (ents, by depth: on top of something, just after that thing). Its z's, heart or speed lines go with it. What moves is
+// set going from the clock (--age, seconds into the day), so everyone sees it in step and a redraw picks it up where it was.
 function catDraw(c, out) {
   const { cat, x, y, z } = c, K = SCALE * 1.2 * cat.size, t = Date.now() / 1000, flat = s => out.flat.push(`<g transform="${CAT_PLANE}">${s}</g>`);
+  const age = `--age:${(-(t % 86400)).toFixed(2)}s`, timed = s => `<g style="${age}">${s}</g>`, pet = cat.pet;
+  const open = cls => `<g class="cat${pet ? ' pet' : ''}${cls}"${pet ? ` data-asset="${pet.id}"` : ''} style="--fur:${cat.fur};--mark:${cat.mark};--mark2:${cat.mark2};--bib:${cat.bib};--paw:${cat.paw};--eye:${cat.eye};${age}">`;
+  if (c.pose === 'peek') { // under something: the eyes in the dark beneath it, and the tail out along the floor
+    const [nx, ny] = FRONT[c.facing], at = (u, n) => `${f1(x + ny * u + nx * n)} ${f1(y + nx * u + ny * n)}`;
+    out.flat.push(`<g transform="${CAT_PLANE}" class="cat-tailout ${cat.tail || 'fur'}" style="--fur:${cat.fur};--mark:${cat.mark};--mark2:${cat.mark2}"><path d="M${at(6, -2)}Q${at(13, 4)} ${at(9, 9)}"/></g>`);
+    out.ents.push({ d: x + y + 0.5, k: 1.3, html: `${open(' cat-peek')}${peekSvg(c)}</g>` });
+    return;
+  }
   if (c.sun) flat(sunSvg(x, y, c.sun));
   if (!z) flat(`<ellipse class="cat-shadow" cx="${f1(x)}" cy="${f1(y)}" rx="${f1(SCALE * cat.size)}" ry="${f1(SCALE * cat.size)}"/>`);
+  if (c.spin) flat(`<circle class="cat-swirl" cx="${f1(x)}" cy="${f1(y)}" r="${f1(K * 1.05)}" style="${age}"/>`);
   if (c.tp) { const p = c.tp; flat(`<path class="cat-tp" d="M${f1(p.rx)} ${f1(p.ry)}Q${f1(p.cx)} ${f1(p.cy)} ${f1(x)} ${f1(y)}T${f1(p.ex)} ${f1(p.ey)}"/>`); const R = isoP(p.rx, p.ry, 3); out.ents.push({ d: p.rx + p.ry, k: 0.7, html: `<g class="cat-prop cat-roll"><circle cx="${f1(R.X)}" cy="${f1(R.Y)}" r="3.2"/><circle class="hole" cx="${f1(R.X)}" cy="${f1(R.Y)}" r="1.1"/></g>` }); }
   let signs = '';
   if (c.zz) { const P = isoP(x, y, z + K * 1.05); signs += `<g class="cat-zz">${[0, 1, 2].map(i => `<text x="${f1(P.X + 5)}" y="${f1(P.Y)}" style="animation-delay:${f1(-((t + i * 1.3) % 3.9))}s">z</text>`).join('')}</g>`; }
   if (c.heart) { const P = isoP(x, y, z + K * 1.75); signs += `<text class="cat-heart" x="${f1(P.X)}" y="${f1(P.Y)}" style="animation-delay:${f1(-(t % 2.6))}s">♥</text>`; }
   if (c.speed) signs += speedLines(x, y, z, c.facing, K);
   const ring = z ? `<polygon class="cat-shadow" points="${isoPts(Array.from({ length: 12 }, (_, i) => isoP(x + SCALE * cat.size * Math.cos(i * Math.PI / 6), y + SCALE * cat.size * Math.sin(i * Math.PI / 6), z + 0.3)))}"/>` : '';
-  const pet = cat.pet, d = c.on ? c.on.x + c.on.y : x + y, k = c.on ? 1.2 : 0.8;
+  const d = c.depth ?? (c.on ? c.on.x + c.on.y : x + y), k = c.on || c.depth ? 1.2 : 0.8;
   if (c.box) { const [far, near] = boxAround(x, y, c.facing === 'e' || c.facing === 'w'); out.ents.push({ d, k: k - 0.01, html: far }, { d, k: k + 0.01, html: near }); }
-  out.ents.push({ d, k, html: `<g class="cat${pet ? ' pet' : ''}"${pet ? ` data-asset="${pet.id}"` : ''} style="--fur:${cat.fur};--mark:${cat.mark};--mark2:${cat.mark2};--bib:${cat.bib};--paw:${cat.paw};--eye:${cat.eye}">${ring}${catSvg(cat, c.pose, c.facing, x, y, c.shut, z)}${signs}</g>` });
+  // chasing its tail: drawn facing each way in turn, a quarter of a turn every 0.3 s; rolling rocks it; a slow blink closes its eyes
+  let body = c.spin ? ['s', 'w', 'n', 'e'].map((f, i) => `<g class="cat-spin" style="animation-delay:${(-(((t - i * 0.3) % 1.2 + 1.2) % 1.2)).toFixed(2)}s">${catSvg(cat, c.pose, f, x, y, c.shut, z)}</g>`).join('') : catSvg(cat, c.pose, c.facing, x, y, c.shut, z);
+  if (c.roll) body = `<g class="cat-rolling">${body}</g>`;
+  if (c.blink) body = `<g class="cat-blink">${body}</g>`;
+  const html = `${open('')}${ring}${body}${signs}</g>`;
+  if (c.ride) { const P = isoP(x, y, 0), R = isoP(c.ride.x, c.ride.y, 0); out.ents.push({ d, k, html: `<g class="cat-ride" style="--rx:${f1(R.X - P.X)}px;--ry:${f1(R.Y - P.Y)}px;${age}">${vacSvg(x, y)}${html}</g>` }); }
+  else out.ents.push({ d, k, html });
   if (c.toy) out.ents.push({ d: c.toy.x + c.toy.y, k: 0.7, html: toySvg(c.toy.kind, c.toy.x, c.toy.y) });
+  if (c.fly) { const [fx, fy] = FRONT[c.facing], P = isoP(x + fx * 0.8 * K, y + fy * 0.8 * K, z + (c.pose === 'rear' ? 2 : 1.7) * K); out.ents.push({ d, k: k + 0.02, html: timed(flySvg(P)) }); }
+  if (c.bird) out.ents.push({ d: c.bird.x + c.bird.y, k: 0.7, html: timed(birdSvg(c.bird.x, c.bird.y)) });
+  if (c.knock) out.ents.push({ d: c.knock.lx + c.knock.ly, k: 0.7, html: timed(mugSvg(c.knock)) });
+  if (c.splash) out.ents.push({ d: c.splash.x + c.splash.y, k: 0.65, html: timed(splashSvg(c.splash.x, c.splash.y)) });
 }
 // The cats on the floor being drawn (rooms: its indoor rooms), with their bowls; a cat on another floor just now is not drawn
 let catShown = ''; // what the cats were doing when a page last showed them (catTick)

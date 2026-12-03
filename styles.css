@@ -799,7 +799,52 @@ a.tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 @keyframes cat-heart { 0%, 100% { opacity: .55; transform: translateY(0) scale(.9); } 50% { opacity: 1; transform: translateY(-3px) scale(1.1); } }
 .cat-speed { fill: none; stroke: rgba(255,255,255,.75); stroke-width: 1.3; stroke-linecap: round; animation: cat-speed .45s steps(2) infinite; }
 @keyframes cat-speed { 50% { opacity: .35; } }
-@media (prefers-reduced-motion: reduce) { .cat-zz text, .cat-heart, .cat-speed { animation: none; } .cat-zz text { opacity: .8; } .cat-zz text + text { display: none; } }
+/* what moves with the newer goings-on, set going from --age (seconds into the day, from the clock) so everyone sees it in step:
+   kneading paws, a tail chase (the cat drawn each way round in turn, over a turning ring), rolling, a slow blink, eyes under the bed,
+   a fly, a bird hopping outside, a mug going over the edge, the water bowl splashing, and the ride on the robot vacuum */
+.cat-swirl, .cat-tailout, .cat-fly, .cat-bird, .cat-fall, .cat-splash, .cat-vac { pointer-events: none; }
+.cat .knead-a, .cat .knead-b { animation: cat-knead .9s ease-in-out infinite; animation-delay: var(--age); }
+.cat .knead-b { animation-delay: calc(var(--age) - .45s); }
+@keyframes cat-knead { 50% { transform: translateY(-1.6px); } }
+.cat-spin { animation: cat-spin 1.2s step-end infinite; }
+@keyframes cat-spin { 0% { opacity: 1; } 25%, 100% { opacity: 0; } }
+.cat-swirl { fill: none; stroke: rgba(255,255,255,.5); stroke-width: 1.1; stroke-dasharray: 5 7; transform-box: fill-box; transform-origin: center; animation: cat-swirl 1.2s linear infinite; animation-delay: var(--age); }
+@keyframes cat-swirl { to { transform: rotate(360deg); } }
+.cat-rolling { transform-box: fill-box; transform-origin: 50% 75%; animation: cat-rolling 1.8s ease-in-out infinite alternate; animation-delay: var(--age); }
+@keyframes cat-rolling { from { transform: rotate(-11deg); } to { transform: rotate(11deg); } }
+.cat-blink .eye { transform-box: fill-box; transform-origin: center; animation: cat-blink 5s ease-in-out infinite; animation-delay: var(--age); }
+@keyframes cat-blink { 0%, 30%, 76%, 100% { transform: scaleY(1); } 44%, 62% { transform: scaleY(.12); } }
+.cat-peek .gap { fill: rgba(6,12,24,.82); stroke: none; }
+.cat-peek .eye { stroke: none; transform-box: fill-box; transform-origin: center; animation: cat-peek 4.2s infinite; animation-delay: var(--age); }
+@keyframes cat-peek { 0%, 86%, 100% { transform: scaleY(1); } 91% { transform: scaleY(.1); } }
+.cat-tailout path { fill: none; stroke: var(--fur); stroke-width: 2.6; stroke-linecap: round; }
+.cat-tailout.mark path { stroke: var(--mark); } .cat-tailout.mark2 path { stroke: var(--mark2); }
+.cat-fly .body { fill: #1d2129; } .cat-fly .wing { fill: rgba(225,238,255,.8); animation: cat-wing .1s steps(2) infinite; }
+.cat-fly .buzz { animation: cat-buzz 2.2s linear infinite; animation-delay: var(--age); }
+@keyframes cat-wing { 50% { opacity: .25; } }
+@keyframes cat-buzz { 0%, 100% { transform: translate(0, 0); } 20% { transform: translate(5px, -3px); } 40% { transform: translate(2px, -7px); } 60% { transform: translate(-4px, -5px); } 80% { transform: translate(-5px, -1px); } }
+.cat-bird .shade { fill: rgba(8,20,40,.25); } .cat-bird .body { fill: #7a5a40; } .cat-bird .breast { fill: #d9733f; } .cat-bird .beak { fill: #e8b04a; } .cat-bird .eye { fill: #111; }
+.cat-bird .leg { fill: none; stroke: #5b3d22; stroke-width: .45; }
+.cat-bird .hop { animation: cat-hop 3s ease-in-out infinite; animation-delay: var(--age); }
+@keyframes cat-hop { 0%, 50%, 100% { transform: translate(0, 0); } 58% { transform: translate(1.5px, -3px); } 66%, 80% { transform: translate(3px, 0); } 88% { transform: translate(1.5px, -2.5px); } 96% { transform: translate(0, 0); } }
+.box.cat-mug .ft { fill: #f1f4f8; } .box.cat-mug .fx { fill: #5f8fc9; } .box.cat-mug .fy { fill: #4c78ad; } .box.cat-mug polygon { stroke: rgba(11,26,46,.35); stroke-width: .3; }
+.cat-fall { animation: cat-fall 3.4s infinite; animation-delay: var(--age); }
+@keyframes cat-fall { 0%, 34% { transform: translate(var(--dx), var(--dy)); opacity: 1; animation-timing-function: ease-in; } 52%, 86% { transform: translate(0, 0); opacity: 1; } 100% { transform: translate(0, 0); opacity: 0; } }
+.cat-splash .ring { fill: none; stroke: #e2f4ff; stroke-width: .6; transform-box: fill-box; transform-origin: center; animation: cat-ripple 1.3s ease-out infinite; animation-delay: var(--age); }
+.cat-splash .ring + .ring { animation-delay: calc(var(--age) - .65s); }
+@keyframes cat-ripple { 0% { transform: scale(.25); opacity: .9; } 100% { transform: scale(1); opacity: 0; } }
+.cat-splash .drop { fill: #9fd3f5; animation: cat-drop 1.1s ease-out infinite; animation-delay: calc(var(--age) + var(--o)); }
+@keyframes cat-drop { 0% { transform: translate(0, 0); opacity: 0; } 15% { opacity: 1; } 50% { transform: translate(calc(var(--jx) * .6), -6px); } 100% { transform: translate(var(--jx), 1px); opacity: 0; } }
+.cat-ride { animation: cat-ride 16s ease-in-out infinite alternate; animation-delay: var(--age); }
+@keyframes cat-ride { 0%, 6% { transform: translate(0, 0); } 94%, 100% { transform: translate(var(--rx), var(--ry)); } }
+.cat-vac .shade { fill: rgba(8,20,40,.22); } .cat-vac .side { fill: #2a2f37; } .cat-vac .top { fill: #3b414b; stroke: rgba(255,255,255,.14); stroke-width: .5; }
+.cat-vac .led { fill: #6fd3ff; animation: cat-led 1.6s ease-in-out infinite; }
+@keyframes cat-led { 50% { opacity: .3; } }
+@media (prefers-reduced-motion: reduce) {
+  .cat-zz text, .cat-heart, .cat-speed { animation: none; } .cat-zz text { opacity: .8; } .cat-zz text + text { display: none; }
+  .cat .knead-a, .cat .knead-b, .cat-spin, .cat-swirl, .cat-rolling, .cat-blink .eye, .cat-peek .eye, .cat-fly .buzz, .cat-fly .wing, .cat-bird .hop, .cat-fall, .cat-splash .ring, .cat-ride, .cat-vac .led { animation: none; }
+  .cat-spin ~ .cat-spin, .cat-splash .drop { display: none; }
+}
 .tip-line.cat-doing { color: var(--ink); font-style: italic; }
 .door .hit { fill: transparent; cursor: pointer; }
 .map-wrap.edit .door:hover .sill { stroke: var(--bp-over); }
