@@ -1280,7 +1280,8 @@ function assetDetail(id) {
   const room = assetRoom(a); const host = a.parent ? store.assets[a.parent] : null; const inside = parts(id); const carrier = hostOf(a); const carrierRoom = carrier && assetRoom(carrier);
   const props = [['Area', chip(a.area)], ['Installed in', host ? `<a href="#/assets/${host.id}">${esc(host.name)}</a>` : ''], ['Type', esc(a.type)], ['Make / model', esc(a.make)], ['Year', esc(a.year)], ['Color', isCar(a) ? esc(a.color) : ''], ['Purchased', fmtDate(a.purchased)], ['Age', (() => { const age = ageOf(a), lf = lifespan(a); return age ? `${ageText(age)} · ${esc(age.since)}${lf ? `${lifeBar(lf)}<span class="sub">${esc(lf.text)}</span>` : ''}` : ''; })()], ['Contact', esc(a.contact)], ['Manual', a.manual ? `<a href="${esc(a.manual)}" target="_blank" rel="noopener">${/\.pdf(\?|$)/i.test(a.manual) ? 'PDF' : 'open'} ↗</a>` : ''], ['On map', isPet(a) ? '' : a.map && (room || a.map.x != null) ? `<a href="#/map" data-action="map-goto" data-floor="${esc(a.map.floor)}" data-focus="${esc(room ? roomKey(room) : '')}">${esc(room ? room.name : floorName(a.map.floor))}</a>` : carrier ? `<a href="#/map" data-action="map-goto" data-floor="${esc(carrier.map.floor)}" data-focus="${esc(carrierRoom ? roomKey(carrierRoom) : '')}">with ${esc(carrier.name)}${carrierRoom ? ` in ${esc(carrierRoom.name)}` : ''}</a>` : btn('Place on map', 'map-place', `data-id="${id}"`, 'btn small')], ['Spent', spent ? money(spent) : '']].filter(([, v]) => v);
   const car = isCar(a), pet = isPet(a);
-  if (pet) props.splice(0, props.length, ...[['Area', chip(a.area)], ['Species', esc(a.type)], ['Breed', esc(a.make)], ['Coat', esc(a.coat)], ['Sex', esc(a.sex)], ['Age', (() => { const age = ageOf(a); return age ? `${ageText(age)} · ${esc(age.since)}` : ''; })()], ['Weight', esc(a.weight)], ['Microchip', esc(a.chip)], ['Vet', esc(a.contact)], ['Vet bills', spent ? money(spent) : '']].filter(([, v]) => v));
+  const doing = pet && COATS[a.coat] && mapData().rooms.length ? (catShown = catSig(catScene()), catDoing(a.id)) : null; // what it is up to on the map, which a click shows
+  if (pet) props.splice(0, props.length, ...[['Area', chip(a.area)], ['Right now', doing ? `<a href="#/map" data-action="map-goto" data-floor="${esc(doing.floor)}" data-focus="${esc(doing.room ? roomKey(doing.room) : '')}">${esc(doing.text)}</a>` : ''], ['Species', esc(a.type)], ['Breed', esc(a.make)], ['Coat', esc(a.coat)], ['Sex', esc(a.sex)], ['Age', (() => { const age = ageOf(a); return age ? `${ageText(age)} · ${esc(age.since)}` : ''; })()], ['Weight', esc(a.weight)], ['Microchip', esc(a.chip)], ['Vet', esc(a.contact)], ['Vet bills', spent ? money(spent) : '']].filter(([, v]) => v));
   // Status first on each row's sub line (rows wrap), so on a phone the task name keeps the width and the status is never cut off.
   const schedHtml = `<div class="section"><h2>${car ? 'Service intervals' : pet ? 'Care schedule' : 'Schedule'}</h2>
           <div class="card">${sched.length ? `<ul class="rows wrap intervals">${sched.map(s => { const [lbl, cls] = dueText(s); return `<li><a class="t" href="#/schedule/${s.id}">${esc(s.task)}<span class="sub"><span class="${cls}">${esc(lbl)}</span> · ${onPart(s) ? `${esc(assetName(s.asset))} · ` : ''}${esc(intervalText(s))}${s.lastDone ? ` · last ${fmtDate(s.lastDone)}` : ''}${s.lastMiles != null && s.lastMiles !== '' ? ` at ${miles(s.lastMiles)} mi` : ''}</span>${intervalBar(s)}</a>${doneBtn(s)}</li>`; }).join('')}</ul>` : `<div class="empty">${pet ? 'Nothing scheduled: add the yearly check-up, vaccines, flea and tick treatment.' : 'Nothing scheduled for this.'}</div>`}</div></div>`;
@@ -2077,7 +2078,7 @@ function assetStatusDeep(id) {
   const walk = pid => { for (const c of parts(pid)) { if (seen.has(c.id)) continue; seen.add(c.id); worst.parts.push(c); const st = assetStatus(c.id); if (WORST.indexOf(st.cls) < WORST.indexOf(worst.cls)) worst = { ...worst, ...st, from: c, parts: worst.parts }; walk(c.id); } };
   walk(id); if (worst.from) worst.label = `${worst.from.name}: ${worst.label}`; return worst;
 }
-const ICONS = [[/furnace|heat pump|boiler|hvac/i, '🔥'], [/water heater/i, '🚿'], [/wheel|tire|tyre/i, '🛞'], [/bulb/i, '💡'], [/\bpc\b|computer|desktop|laptop|\bmonitor\b/i, '🖥️'], [/cooler|\bfans?\b/i, '🌀'], [/graphics card|\bgpu\b|(?<!food )processor|\bcpu\b|motherboard|memory|\bram\b|\bssd\b|nvme|hard drive|power supply|\bpsu\b/i, '💾'], [/head unit|\bstereo\b|\bradio\b/i, '📻'], [/\bcars?\b|truck|suv|wagon|sedan|subaru|toyota|honda|ford|jeep|tesla/i, '🚗'], [/mower|tractor/i, '🚜'], [/fridge|refrigerator|freezer/i, '🧊'], [/(?<!dish)washer|dryer|laundry/i, '🧺'], [/dishwasher/i, '🍽️'], [/range|oven|stove|cooktop/i, '🍳'], [/air cond|\bac\b|mini.?split/i, '❄️'], [/sprinkler|irrigation|hose/i, '💦'], [/roof|chimney/i, '🏠'], [/gutter/i, '🌧️'], [/panel|electric|breaker/i, '⚡'], [/garage door/i, '🚪'], [/sump|pump|\bwell\b|septic/i, '💧'], [/generator|battery|solar/i, '🔋'], [/tree|garden|lawn/i, '🌳'], [/bike|bicycle/i, '🚲'], [/smoke|detector|alarm/i, '🚨'], [/window|skylight/i, '🪟'], [/deck|fence|\bshed\b/i, '🪵'], [/entertainment center|media console|tv stand|tv cabinet|credenza|sideboard/i, '🗄️'], [/\btv\b|television|oled|qled/i, '📺'], [/receiver|amplifier|soundbar|speaker|stereo|subwoofer/i, '🔊'], [/router|wifi|network|modem/i, '📡'], [/thermostat/i, '🌡️'], [/fireplace|wood stove/i, '🪵'], [/hot tub|\bspa\b|\bpool\b/i, '🛁'], [/grill|bbq|smoker/i, '🍖'], [/spice/i, '🧂'], [/supplies|spares?|\bbins?\b|storage/i, '📦']];
+const ICONS = [[/(garden|flower|raised) bed|planter/i, '🌱'], [/\b(bed|mattress)\b/i, '🛏️'], [/couch|sofa|sectional|loveseat|settee/i, '🛋️'], [/furnace|heat pump|boiler|hvac/i, '🔥'], [/water heater/i, '🚿'], [/wheel|tire|tyre/i, '🛞'], [/bulb/i, '💡'], [/\bpc\b|computer|desktop|laptop|\bmonitor\b/i, '🖥️'], [/cooler|\bfans?\b/i, '🌀'], [/graphics card|\bgpu\b|(?<!food )processor|\bcpu\b|motherboard|memory|\bram\b|\bssd\b|nvme|hard drive|power supply|\bpsu\b/i, '💾'], [/head unit|\bstereo\b|\bradio\b/i, '📻'], [/\bcars?\b|truck|suv|wagon|sedan|subaru|toyota|honda|ford|jeep|tesla/i, '🚗'], [/mower|tractor/i, '🚜'], [/fridge|refrigerator|freezer/i, '🧊'], [/(?<!dish)washer|dryer|laundry/i, '🧺'], [/dishwasher/i, '🍽️'], [/range|oven|stove|cooktop/i, '🍳'], [/air cond|\bac\b|mini.?split/i, '❄️'], [/sprinkler|irrigation|hose/i, '💦'], [/roof|chimney/i, '🏠'], [/gutter/i, '🌧️'], [/panel|electric|breaker/i, '⚡'], [/garage door/i, '🚪'], [/sump|pump|\bwell\b|septic/i, '💧'], [/generator|battery|solar/i, '🔋'], [/tree|garden|lawn/i, '🌳'], [/bike|bicycle/i, '🚲'], [/smoke|detector|alarm/i, '🚨'], [/window|skylight/i, '🪟'], [/deck|fence|\bshed\b/i, '🪵'], [/entertainment center|media console|tv stand|tv cabinet|credenza|sideboard/i, '🗄️'], [/\btv\b|television|oled|qled/i, '📺'], [/receiver|amplifier|soundbar|speaker|stereo|subwoofer/i, '🔊'], [/router|wifi|network|modem/i, '📡'], [/thermostat/i, '🌡️'], [/fireplace|wood stove/i, '🪵'], [/hot tub|\bspa\b|\bpool\b/i, '🛁'], [/grill|bbq|smoker/i, '🍖'], [/spice/i, '🧂'], [/supplies|spares?|\bbins?\b|storage/i, '📦']];
 // A car's paint, from the first colour word its Color field knows ("Crystal White Pearl" is white, "Desert Khaki" khaki) or a #rrggbb
 // in it; with none, the drawing's own grey-blue. Hues come before pearl and metallic, which only say white or silver on their own.
 const PAINTS = [[/black|ebony|onyx/i, '#30353c'], [/white|ivory/i, '#eef0ec'], [/khaki|tan|beige|sand|desert|champagne/i, '#ada78c'], [/silver/i, '#c2c8ce'], [/gr[ae]y|graphite|charcoal|gunmetal|magnetite/i, '#737a82'],
@@ -2112,6 +2113,14 @@ const FRIDGE_H = 5.8; // a shelf unit stands as tall as the fridge beside it
 const SHAPES = [
   [/crosstrek|outback|forester|suv|wagon|truck|jeep|4runner|pickup|minivan|van\b/i, { kind: 'car', w: 6, d: 15, h: 5.4, tall: true }],
   [/\bcar\b|sedan|subaru|toyota|honda|ford|tesla|legacy|civic|accord|camry|coupe|hatchback/i, { kind: 'car', w: 6, d: 15.5, h: 4.7 }],
+  [/(garden|flower|raised|pet|dog|cat) bed|planter/i, { kind: 'box', w: 2.5, d: 2.5, h: 1 }], // no bed to sleep in
+  [/\b(cal(ifornia)? )?king\b.*\b(bed|mattress)\b/i, { kind: 'bed', w: 6.6, d: 7.1, h: 3.8 }],
+  [/\b(twin|single|bunk)\b.*\b(bed|mattress)\b/i, { kind: 'bed', w: 3.5, d: 6.7, h: 3.2 }],
+  [/\b(full|double)\b.*\b(bed|mattress)\b/i, { kind: 'bed', w: 4.7, d: 6.7, h: 3.4 }],
+  [/\b(bed|mattress|bed frame)\b/i, { kind: 'bed', w: 5.3, d: 7, h: 3.6 }], // a queen
+  [/sectional|l-?shaped|corner (couch|sofa)/i, { kind: 'sectional', w: 9.5, d: 7, h: 2.8 }],
+  [/loveseat|love seat/i, { kind: 'couch', w: 5.2, d: 3.1, h: 2.8 }],
+  [/couch|sofa|settee/i, { kind: 'couch', w: 7.2, d: 3.1, h: 2.8 }],
   [/entertainment center|media console|tv stand|tv cabinet|credenza|sideboard/i, { kind: 'console', w: 6, d: 1.7, h: 2 }],
   [/\btv\b|television|oled|qled/i, { kind: 'tv', w: 4.8, d: 0.9, h: 2.9 }],
   [/receiver|amplifier|soundbar|console|player/i, { kind: 'box', w: 1.5, d: 1.3, h: 0.6 }],
@@ -2134,7 +2143,7 @@ function assetShape(a, room = null) {
   if (!sh) sh = isCar(a) ? SHAPES[1][1] : { kind: 'box', w: 2.2, d: 2.2, h: 2.4 };
   // facing: the way the nose points (n = toward the back of the map, s = toward the viewer, e, w); parked outdoors a car faces the house
   const facing = (a.map && a.map.facing) || (room && room.kind === 'outdoor' ? 'n' : 's'); const across = facing === 'e' || facing === 'w';
-  return { ...sh, w: ft(across ? sh.d : sh.w), d: ft(across ? sh.w : sh.d), h: ft(sh.h), facing, icon: assetIcon(a) };
+  return { ...sh, w: ft(across ? sh.d : sh.w), d: ft(across ? sh.w : sh.d), h: ft(sh.h), facing, icon: assetIcon(a), left: sh.kind === 'sectional' && /\bleft\b|\blaf\b/i.test(t) };
 }
 // Turning a component on the map (edit mode: the turn handle, R and Shift+R, the selected thing's card). Only components turn: a
 // room piece is a rectangle whose corner handle already swaps its width and depth, and turning one would pull it off its doors and
@@ -2539,7 +2548,7 @@ function isoSvg(rooms, doors, placed, bgData, summary = new Map(), opts = {}) {
     p.up = claim([40, 68, 96, 124, 152, 180], up => { const T = isoP(p.x, p.y, p.z0 + top + up); return { x0: T.X - 10, x1: T.X - 10 + w, y0: T.Y - 12, y1: T.Y + 12 }; });
   }
   for (const p of placed) { const m = isoObject(p, ed); ents.push({ d: p.x + p.y, k: 1, html: m.body }); if (!opts.mini) labels.push(m.callout); }
-  if (!ed) for (const c of catsOn(indoor, placed)) { flat.push(`<g transform="matrix(0.866,0.5,-0.866,0.5,0,0)">${c.shadow}</g>`); ents.push({ d: c.d, k: 0.8, html: c.html }); }
+  if (!ed) { const cats = catsOn(indoor); flat.push(...cats.flat); ents.push(...cats.ents); }
   ents.sort((p, q) => p.d - q.d || p.k - q.k);
   // editing: over everything, a resize handle at the selected room piece's front corner (the one nearest the viewer, as Plan's sits
   // at the bottom right; one per piece would crowd a small drawing) and the selected component's turn handle under its pad's front corner; scratch takes the shapes drawn while
@@ -2576,18 +2585,321 @@ function isoDoor(d, wall, edit = false) {
   const leaf = h ? isoBox(d.x - hw, d.y - 1.5, d.x + hw, d.y + 1.5, H, 'leaf') : isoBox(d.x - 1.5, d.y - hw, d.x + 1.5, d.y + hw, H, 'leaf');
   return { floor, leaf: `<g class="door iso" data-door="${d.id}">${leaf}</g>`, depth: d.x + d.y };
 }
-// The cats: every pet (an asset in area Pets) with a coat chosen walks the map, and a click on it opens its card. Until one has a
-// coat, the three house cats stand in, unnamed. Each settles somewhere new every quarter hour or so (its own period, so they do not
-// all get up at once). Where, which way round and how it lies come off the clock, so everyone looking at the same time sees the same.
-const CAT_EVERY = [13, 19, 29, 17, 23];
-const CATS = ['Brown tabby, long hair', 'Calico', 'Tuxedo'].map((c, i) => ({ ...COATS[c], key: i * 7919, every: CAT_EVERY[i] }));
-const catHash = s => { let h = 0; for (const ch of String(s)) h = Math.imul(h, 31) + ch.charCodeAt(0) | 0; return h; };
-const mapCats = () => { const pets = list('assets').filter(a => isPet(a) && COATS[a.coat]).sort(by('id')); return pets.length ? pets.map((a, i) => ({ ...COATS[a.coat], pet: a, key: catHash(a.id), every: CAT_EVERY[i % CAT_EVERY.length] })) : CATS; };
-const CAT_POSES = ['sit', 'loaf', 'sprawl', 'curl'];
+// ---------------------------------------------------------------- the cats
+// Every pet (an asset in area Pets) with a coat chosen lives on the map, and a click on it opens its card; until one has a coat, the
+// three house cats stand in, unnamed. Nothing a cat does is stored: it all comes off the clock and the house as drawn, so everyone
+// looking at the same moment sees the same cats doing the same things. Each cat's own time is dealt in spells (a nap, a drink, a
+// game, some mischief), likelier or not by the hour on the household's clock (Pacific, as the connector's "today"); breakfast and
+// dinner bring them all to their bowls; and now and then two of them do something together, which takes both off their own plans
+// while it lasts. Where it happens follows from the house: the bed and the couch, the tops of things, the shut doors, the TV, a
+// patch of sun on the floor, and the bowls along a kitchen wall.
 const catRng = seed => () => { seed = seed + 0x6D2B79F5 | 0; let t = Math.imul(seed ^ seed >>> 15, 1 | seed); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
-// A cat as a small model, in the same frame as a component (u across, v along, the nose at +v), in cat lengths: about 1.4 ft a unit,
+const catHash = s => { let h = 0; for (const ch of String(s)) h = Math.imul(h, 31) + ch.charCodeAt(0) | 0; return h; };
+const CATS = ['Brown tabby, long hair', 'Calico', 'Tuxedo'].map((c, i) => ({ ...COATS[c], key: i * 7919 + 101 }));
+// in id order, each with its own leanings (from its key, so they hold from one look to the next): how much it sleeps, plays, makes trouble
+const mapCats = () => {
+  const pets = list('assets').filter(a => isPet(a) && COATS[a.coat]).sort(by('id'));
+  return (pets.length ? pets.map(a => ({ ...COATS[a.coat], pet: a, name: a.name, key: catHash(a.id) })) : CATS).map((c, i) => { const r = catRng(c.key ^ 0x5bd1e995); return { ...c, i, likes: { sleep: 0.8 + r() * 0.5, play: 0.6 + r() * 0.9, mischief: 0.5 + r() * 1.1 } }; });
+};
+const PT_PARTS = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', hourCycle: 'h23' });
+const ptOffset = t => { const p = {}; for (const x of PT_PARTS.formatToParts(t)) p[x.type] = +x.value; return Math.round((Date.UTC(p.year, p.month - 1, p.day, p.hour % 24, p.minute) - Math.floor(t / 60000) * 60000) / 60000); }; // minutes from UTC: -480, or -420 in summer
+const dayPart = h => h < 5.5 || h >= 23 ? 0 : h < 8 ? 1 : h < 17 ? 2 : h < 20 ? 3 : 4; // night, dawn, day, dusk, evening
+const pickW = (ws, rnd) => { let x = rnd() * ws.reduce((s, w) => s + w, 0); for (let i = 0; i < ws.length; i++) if (ws[i] > 0 && (x -= ws[i]) <= 0) return i; return Math.max(0, ws.findLastIndex(w => w > 0)); };
+// A cat's own spells: what, how likely by the part of the day (night, dawn, day, dusk, evening), and for how many minutes (from, to)
+const CAT_DOINGS = [
+  ['sleep', [10, 2, 6, 2, 4], [25, 80]], ['sunbeam', [0, 0, 4, 0, 0], [20, 50]], ['rest', [2, 3, 3, 3, 3], [8, 25]],
+  ['groom', [1, 2, 2, 2, 2], [3, 8]], ['play', [0.5, 3, 1.5, 3, 2], [3, 8]], ['zoomies', [0.5, 1, 0.3, 1, 0.6], [2, 3]],
+  ['patrol', [1, 2, 2, 2, 2], [2, 6]], ['drink', [1, 1.2, 1.2, 1.2, 1.2], [2, 3]], ['snack', [0.3, 0.4, 0.6, 0.4, 0.6], [2, 4]],
+  ['watch', [0.5, 1, 1, 1, 2.5], [5, 20]], ['box', [0.5, 0.6, 0.8, 0.6, 0.8], [10, 35]], ['stretch', [0.4, 0.8, 0.6, 0.6, 0.6], [2, 2]],
+  ['mischief', [1, 1.2, 1, 1.5, 1.5], [3, 10]]];
+// ...and what two of them do together, the same way (a pile of sleepers may take in a third)
+const CAT_PAIRS = [['pile', [6, 1, 3, 1, 3], [15, 35]], ['groom2', [1, 2, 2, 2, 2], [4, 10]], ['wrestle', [0.3, 2, 1, 2, 1.5], [2, 5]], ['chase', [0.5, 1.5, 0.5, 1.5, 1], [2, 3]], ['boop', [0.5, 1.5, 1.5, 1.5, 1.5], [2, 3]], ['stare', [0.5, 1, 1, 1, 1], [3, 8]]];
+const CAT_MEALS = [[7, 'breakfast'], [17.5, 'dinner']];
+const CAT_DAY = 180, CAT_PAIR = 45; // a cat's spells are dealt afresh every three hours, each cat from its own minute; two may meet once in 45 minutes
+const likeOf = (cat, k) => k === 'sleep' || k === 'sunbeam' ? cat.likes.sleep : k === 'play' || k === 'zoomies' ? cat.likes.play : k === 'mischief' || k === 'box' ? cat.likes.mischief : 1;
+function catSpell(cat, m, hourAt) {
+  const off = ((cat.key % CAT_DAY) + CAT_DAY) % CAT_DAY, a0 = Math.floor((m - off) / CAT_DAY) * CAT_DAY + off, rnd = catRng(a0 * 31 + cat.key);
+  for (let t = a0, prev = ''; ;) {
+    const h = hourAt(t), ws = CAT_DOINGS.map(([k, w]) => k === prev || (k === 'sunbeam' && (h < 9 || h >= 16)) ? 0 : w[dayPart(h)] * likeOf(cat, k));
+    const [what, , [lo, hi]] = CAT_DOINGS[pickW(ws, rnd)], len = Math.round(lo + rnd() * (hi - lo)), seed = rnd() * 2147483647 | 0;
+    if (t + len > m || t + len >= a0 + CAT_DAY) return { what, from: t, to: Math.min(t + len, a0 + CAT_DAY), seed, hour: h };
+    t += len; prev = what;
+  }
+}
+// Breakfast at 7 and dinner at 5:30: each cat eats for 7 to 12 minutes, and most come and wait for it beforehand
+function catMeal(cat, m, hourAt) {
+  const h = hourAt(m);
+  for (const [mh, meal] of CAT_MEALS) {
+    let dm = (h - mh) * 60; if (dm > 720) dm -= 1440; if (dm < -720) dm += 1440;
+    const at = Math.round(m - dm), r = catRng(at * 7 + cat.key), eat = 7 + Math.floor(r() * 6), wait = r() < 0.7 ? 5 + Math.floor(r() * 15) : 0;
+    if (dm >= 0 && dm < eat) return { what: 'eat', meal, from: at, to: at + eat, seed: at ^ cat.key, hour: h };
+    if (dm < 0 && dm >= -wait) return { what: 'wait', meal, from: at - wait, to: at, seed: at ^ cat.key, hour: h };
+  }
+  return null;
+}
+function catPair(cats, m, hourAt) {
+  if (cats.length < 2) return null;
+  const w0 = Math.floor(m / CAT_PAIR) * CAT_PAIR, rnd = catRng(w0 * 7 + 4099);
+  if (rnd() > 0.6) return null;
+  const [what, , [lo, hi]] = CAT_PAIRS[pickW(CAT_PAIRS.map(p => p[1][dayPart(hourAt(w0))]), rnd)];
+  const len = Math.round(lo + rnd() * (hi - lo)), from = w0 + Math.floor(rnd() * (CAT_PAIR - len)), i = Math.floor(rnd() * cats.length); let j = Math.floor(rnd() * (cats.length - 1)); if (j >= i) j++;
+  const who = [cats[i], cats[j]]; if (what === 'pile' && cats.length > 2 && rnd() < 0.35) who.push(cats.find(c => !who.includes(c)));
+  return m >= from && m < from + len ? { what, from, to: from + len, seed: rnd() * 2147483647 | 0, who, hour: hourAt(from) } : null;
+}
+// What every cat is doing at a moment: a meal first, then what it is doing with another, else its own spell
+function catScene(now = Date.now()) {
+  const cats = mapCats(), m = now / 60000, off = ptOffset(now), hourAt = t => (((t + off) / 60) % 24 + 24) % 24;
+  const out = cats.map(cat => ({ cat, ...(catMeal(cat, m, hourAt) || catSpell(cat, m, hourAt)) }));
+  const ev = catPair(cats, m, hourAt);
+  if (ev && ev.who.every(c => !out[c.i].meal)) ev.who.forEach(c => Object.assign(out[c.i], { what: ev.what, from: ev.from, to: ev.to, seed: ev.seed, hour: ev.hour, pair: ev }));
+  return out;
+}
+const catSig = scene => scene.map(o => `${o.what}@${o.from}`).join(' ');
+
+// ---- where it happens: the house as a cat sees it, in plan units
+const ROOMS_LIKE = { bed: /bed ?room|nursery/i, bath: /bath|toilet|powder|\bwc\b|shower/i, hall: /hall|entry|landing|foyer|corridor|stair/i, living: /living|family|\bden\b|lounge|great room/i, kitchen: /kitchen|dining|pantry/i, garage: /garage|workshop|\bshop\b|shed/i, laundry: /laundry|utility|mud ?room/i, closet: /closet|storage|wardrobe/i };
+const roomLike = (r, k) => ROOMS_LIKE[k].test(r.name || '');
+const FRONT = { s: [0, 1], n: [0, -1], e: [1, 0], w: [-1, 0] }; // which way a facing points on the plan
+const OPP = { s: 'n', n: 's', e: 'w', w: 'e' };
+const facingTo = (dx, dy) => Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'e' : 'w') : dy > 0 ? 's' : 'n';
+const WARM = /\bpc\b|computer|desktop|laptop|server|router|modem|console|receiver/i; // what is warm to sit on
+const nounOf = a => { const n = String(a.name || '').trim(); return /\s[A-Z0-9]/.test(n) || /^[A-Z0-9]{2}/.test(n) ? n : n.charAt(0).toLowerCase() + n.slice(1); }; // "Queen bed" is "the queen bed"; "Desktop PC" keeps its capitals
+const planBox = (b, p) => { const t = UV_TURN[p.shape.facing] || UV_TURN.s, [ax, ay] = t(b.u0, b.v0), [bx, by] = t(b.u1, b.v1); return { x0: p.x + Math.min(ax, bx), x1: p.x + Math.max(ax, bx), y0: p.y + Math.min(ay, by), y1: p.y + Math.max(ay, by), z0: b.z0, z1: b.z1 }; };
+const planPt = (p, u, v) => { const [dx, dy] = (UV_TURN[p.shape.facing] || UV_TURN.s)(u, v); return [p.x + dx, p.y + dy]; };
+// The tops a cat can settle on, each with the parts of the thing that could stand between a cat there and the eye: a bed's covers
+// and pillows, a couch's seat, back and arms, a TV stand's strip in front of the TV, and the top of anything waist to head high
+function perchOf(p) {
+  const { kind, h } = p.shape, [W, D] = modelWD(p.shape), g = { p, kind, noun: nounOf(p.a), surfaces: [], blocks: [] };
+  if (kind === 'bed' || kind === 'couch' || kind === 'sectional') { for (const b of furnBoxes(p.shape)) { const pb = planBox(b, p); g.blocks.push(pb); if (b.perch) g.surfaces.push({ ...pb, z: b.z1, type: b.perch }); } return g; }
+  if (!['washer', 'dryer', 'fridge', 'range', 'console', 'box', 'bin'].includes(kind) || Math.min(W, D) < ft(1.5) || h < ft(1.2) || h > ft(6.5)) return null;
+  g.tv = kind === 'console' && parts(p.a.id).some(c => assetShape(c).kind === 'tv');
+  if (g.tv) { const tw = Math.min(W * 0.9, ft(4.8)); g.blocks.push(planBox({ u0: -tw / 2, v0: -ft(0.45), u1: tw / 2, v1: ft(0.2), z0: h, z1: h + ft(3.15) }, p)); g.surfaces.push({ ...planBox({ u0: -W / 2 + 3, v0: ft(0.25), u1: W / 2 - 3, v1: D / 2 - 1, z0: 0, z1: h }, p), z: h, type: 'tv' }); }
+  else g.surfaces.push({ x0: p.x - p.shape.w / 2 + 2, x1: p.x + p.shape.w / 2 - 2, y0: p.y - p.shape.d / 2 + 2, y1: p.y + p.shape.d / 2 - 2, z: h, type: 'top' });
+  return g;
+}
+// Would a part of what a cat is on stand between it and the eye (which looks down the plan's diagonal, rising a unit for each unit
+// it comes nearer on both x and y)? Tested along the cat's middle, just over the top it is on and at most of its height.
+const hiddenBy = (blocks, x, y, z, r, tall) => blocks.some(b => [-0.6, 0, 0.6].some(k => [3, tall].some(dz => { const px = x + k * r, py = y - k * r, t0 = Math.max(b.x0 - px, b.y0 - py, 0), t1 = Math.min(b.x1 - px, b.y1 - py); return t1 > t0 && z + dz + t0 < b.z1 - 0.5; })));
+const takenAt = (h, floor, x, y, z, r) => h.taken.some(t => t.floor === floor && Math.abs(t.z - z) < 12 && Math.hypot(t.x - x, t.y - y) < t.r + r);
+const roomOf = (h, floor, x, y, pad = 0) => h.all.find(r => r.floor === floor && r.kind !== 'outdoor' && x >= r.x + pad && x <= r.x + r.w - pad && y >= r.y + pad && y <= r.y + r.h - pad) || null;
+const floorClear = (h, floor, x, y, r, but = null) => !h.things.some(p => p !== but && p.floor === floor && Math.abs(p.x - x) < p.shape.w / 2 + r && Math.abs(p.y - y) < p.shape.d / 2 + r)
+  && !(h.station && h.station.floor === floor && x > h.station.x0 - r && x < h.station.x1 + r && y > h.station.y0 - r && y < h.station.y1 + r) && !takenAt(h, floor, x, y, 0, r);
+function catHouse(n) {
+  const m = mapData(), rooms = m.rooms.filter(r => r.kind !== 'outdoor' && r.w >= 44 && r.h >= 44).sort((a, b) => String(a.id).localeCompare(String(b.id)));
+  const things = m.floors.flatMap(f => resolvePlaced(f.id)).filter(p => !p.lost && p.x != null).map(p => ({ ...p, floor: p.a.map.floor, room: roomAt({ floor: p.a.map.floor, x: p.x, y: p.y }) }))
+    .filter(p => p.room && p.room.kind !== 'outdoor').sort((p, q) => String(p.a.id).localeCompare(String(q.a.id)));
+  const h = { rooms, all: m.rooms, doors: m.doors, things, taken: [], station: null };
+  h.perches = things.map(perchOf).filter(Boolean); h.station = bowlStation(h, n);
+  return h;
+}
+// The bowls: one of food for each cat (up to four) and one of water, on a mat along a kitchen wall (else the laundry's), at the first
+// stretch of wall that things and doors leave clear with room in front for the cats; back walls first, as they are in plain view
+function bowlStation(h, n) {
+  n = Math.max(1, Math.min(4, n)); const len = (n + 1) * 18 + 8, dep = 16, room = 26;
+  const hit = (r, X0, Y0, X1, Y1) => h.things.some(p => p.floor === r.floor && p.x + p.shape.w / 2 + 6 > X0 && p.x - p.shape.w / 2 - 6 < X1 && p.y + p.shape.d / 2 + 6 > Y0 && p.y - p.shape.d / 2 - 6 < Y1);
+  for (const r of [...h.rooms.filter(r => roomLike(r, 'kitchen')), ...h.rooms.filter(r => roomLike(r, 'laundry'))]) for (const side of ['top', 'left', 'bottom', 'right']) {
+    const horiz = side === 'top' || side === 'bottom', [nx, ny] = { top: [0, 1], left: [1, 0], bottom: [0, -1], right: [-1, 0] }[side];
+    for (let s = 16; s + len <= (horiz ? r.w : r.h) - 16; s += 10) {
+      const a = (horiz ? r.x : r.y) + s, x0 = horiz ? a : side === 'left' ? r.x + 6 : r.x + r.w - 6 - dep, y0 = horiz ? (side === 'top' ? r.y + 6 : r.y + r.h - 6 - dep) : a, x1 = horiz ? x0 + len : x0 + dep, y1 = horiz ? y0 + dep : y0 + len;
+      const fx0 = nx > 0 ? x1 : nx < 0 ? x0 - room : x0, fx1 = nx > 0 ? x1 + room : nx < 0 ? x0 : x1, fy0 = ny > 0 ? y1 : ny < 0 ? y0 - room : y0, fy1 = ny > 0 ? y1 + room : ny < 0 ? y0 : y1;
+      const door = h.doors.some(d => d.floor === r.floor && (horiz ? d.dir === 'h' && d.y === (side === 'top' ? r.y : r.y + r.h) && Math.abs(d.x - (x0 + x1) / 2) < d.w / 2 + len / 2 + 8 : d.dir === 'v' && d.x === (side === 'left' ? r.x : r.x + r.w) && Math.abs(d.y - (y0 + y1) / 2) < d.w / 2 + len / 2 + 8));
+      if (door || hit(r, x0, y0, x1, y1) || hit(r, fx0, fy0, fx1, fy1)) continue;
+      const bowls = Array.from({ length: n + 1 }, (_, i) => { const c = a + 13 + i * 18; return { x: horiz ? c : (x0 + x1) / 2, y: horiz ? (y0 + y1) / 2 : c, water: i === n }; });
+      return { floor: r.floor, room: r, x0, y0, x1, y1, nx, ny, facing: facingTo(-nx, -ny), bowls };
+    }
+  }
+  return null;
+}
+function roomFor(h, rnd, prefs = {}) {
+  const ws = h.rooms.map(r => { let w = Math.sqrt(r.w * r.h); for (const k in ROOMS_LIKE) if (roomLike(r, k)) w *= prefs[k] ?? (k === 'garage' ? 0 : k === 'closet' ? 0.3 : 1); return w; });
+  return ws.some(w => w > 0) ? h.rooms[pickW(ws, rnd)] : null;
+}
+function floorSpot(h, room, rnd, r = 14, pad = 20) {
+  if (!room) return null;
+  for (let t = 0; t < 30; t++) { const x = room.x + pad + rnd() * Math.max(0, room.w - 2 * pad), y = room.y + pad + rnd() * Math.max(0, room.h - 2 * pad); if (floorClear(h, room.floor, x, y, r)) return { floor: room.floor, room, x, y, z: 0 }; }
+  return null;
+}
+const catFloor = (h, rnd, prefs, r = 14) => { for (let t = 0; t < 6; t++) { const s = floorSpot(h, roomFor(h, rnd, prefs), rnd, r); if (s) return s; } return null; };
+function perchSpot(h, g, rnd, types, r = 9, tall = 14) {
+  const ss = g.surfaces.filter(s => types.includes(s.type)); if (!ss.length) return null;
+  for (let t = 0; t < 24; t++) {
+    const s = ss[Math.floor(rnd() * ss.length)], at = (a0, a1) => a1 - a0 > 2 * r ? a0 + r + rnd() * (a1 - a0 - 2 * r) : (a0 + a1) / 2, x = at(s.x0, s.x1), y = at(s.y0, s.y1);
+    if (!hiddenBy(g.blocks, x, y, s.z, r, tall) && !takenAt(h, g.p.floor, x, y, s.z, r)) return { floor: g.p.floor, room: g.p.room, x, y, z: s.z, s, on: g.p };
+  }
+  return null;
+}
+// the first of the options, taken at random by weight, with a spot free: [perches, weight, top types, text for it]
+function onSomething(h, rnd, opts, r, tall) {
+  const live = opts.filter(o => o[0].length && o[1] > 0);
+  while (live.length) { const i = pickW(live.map(o => o[1]), rnd), [gs, , types, text] = live[i], g = gs[Math.floor(rnd() * gs.length)], s = perchSpot(h, g, rnd, types, r, tall); if (s) return { ...s, text: text(g, s) }; live.splice(i, 1); }
+  return null;
+}
+// in front of a thing, looking at it, in the same room
+function frontOf(h, p, gap, r = 12) {
+  const [fx, fy] = FRONT[p.shape.facing] || FRONT.s, half = fx ? p.shape.w / 2 : p.shape.d / 2, x = p.x + fx * (half + gap), y = p.y + fy * (half + gap), room = roomOf(h, p.floor, x, y, 6);
+  return room && roomKey(room) === roomKey(p.room) && floorClear(h, p.floor, x, y, r, p) ? { floor: p.floor, room, x, y, z: 0, facing: facingTo(-fx, -fy) } : null;
+}
+// beside a couch's arm, looking at it: a sectional's free end, either end of a sofa
+function armSide(h, p, gap, rnd) {
+  const [W, D] = modelWD(p.shape), sec = p.shape.kind === 'sectional', side = sec ? (p.shape.left ? 1 : -1) : rnd() < 0.5 ? -1 : 1, [x, y] = planPt(p, side * (W / 2 + gap), sec ? -D / 2 + ft(1.9) : 0);
+  const [dx, dy] = (UV_TURN[p.shape.facing] || UV_TURN.s)(-side, 0), room = roomOf(h, p.floor, x, y, 6);
+  return room && floorClear(h, p.floor, x, y, 7, p) ? { floor: p.floor, room, x, y, z: 0, facing: facingTo(dx, dy) } : null;
+}
+// By each shut door (a wide opening is no door to wait at), on each indoor side of it, gap in from the wall, looking at it
+function doorSides(h, gap) {
+  const out = [];
+  for (const d of h.doors) {
+    if (d.open || d.w >= 80) continue;
+    const sides = h.all.filter(r => r.floor === d.floor && onWall(d, r));
+    for (const r of sides) {
+      if (!h.rooms.includes(r)) continue;
+      const k = d.dir === 'h' ? (r.y === d.y ? 1 : -1) : (r.x === d.x ? 1 : -1), other = sides.find(o => roomKey(o) !== roomKey(r)) || null;
+      out.push({ floor: d.floor, room: r, x: d.dir === 'h' ? d.x : d.x + k * gap, y: d.dir === 'h' ? d.y + k * gap : d.y, z: 0, facing: d.dir === 'h' ? (k > 0 ? 'n' : 's') : (k > 0 ? 'w' : 'e'), other: other && other.kind !== 'outdoor' ? other : null });
+    }
+  }
+  return out;
+}
+// n more places next to s1, sep apart along x or y, where fits(x, y) gives the height there (null: no room)
+function beside(s1, sep, n, rnd, fits) {
+  const dirs = [[1, 0], [-1, 0], [0, 1], [0, -1]], k0 = Math.floor(rnd() * 4), out = [];
+  for (let i = 0; i < 4 && out.length < n; i++) { const [dx, dy] = dirs[(k0 + i) % 4], x = s1.x + dx * sep, y = s1.y + dy * sep, z = fits(x, y); if (z != null && !out.some(q => Math.hypot(q.x - x, q.y - y) < sep * 0.8)) out.push({ ...s1, x, y, z, dir: [dx, dy] }); }
+  return out.length === n ? out : null;
+}
+
+// ---- one cat at what it is doing: where, which pose and way round, the line its card shows, and what is out with it
+function catPlace(h, o) {
+  const rnd = catRng(o.seed ^ o.cat.key), K = SCALE * 1.2 * o.cat.size, part = dayPart(o.hour);
+  const put = (s, pose, facing, text, more = {}) => { h.taken.push({ floor: s.floor, x: s.x, y: s.y, z: s.z || 0, r: more.r || 12 }); return { cat: o.cat, floor: s.floor, room: s.room, x: s.x, y: s.y, z: s.z || 0, on: s.on || null, pose, facing, shut: false, text, ...more }; };
+  const any = () => 'snew'[Math.floor(rnd() * 4)], along = s => s.s && s.s.x1 - s.s.x0 > s.s.y1 - s.s.y0 ? (rnd() < 0.5 ? 'e' : 'w') : rnd() < 0.5 ? 'n' : 's';
+  const of = (...ks) => h.perches.filter(g => ks.includes(g.kind)), couches = of('couch', 'sectional'), warm = h.perches.filter(g => g.kind === 'dryer' || (g.kind === 'box' && WARM.test(g.p.a.name || '')));
+  const floor = (prefs, r = 14) => catFloor(h, rnd, prefs, r), inThe = s => s.room ? ` in the ${s.room.name}` : '';
+  const asleep = (s, text) => { const back = s.s && s.s.type === 'back'; return put(s, back ? 'loaf' : ['curl', 'curl', 'sprawl', 'loaf'][Math.floor(rnd() * 4)], back ? along(s) : any(), text, { shut: true, zz: true }); };
+  const first = opts => { while (opts.length) { const k = pickW(opts.map(x => x[0]), rnd), [, at, go] = opts.splice(k, 1)[0], s = at(); if (s) return go(s); } return null; };
+  switch (o.what) {
+    case 'sleep': {
+      const s = rnd() < 0.8 && onSomething(h, rnd, [[of('bed'), part === 0 ? 6 : 3, ['bed', 'pillow'], g => `Asleep on the ${g.noun}`], [couches, part === 0 ? 1.5 : 4, ['seat', 'back'], (g, s) => s.s.type === 'back' ? `Asleep along the back of the ${g.noun}` : `Napping on the ${g.noun}`], [warm, 0.7, ['top'], g => `Napping on the ${g.noun}, where it's warm`]], 9, 10);
+      const f = s || floor({ bed: 2, living: 1.5, bath: 0.2, hall: 0.4, kitchen: 0.6 }); if (f) return asleep(f, s ? s.text : `Napping${inThe(f)}`);
+      break;
+    }
+    case 'sunbeam': { const f = floor({ bath: 0.3, closet: 0, hall: 0.5, kitchen: 0.7 }, 18); if (f) return put(f, ['sprawl', 'belly', 'curl'][Math.floor(rnd() * 3)], any(), `Napping in a sunbeam${inThe(f)}`, { shut: true, zz: true, sun: o.hour < 12 ? 1 : -1, r: 18 }); break; }
+    case 'rest': {
+      const s = rnd() < 0.6 && onSomething(h, rnd, [[couches, 2, ['back'], g => `Loafing along the back of the ${g.noun}`], [couches, 1.5, ['seat'], g => `Lounging on the ${g.noun}`], [of('bed'), 1.5, ['bed'], g => `Lounging on the ${g.noun}`]], 9, 12);
+      if (s) return put(s, 'loaf', s.s.type === 'back' ? along(s) : any(), s.text);
+      const f = floor({ living: 1.5, bed: 1.2 }); if (f) { const sit = rnd() < 0.4; return put(f, sit ? 'sit' : 'loaf', any(), `${sit ? 'Sitting' : 'Loafing'}${inThe(f)}`); }
+      break;
+    }
+    case 'groom': {
+      const s = rnd() < 0.5 && onSomething(h, rnd, [[of('bed'), 2, ['bed'], g => `Washing up on the ${g.noun}`], [couches, 2, ['seat'], g => `Washing up on the ${g.noun}`]], 9, 22);
+      const f = s || floor({ bath: 0.5 }); if (f) return put(f, 'groom', any(), s ? s.text : `Washing up${inThe(f)}`, { shut: true });
+      break;
+    }
+    case 'play': {
+      const f = floor({ living: 2, hall: 1.5, kitchen: 0.8, bath: 0.3 }, 22); if (!f) break;
+      const toy = ['mouse', 'yarn', 'crinkle'][Math.floor(rnd() * 3)], pose = ['pounce', 'pounce', 'belly', 'stand'][Math.floor(rnd() * 4)], facing = any(), [fx, fy] = FRONT[facing], reach = (pose === 'belly' ? 0.95 : 1.25) * K;
+      return put(f, pose, facing, { mouse: `Hunting a toy mouse${inThe(f)}`, yarn: `Batting a ball of yarn around the ${f.room.name}`, crinkle: `Chasing a crinkle ball around the ${f.room.name}` }[toy], { toy: { kind: toy, x: f.x + fx * reach, y: f.y + fy * reach }, r: 22 });
+    }
+    case 'zoomies': {
+      for (let t = 0; t < 5; t++) {
+        const r = roomFor(h, rnd, { hall: 4, living: 2, bath: 0, closet: 0 }); if (!r || Math.max(r.w, r.h) < 100) continue;
+        const f = floorSpot(h, r, rnd, 18); if (f) return put(f, 'run', r.w >= r.h ? (rnd() < 0.5 ? 'e' : 'w') : rnd() < 0.5 ? 'n' : 's', roomLike(r, 'hall') ? `Racing down the ${r.name}` : `Doing zoomies around the ${r.name}`, { speed: true, r: 18 });
+      }
+      break;
+    }
+    case 'patrol': { const f = floor({ hall: 3, garage: 0.25 * o.cat.likes.mischief }); if (f) return put(f, 'stand', any(), roomLike(f.room, 'garage') ? `Sneaking around the ${f.room.name}` : rnd() < 0.5 ? `On patrol${inThe(f)}` : `Checking on the ${f.room.name}`); break; }
+    case 'stretch': { const f = floor({}, 16); if (f) return put(f, 'pounce', any(), `Having a good stretch${inThe(f)}`); break; }
+    case 'box': { const f = floor({ bath: 0.2, closet: 1 }, 18); if (f) { const nap = rnd() < 0.4; return put(f, 'loaf', rnd() < 0.5 ? 'e' : 's', `${nap ? 'Asleep' : 'Sitting'} in a cardboard box${inThe(f)}`, { box: true, shut: nap, zz: nap, r: 18 }); } break; }
+    case 'drink': case 'snack': case 'eat': case 'wait': {
+      const st = h.station; if (!st) break;
+      if (o.what === 'wait' && rnd() < 0.35) { const fr = of('fridge').map(g => frontOf(h, g.p, 16)).find(Boolean); if (fr) return put(fr, 'sit', fr.facing, `Staring at the fridge, waiting for ${o.meal}`); }
+      const b = o.what === 'drink' ? st.bowls[st.bowls.length - 1] : st.bowls[Math.min(o.cat.i, st.bowls.length - 2)], back = o.what === 'wait' ? 0.8 * K + 14 : 0.82 * K - 3;
+      const s = { floor: st.floor, room: st.room, x: b.x + st.nx * back, y: b.y + st.ny * back, z: 0 };
+      if (o.what === 'drink' && takenAt(h, s.floor, s.x, s.y, 0, 6)) return put({ ...s, x: s.x + st.ny * 16 + st.nx * 12, y: s.y + st.nx * 16 + st.ny * 12 }, 'sit', st.facing, 'Waiting for a turn at the water bowl');
+      return put(s, o.what === 'wait' ? 'sit' : 'crouch', st.facing, { eat: `Eating ${o.meal}`, wait: `Waiting for ${o.meal}`, snack: 'Having a snack', drink: 'Having a drink of water' }[o.what], { shut: o.what !== 'wait', r: 8 });
+    }
+    case 'watch': {
+      const s = first([
+        ...h.things.filter(p => p.shape.kind === 'tv' || h.perches.some(g => g.p === p && g.tv)).map(p => [part === 4 ? 3 : 1, () => frontOf(h, p, ft(3.5)), s => put(s, 'sit', s.facing, 'Watching TV')]),
+        ...h.things.filter(p => p.shape.kind === 'washer' || p.shape.kind === 'dryer').map(p => [0.6, () => frontOf(h, p, ft(2)), s => put(s, 'sit', s.facing, `Watching the ${nounOf(p.a)}`)]),
+        ...doorSides(h, 18).map(d => [0.5, () => floorClear(h, d.floor, d.x, d.y, 10) ? d : null, s => put(s, rnd() < 0.7 ? 'sit' : 'loaf', s.facing, s.other ? `Waiting at the door to the ${s.other.name}` : 'Waiting by the door to outside')])]);
+      if (s) return s;
+      break;
+    }
+    case 'mischief': {
+      const s = first([
+        ...of('fridge').map(g => [1.2, () => perchSpot(h, g, rnd, ['top'], 9, 20), s => put(s, rnd() < 0.6 ? 'sit' : 'loaf', any(), `Up on top of the ${g.noun}`)]),
+        ...of('range').map(g => [0.8, () => perchSpot(h, g, rnd, ['top'], 9, 20), s => put(s, 'sit', any(), `Sitting on the ${g.noun}`)]),
+        ...h.perches.filter(g => g.tv).map(g => [1.2, () => perchSpot(h, g, rnd, ['tv'], 6, 10), s => put(s, rnd() < 0.5 ? 'loaf' : 'sprawl', along(s), 'Lying in front of the TV')]),
+        ...warm.filter(g => g.kind === 'box').map(g => [0.8, () => perchSpot(h, g, rnd, ['top'], 9, 14), s => put(s, 'loaf', any(), `Sitting on the ${g.noun}, where it's warm`)]),
+        ...of('washer', 'dryer').map(g => [0.4, () => perchSpot(h, g, rnd, ['top'], 9, 20), s => put(s, 'sit', any(), `Sitting on the ${g.noun}`)]),
+        ...of('bed').map(g => [0.7, () => perchSpot(h, g, rnd, ['pillow'], 8, 10), s => put(s, 'curl', any(), 'Hogging the pillows', { shut: true, zz: true })]),
+        ...couches.map(g => [1.5, () => armSide(h, g.p, 0.48 * K, rnd), s => put(s, 'rear', s.facing, `Scratching the ${g.noun}`, { r: 8 })]),
+        ...h.things.filter(p => p.shape.kind === 'shelf').map(p => [1, () => frontOf(h, p, 0.48 * K, 7), s => put(s, 'rear', s.facing, `Pawing at the ${nounOf(p.a)}`, { r: 8 })]),
+        ...h.rooms.filter(r => roomLike(r, 'bath')).map(r => [0.8, () => floorSpot(h, r, rnd, 20, 24), s => {
+          const facing = any(), [fx, fy] = FRONT[facing], at = (f, l) => [s.x + fx * f * K - fy * l * K, s.y + fy * f * K + fx * l * K], [rx, ry] = at(1.3, 0), [cx, cy] = at(0.6, 0.8), [ex, ey] = at(-1.9, -0.5);
+          return put(s, rnd() < 0.5 ? 'belly' : 'pounce', facing, `Unrolling the toilet paper in the ${r.name}`, { tp: { rx, ry, cx, cy, ex, ey }, r: 20 });
+        }]),
+        ...doorSides(h, 0.5 * K).map(d => [0.4, () => floorClear(h, d.floor, d.x, d.y, 7) ? d : null, s => put(s, 'rear', s.facing, s.other ? `Scratching at the door to the ${s.other.name}` : 'Scratching at the door to go out', { r: 8 })]),
+        ...h.rooms.filter(r => roomLike(r, 'garage')).map(r => [0.5, () => floorSpot(h, r, rnd, 14), s => put(s, 'stand', any(), `Sneaking around the ${r.name}`)])]);
+      if (s) return s;
+      break;
+    }
+  }
+  const f = catFloor(h, rnd, {}, 12) || (h.rooms.length ? (r => ({ floor: r.floor, room: r, x: r.x + r.w / 2, y: r.y + r.h / 2, z: 0 }))(h.rooms[0]) : null);
+  return f ? put(f, 'sit', any(), `Sitting${inThe(f)}`) : null;
+}
+// ---- two (or three) at something together; null when the house has no room for it, and they go about their own business instead
+function catPlacePair(h, ev) {
+  const rnd = catRng(ev.seed), who = ev.who, part = dayPart(ev.hour), name = c => c.name || 'another cat', others = c => who.filter(x => x !== c).map(name).join(' and ');
+  const rec = (c, s, pose, facing, text, more = {}) => { h.taken.push({ floor: s.floor, x: s.x, y: s.y, z: s.z || 0, r: 12 }); return { cat: c, floor: s.floor, room: s.room, x: s.x, y: s.y, z: s.z || 0, on: s.on || null, pose, facing, shut: false, text, ...more }; };
+  if (ev.what === 'pile' || ev.what === 'groom2') { // side by side on the bed, the couch, or a floor
+    const sep = 15, n = who.length - 1, opts = [[h.perches.filter(g => g.kind === 'bed'), part === 0 ? 5 : 2, ['bed']], [h.perches.filter(g => g.kind === 'couch' || g.kind === 'sectional'), part === 0 ? 1 : 3, ['seat']]].filter(x => x[0].length);
+    let spots = null, where = '';
+    while (!spots && opts.length) {
+      const [gs, , types] = opts.splice(pickW(opts.map(x => x[1]), rnd), 1)[0];
+      for (const g of gs) for (let t = 0; t < 6 && !spots; t++) {
+        const s1 = perchSpot(h, g, rnd, types, 9, 12); if (!s1) break;
+        const more = beside(s1, sep, n, rnd, (x, y) => { const s = g.surfaces.find(q => types.includes(q.type) && x > q.x0 + 3 && x < q.x1 - 3 && y > q.y0 + 3 && y < q.y1 - 3); return s && !hiddenBy(g.blocks, x, y, s.z, 9, 12) && !takenAt(h, g.p.floor, x, y, s.z, 8) ? s.z : null; });
+        if (more) { spots = [s1, ...more]; where = ` on the ${g.noun}`; }
+      }
+    }
+    for (let t = 0; t < 6 && !spots; t++) {
+      const s1 = floorSpot(h, roomFor(h, rnd, { bed: 2, living: 2, bath: 0.2, hall: 0.5 }), rnd, 14 + sep * n); if (!s1) continue;
+      const more = beside(s1, sep, n, rnd, (x, y) => roomOf(h, s1.floor, x, y, 14) ? 0 : null); if (more) { spots = [s1, ...more]; where = ` in the ${s1.room.name}`; }
+    }
+    if (!spots) return null;
+    if (ev.what === 'pile') { const f0 = 'snew'[Math.floor(rnd() * 4)]; return who.map((c, i) => rec(c, spots[i], 'curl', i % 2 ? OPP[f0] : f0, `Curled up with ${others(c)}${where}`, { shut: true, zz: i === 0 })); }
+    const [A, B] = who, [dx, dy] = spots[1].dir;
+    return [rec(A, spots[0], 'sit', facingTo(dx, dy), `Grooming ${name(B)}${where}`, { heart: true }), rec(B, spots[1], 'loaf', facingTo(-dy, dx), `Being groomed by ${name(A)}${where}`, { shut: true })];
+  }
+  // the rest on a floor, the two along a line across a clear stretch of it
+  const [A, B] = who, sep = { wrestle: 24, chase: 32, boop: 0.95 * SCALE * 1.2 * (A.size + B.size) + 2, stare: 54 }[ev.what];
+  for (let t = 0; t < 8; t++) {
+    const r = roomFor(h, rnd, ev.what === 'chase' ? { hall: 4, living: 2, bath: 0, closet: 0 } : { living: 2, hall: 1.5, bed: 1.2, bath: 0.3, closet: 0.2 }); if (!r) continue;
+    const [ux, uy] = (ev.what === 'chase' ? r.w >= r.h : rnd() < 0.5) ? [1, 0] : [0, 1], c = floorSpot(h, r, rnd, sep / 2 + 14); if (!c) continue;
+    const a = { ...c, x: c.x - ux * sep / 2, y: c.y - uy * sep / 2 }, b = { ...c, x: c.x + ux * sep / 2, y: c.y + uy * sep / 2 };
+    if (!roomOf(h, r.floor, a.x, a.y, 14) || !roomOf(h, r.floor, b.x, b.y, 14)) continue;
+    const toB = facingTo(ux, uy), toA = OPP[toB];
+    if (ev.what === 'wrestle') return [rec(A, a, 'belly', toB, `Wrestling with ${name(B)}`), rec(B, b, 'pounce', toA, `Wrestling with ${name(A)}`)];
+    if (ev.what === 'chase') { const [p, q, f] = rnd() < 0.5 ? [a, b, toB] : [b, a, toA]; return [rec(A, p, 'run', f, `Chasing ${name(B)} around the ${r.name}`, { speed: true }), rec(B, q, 'run', f, `Running from ${name(A)}`, { speed: true })]; }
+    if (ev.what === 'boop') return [rec(A, a, 'stand', toB, `Touching noses with ${name(B)}`, { heart: true }), rec(B, b, 'stand', toA, `Touching noses with ${name(A)}`)];
+    return [rec(A, a, 'sit', toB, `Having a staring contest with ${name(B)}`), rec(B, b, 'sit', toA, `Having a staring contest with ${name(A)}`)];
+  }
+  return null;
+}
+// The cats as they are now: each placed (the pair first, since it needs the most room), with the house it was worked out in
+function catLife(now = Date.now()) {
+  const scene = catScene(now), h = catHouse(scene.length), at = new Map(), ev = (scene.find(o => o.pair) || {}).pair;
+  if (ev) for (const c of catPlacePair(h, ev) || []) at.set(c.cat.i, c);
+  for (const o of scene) if (!at.has(o.cat.i)) { const c = catPlace(h, o.pair ? { ...o, what: 'rest' } : o); if (c) at.set(o.cat.i, c); }
+  return { house: h, cats: scene.map(o => at.get(o.cat.i)).filter(Boolean), sig: catSig(scene) };
+}
+const catDoing = id => catLife().cats.find(c => c.cat.pet && c.cat.pet.id === id) || null;
+const catLine = id => { const c = catDoing(id); return c ? `<div class="tip-line cat-doing">${esc(c.text)}</div>` : ''; }; // a pet's tip and card say what it is up to
+
+// A cat as a small model, in the same frame as a component (u across, v along, the nose at +v), in cat lengths: about 1.2 ft a unit,
 // a little over life size so it reads on the drawing. Each piece is a box with its markings laid on; pieces are drawn back to front.
-function catSvg(cat, pose, facing, x, y, asleep) {
+// z0 lifts it onto whatever it is on.
+function catSvg(cat, pose, facing, x, y, asleep, z0 = 0) {
   const K = SCALE * 1.2 * cat.size, parts = [], S = pts => pts.map(p => p.map(n => n * K));
   const box = (a0, b0, a1, b1, zA, zB, cls) => { const f = []; faceBox(f, a0 * K, b0 * K, a1 * K, b1 * K, zA * K, zB * K, cls); parts.push({ u: (a0 + a1) / 2, v: (b0 + b1) / 2, z: zA, f }); return f; };
   const top = (f, a0, b0, a1, b1, z, cls) => f.push({ cls, n: [0, 0, 1], pts: S([[a0, b0, z + 0.01], [a1, b0, z + 0.01], [a1, b1, z + 0.01], [a0, b1, z + 0.01]]) });
@@ -2606,11 +2918,12 @@ function catSvg(cat, pose, facing, x, y, asleep) {
     front(f, cu - 0.04, cu + 0.04, v1, z0 + 0.16, z0 + 0.22, 'nose');
     for (const k of [-1, 1]) box(cu + k * 0.21 - 0.09, v0 + 0.14, cu + k * 0.21 + 0.09, v0 + 0.28, zt, zt + 0.18, cat.pat === 'calico' ? (k < 0 ? 'mark' : 'mark2') : 'fur');
   };
-  if (pose === 'sit') { // upright on its haunches, front paws together, tail round its side
+  const leg = (cu, cv, z1) => { box(cu - 0.08, cv - 0.08, cu + 0.08, cv + 0.08, 0.12, z1, 'fur'); box(cu - 0.08, cv - 0.08, cu + 0.08, cv + 0.08, 0, 0.12, 'paw'); }; // white socks on a tuxedo
+  if (pose === 'sit' || pose === 'groom') { // upright on its haunches, front paws together, tail round its side; washing up, one paw at its mouth
     box(0.36, -0.6, 0.5, 0.2, 0, 0.14, cat.tail); const b = box(-0.38, -0.55, 0.38, 0.2, 0, 0.7, 'fur'); coat(b, -0.38, -0.55, 0.38, 0, 0.7);
     const c = box(-0.3, 0, 0.3, 0.42, 0, 1.1, 'fur'); front(c, -0.2, 0.2, 0.42, 0.12, 1, 'bib');
-    for (const k of [-1, 1]) box(k * 0.16 - 0.1, 0.42, k * 0.16 + 0.1, 0.6, 0, 0.14, 'paw');
-    head(0, 0.2, 1);
+    if (pose === 'groom') { box(-0.26, 0.42, -0.06, 0.6, 0, 0.14, 'paw'); box(0.04, 0.6, 0.22, 0.78, 0.98, 1.14, 'paw'); head(0, 0.16, 1); }
+    else { for (const k of [-1, 1]) box(k * 0.16 - 0.1, 0.42, k * 0.16 + 0.1, 0.6, 0, 0.14, 'paw'); head(0, 0.2, 1); }
   } else if (pose === 'loaf') { // paws tucked under
     box(0.4, -0.7, 0.54, 0.1, 0, 0.14, cat.tail); const b = box(-0.4, -0.7, 0.4, 0.4, 0, 0.6, 'fur'); coat(b, -0.4, -0.7, 0.4, 0.3, 0.6); front(b, -0.24, 0.24, 0.4, 0.04, 0.5, 'bib');
     head(0, 0.3, 0.38);
@@ -2618,31 +2931,101 @@ function catSvg(cat, pose, facing, x, y, asleep) {
     const b = box(-0.5, -0.75, 0.5, 0.45, 0, 0.36, 'fur'); coat(b, -0.5, -0.75, 0.18, 0.45, 0.36); if (cat.pat === 'tux') top(b, 0.14, -0.6, 0.5, 0.4, 0.36, 'bib');
     box(0.5, 0.15, 1, 0.3, 0, 0.13, 'paw'); box(0.5, -0.55, 1, -0.4, 0, 0.13, 'paw'); box(-0.1, -1.25, 0.06, -0.75, 0, 0.13, cat.tail);
     head(-0.05, 0.4, 0);
+  } else if (pose === 'stand') { // on all fours, tail up
+    for (const [cu, cv] of [[-0.18, 0.3], [0.18, 0.3], [-0.18, -0.5], [0.18, -0.5]]) leg(cu, cv, 0.42);
+    const b = box(-0.25, -0.62, 0.25, 0.42, 0.38, 0.8, 'fur'); coat(b, -0.25, -0.62, 0.25, 0.42, 0.8); front(b, -0.17, 0.17, 0.42, 0.4, 0.74, 'bib');
+    box(-0.05, -0.72, 0.05, -0.62, 0.7, 1.35, cat.tail); head(0, 0.36, 0.62);
+  } else if (pose === 'crouch') { // low over a bowl, nose in it
+    box(0.32, -0.62, 0.46, 0.12, 0, 0.14, cat.tail); const b = box(-0.32, -0.6, 0.32, 0.3, 0, 0.5, 'fur'); coat(b, -0.32, -0.6, 0.32, 0.3, 0.5);
+    for (const k of [-1, 1]) box(k * 0.16 - 0.08, 0.3, k * 0.16 + 0.08, 0.5, 0, 0.12, 'paw');
+    head(0, 0.32, 0.04);
+  } else if (pose === 'pounce') { // chest down and rump up, tail high: about to spring, or a long stretch
+    box(-0.05, -0.78, 0.05, -0.68, 0.55, 1.15, cat.tail); for (const k of [-1, 1]) leg(k * 0.18, -0.54, 0.4);
+    const r = box(-0.26, -0.7, 0.26, -0.15, 0.32, 0.72, 'fur'); coat(r, -0.26, -0.7, 0.26, -0.15, 0.72);
+    const f = box(-0.26, -0.15, 0.26, 0.35, 0.06, 0.46, 'fur'); coat(f, -0.26, -0.15, 0.26, 0.35, 0.46); front(f, -0.16, 0.16, 0.35, 0.08, 0.4, 'bib');
+    for (const k of [-1, 1]) box(k * 0.15 - 0.08, 0.35, k * 0.15 + 0.08, 0.72, 0, 0.12, 'paw');
+    head(0, 0.3, 0.12);
+  } else if (pose === 'rear') { // up on its hind legs, forepaws on whatever is in front of it
+    box(-0.05, -1, 0.05, -0.4, 0, 0.12, cat.tail); for (const k of [-1, 1]) box(k * 0.17 - 0.09, -0.4, k * 0.17 + 0.09, -0.05, 0, 0.14, 'paw');
+    const hh = box(-0.26, -0.42, 0.26, 0.05, 0, 0.5, 'fur'); coat(hh, -0.26, -0.42, 0.26, 0.05, 0.5);
+    const c = box(-0.24, -0.12, 0.24, 0.22, 0.4, 1.3, 'fur'); front(c, -0.16, 0.16, 0.22, 0.5, 1.2, 'bib');
+    for (const k of [-1, 1]) box(k * 0.13 - 0.07, 0.3, k * 0.13 + 0.07, 0.52, 1.3, 1.44, 'paw');
+    head(0, -0.02, 1.3);
+  } else if (pose === 'run') { // flat out: forelegs reaching, hind legs kicked back, tail streaming
+    box(-0.05, -1.35, 0.05, -0.72, 0.55, 0.67, cat.tail); for (const k of [-1, 1]) box(k * 0.16 - 0.07, -1, k * 0.16 + 0.07, -0.66, 0.08, 0.22, 'paw');
+    for (const k of [-1, 1]) box(k * 0.14 - 0.07, 0.55, k * 0.14 + 0.07, 0.95, 0.06, 0.2, 'paw');
+    const b = box(-0.24, -0.72, 0.24, 0.55, 0.22, 0.62, 'fur'); coat(b, -0.24, -0.72, 0.24, 0.55, 0.62); front(b, -0.15, 0.15, 0.55, 0.24, 0.56, 'bib');
+    head(0, 0.5, 0.4);
+  } else if (pose === 'belly') { // on its back, paws in the air
+    const b = box(-0.4, -0.6, 0.4, 0.42, 0, 0.4, 'fur'); top(b, -0.24, -0.45, 0.24, 0.3, 0.4, 'bib');
+    for (const [cu, cv] of [[-0.24, 0.2], [0.24, 0.2], [-0.24, -0.4], [0.24, -0.4]]) box(cu - 0.07, cv - 0.07, cu + 0.07, cv + 0.07, 0.4, 0.72, 'paw');
+    box(-0.05, -1.15, 0.05, -0.6, 0, 0.12, cat.tail); head(0, 0.42, 0);
   } else { // curled up, nose to tail
     const b = box(-0.52, -0.5, 0.52, 0.4, 0, 0.42, 'fur'); coat(b, -0.52, -0.5, 0.52, 0.4, 0.42);
     box(-0.6, 0.4, 0.1, 0.55, 0, 0.14, cat.tail); head(0.22, 0.22, 0);
   }
   const turn = { s: (u, v) => u + v, n: (u, v) => -u - v, e: (u, v) => v - u, w: (u, v) => u - v }[facing];
   const key = p => turn(p.u, p.v) + p.z * 1.5; // nearer the eye, and whatever stands on something, last
-  return parts.sort((p, q) => key(p) - key(q)).map(p => renderFaces(p.f, x, y, 0, facing)).join('');
+  return parts.sort((p, q) => key(p) - key(q)).map(p => renderFaces(p.f, x, y, z0, facing)).join('');
 }
-// The cats on the rooms being drawn: each picks a room anywhere indoors (bigger rooms more often), then a clear bit of its floor.
-function catsOn(rooms, placed) {
-  const home = mapData().rooms.filter(r => r.kind !== 'outdoor' && r.w >= 44 && r.h >= 44).sort((a, b) => String(a.id).localeCompare(String(b.id)));
-  const total = home.reduce((s, r) => s + r.w * r.h, 0), now = Date.now() / 60000, out = [];
-  if (!total) return out;
-  mapCats().forEach(cat => {
-    const rnd = catRng(Math.floor(now / cat.every) * 31 + cat.key);
-    let pick = rnd() * total, room = home[home.length - 1]; for (const r of home) { pick -= r.w * r.h; if (pick <= 0) { room = r; break; } }
-    const pose = CAT_POSES[Math.floor(rnd() * CAT_POSES.length)], facing = 'snew'[Math.floor(rnd() * 4)], asleep = pose === 'curl' || pose === 'sprawl' || (pose === 'loaf' && rnd() < 0.5);
-    if (!rooms.some(r => r.id === room.id)) return; // on another floor just now
-    let x = 0, y = 0;
-    for (let t = 0; t < 16; t++) { x = room.x + 20 + rnd() * (room.w - 40); y = room.y + 20 + rnd() * (room.h - 40); if (!placed.some(p => Math.abs(p.x - x) < p.shape.w / 2 + 18 && Math.abs(p.y - y) < p.shape.d / 2 + 18)) break; }
-    out.push({ d: x + y, shadow: `<ellipse class="cat-shadow" cx="${f1(x)}" cy="${f1(y)}" rx="${f1(SCALE * cat.size)}" ry="${f1(SCALE * cat.size)}"/>`,
-      html: `<g class="cat${cat.pet ? ' pet' : ''}"${cat.pet ? ` data-asset="${cat.pet.id}"` : ''} style="--fur:${cat.fur};--mark:${cat.mark};--mark2:${cat.mark2};--bib:${cat.bib};--paw:${cat.paw};--eye:${cat.eye}">${catSvg(cat, pose, facing, x, y, asleep)}</g>` });
-  });
+// What is out with the cats, drawn to the same scale: the bowls, a toy, a cardboard box, a sunny patch of floor, the toilet paper
+const CAT_PLANE = 'matrix(0.866,0.5,-0.866,0.5,0,0)'; // plan units laid flat on the floor
+function bowlSvg(x, y, water) {
+  const r = 5, hh = 2.6, N = 14, rim = [], fill = []; let side = '';
+  const at = (k, a, z) => isoP(x + r * k * Math.cos(a), y + r * k * Math.sin(a), z);
+  for (let i = 0; i < N; i++) { const a0 = i / N * 2 * Math.PI, a1 = (i + 1) / N * 2 * Math.PI, m = (a0 + a1) / 2; rim.push(at(1, a0, hh)); fill.push(at(0.72, a0, hh)); if (Math.cos(m) + Math.sin(m) > 0) side += `<polygon class="side" points="${isoPts([at(0.86, a0, 0), at(0.86, a1, 0), at(1, a1, hh), at(1, a0, hh)])}"/>`; }
+  return `<g class="cat-prop cat-bowl">${side}<polygon class="rim" points="${isoPts(rim)}"/><polygon class="${water ? 'water' : 'food'}" points="${isoPts(fill)}"/></g>`;
+}
+function toySvg(kind, x, y) {
+  if (kind === 'mouse') { const P = isoP(x, y, 1.5); return `<g class="cat-prop cat-toy mouse">${isoBox(x - 3.2, y - 2, x + 3.2, y + 2, 3)}<path class="tail" d="M${f1(P.X - 3)} ${f1(P.Y + 1)}q-4 3 -8 1"/></g>`; }
+  const P = isoP(x, y, 3);
+  return `<g class="cat-prop cat-toy ${kind}"><circle cx="${f1(P.X)}" cy="${f1(P.Y)}" r="${kind === 'yarn' ? 3.6 : 2.8}"/>${kind === 'yarn' ? `<path d="M${f1(P.X - 3)} ${f1(P.Y - 1.2)}q3 2.6 6 0M${f1(P.X - 2.4)} ${f1(P.Y + 1.8)}q2.4 -3 5 -1.4"/>` : ''}</g>`;
+}
+// a cardboard box round a cat: its far walls (inside showing) and flaps go under the cat, its near walls and flaps over it
+function boxAround(x, y, alongX) {
+  const hw = alongX ? 12 : 9.5, hd = alongX ? 9.5 : 12, H = 10, F = 7, x0 = x - hw, x1 = x + hw, y0 = y - hd, y1 = y + hd;
+  const q = (cls, ...pts) => `<polygon class="${cls}" points="${isoPts(pts)}"/>`;
+  return [`<g class="cat-prop cat-box">${q('in', isoP(x0, y0, 1), isoP(x1, y0, 1), isoP(x1, y1, 1), isoP(x0, y1, 1))}${q('in fy', isoP(x0, y0, 0), isoP(x1, y0, 0), isoP(x1, y0, H), isoP(x0, y0, H))}${q('in fx', isoP(x0, y0, 0), isoP(x0, y1, 0), isoP(x0, y1, H), isoP(x0, y0, H))}${q('flap', isoP(x0, y0, H), isoP(x1, y0, H), isoP(x1, y0 - F * 0.5, H + F * 0.8), isoP(x0, y0 - F * 0.5, H + F * 0.8))}${q('flap', isoP(x0, y0, H), isoP(x0, y1, H), isoP(x0 - F * 0.5, y1, H + F * 0.8), isoP(x0 - F * 0.5, y0, H + F * 0.8))}</g>`,
+    `<g class="cat-prop cat-box">${q('fy', isoP(x0, y1, 0), isoP(x1, y1, 0), isoP(x1, y1, H), isoP(x0, y1, H))}${q('fx', isoP(x1, y0, 0), isoP(x1, y1, 0), isoP(x1, y1, H), isoP(x1, y0, H))}${q('flap', isoP(x0, y1, H), isoP(x1, y1, H), isoP(x1, y1 + F * 0.7, H - F * 0.5), isoP(x0, y1 + F * 0.7, H - F * 0.5))}${q('flap', isoP(x1, y0, H), isoP(x1, y1, H), isoP(x1 + F * 0.7, y1, H - F * 0.5), isoP(x1 + F * 0.7, y0, H - F * 0.5))}</g>`];
+}
+// the light through a window lying on the floor, slanting one way in the morning and the other in the afternoon (plan units)
+const sunSvg = (x, y, dir) => { let s = ''; for (const i of [0, 1]) for (const j of [0, 1]) { const x0 = x - 21 + i * 22, y0 = y - 14 + j * 15, x1 = x0 + 20, y1 = y0 + 13, sh = v => (v - y) * 0.45 * dir; s += `<polygon class="cat-sun" points="${f1(x0 + sh(y0))},${f1(y0)} ${f1(x1 + sh(y0))},${f1(y0)} ${f1(x1 + sh(y1))},${f1(y1)} ${f1(x0 + sh(y1))},${f1(y1)}"/>`; } return s; };
+const speedLines = (x, y, z, facing, K) => { const [fx, fy] = FRONT[facing]; let d = ''; for (const [k, dz, off] of [[1.45, 0.3, -0.22], [1.7, 0.5, 0], [1.45, 0.7, 0.22]]) { const sx = x - fx * k * K - fy * off * K, sy = y - fy * k * K + fx * off * K, A = isoP(sx, sy, z + dz * K), B = isoP(sx - fx * 0.75 * K, sy - fy * 0.75 * K, z + dz * K); d += `M${f1(A.X)} ${f1(A.Y)}L${f1(B.X)} ${f1(B.Y)}`; } return `<path class="cat-speed" d="${d}"/>`; };
+// One placed cat onto the drawing: its shadow, props and any sunny patch on the floor (flat), the cat and what stands with it among
+// the things (ents, by depth: on top of something, just after that thing). Its z's, heart or speed lines go with it.
+function catDraw(c, out) {
+  const { cat, x, y, z } = c, K = SCALE * 1.2 * cat.size, t = Date.now() / 1000, flat = s => out.flat.push(`<g transform="${CAT_PLANE}">${s}</g>`);
+  if (c.sun) flat(sunSvg(x, y, c.sun));
+  if (!z) flat(`<ellipse class="cat-shadow" cx="${f1(x)}" cy="${f1(y)}" rx="${f1(SCALE * cat.size)}" ry="${f1(SCALE * cat.size)}"/>`);
+  if (c.tp) { const p = c.tp; flat(`<path class="cat-tp" d="M${f1(p.rx)} ${f1(p.ry)}Q${f1(p.cx)} ${f1(p.cy)} ${f1(x)} ${f1(y)}T${f1(p.ex)} ${f1(p.ey)}"/>`); const R = isoP(p.rx, p.ry, 3); out.ents.push({ d: p.rx + p.ry, k: 0.7, html: `<g class="cat-prop cat-roll"><circle cx="${f1(R.X)}" cy="${f1(R.Y)}" r="3.2"/><circle class="hole" cx="${f1(R.X)}" cy="${f1(R.Y)}" r="1.1"/></g>` }); }
+  let signs = '';
+  if (c.zz) { const P = isoP(x, y, z + K * 1.05); signs += `<g class="cat-zz">${[0, 1, 2].map(i => `<text x="${f1(P.X + 5)}" y="${f1(P.Y)}" style="animation-delay:${f1(-((t + i * 1.3) % 3.9))}s">z</text>`).join('')}</g>`; }
+  if (c.heart) { const P = isoP(x, y, z + K * 1.75); signs += `<text class="cat-heart" x="${f1(P.X)}" y="${f1(P.Y)}" style="animation-delay:${f1(-(t % 2.6))}s">♥</text>`; }
+  if (c.speed) signs += speedLines(x, y, z, c.facing, K);
+  const ring = z ? `<polygon class="cat-shadow" points="${isoPts(Array.from({ length: 12 }, (_, i) => isoP(x + SCALE * cat.size * Math.cos(i * Math.PI / 6), y + SCALE * cat.size * Math.sin(i * Math.PI / 6), z + 0.3)))}"/>` : '';
+  const pet = cat.pet, d = c.on ? c.on.x + c.on.y : x + y, k = c.on ? 1.2 : 0.8;
+  if (c.box) { const [far, near] = boxAround(x, y, c.facing === 'e' || c.facing === 'w'); out.ents.push({ d, k: k - 0.01, html: far }, { d, k: k + 0.01, html: near }); }
+  out.ents.push({ d, k, html: `<g class="cat${pet ? ' pet' : ''}"${pet ? ` data-asset="${pet.id}"` : ''} style="--fur:${cat.fur};--mark:${cat.mark};--mark2:${cat.mark2};--bib:${cat.bib};--paw:${cat.paw};--eye:${cat.eye}">${ring}${catSvg(cat, c.pose, c.facing, x, y, c.shut, z)}${signs}</g>` });
+  if (c.toy) out.ents.push({ d: c.toy.x + c.toy.y, k: 0.7, html: toySvg(c.toy.kind, c.toy.x, c.toy.y) });
+}
+// The cats on the floor being drawn (rooms: its indoor rooms), with their bowls; a cat on another floor just now is not drawn
+let catShown = ''; // what the cats were doing when a page last showed them (catTick)
+function catsOn(rooms) {
+  const out = { flat: [], ents: [] }, floor = rooms[0] && rooms[0].floor; if (!floor) return out;
+  const life = catLife(), st = life.house.station; catShown = life.sig;
+  if (st && st.floor === floor) { out.flat.push(`<g transform="${CAT_PLANE}"><rect class="cat-mat" x="${f1(st.x0)}" y="${f1(st.y0)}" width="${f1(st.x1 - st.x0)}" height="${f1(st.y1 - st.y0)}" rx="5"/></g>`); for (const b of st.bowls) out.ents.push({ d: b.x + b.y, k: 0.6, html: bowlSvg(b.x, b.y, b.water) }); }
+  for (const c of life.cats) if (c.floor === floor) catDraw(c, out);
   return out;
 }
+// A page with cats on it keeps up with them: every 15 seconds while it is in view (and nothing is being dragged or the layout edited),
+// it is drawn again if any cat has started doing something else since it was drawn
+function catTick() {
+  if (document.hidden || !state.user || !state.ready || !state.route || mapState.drag) return;
+  const { view, id } = state.route, a = view === 'assets' && id ? store.assets[id] : null;
+  const shows = view === 'map' ? mapState.view === 'iso' && mapState.mode !== 'edit' : view === 'home' ? !!$('#home-svg') : !!(a && isPet(a) && COATS[a.coat]);
+  if (shows && catSig(catScene()) !== catShown) render();
+}
+setInterval(catTick, 15000); document.addEventListener('visibilitychange', catTick);
 // Every component is modelled in its own frame (u across, v along, the front at +v) as a list of faces, then turned to face shape.facing
 // and projected; only faces that look toward the camera are drawn, in the order listed, shaded by which way they look.
 const faceBox = (faces, a0, b0, a1, b1, zA, zB, cls) => faces.push({ cls, n: [0, 0, 1], pts: [[a0, b0, zB], [a1, b0, zB], [a1, b1, zB], [a0, b1, zB]] }, { cls, n: [1, 0, 0], pts: [[a1, b0, zA], [a1, b1, zA], [a1, b1, zB], [a1, b0, zB]] }, { cls, n: [-1, 0, 0], pts: [[a0, b0, zA], [a0, b1, zA], [a0, b1, zB], [a0, b0, zB]] }, { cls, n: [0, 1, 0], pts: [[a0, b1, zA], [a1, b1, zA], [a1, b1, zB], [a0, b1, zB]] }, { cls, n: [0, -1, 0], pts: [[a0, b0, zA], [a1, b0, zA], [a1, b0, zB], [a0, b0, zB]] });
@@ -2690,11 +3073,52 @@ function carFaces(w, d, h, tall) {
   if (tall) for (const k of [-1, 1]) { const ru = k * (tu - w * 0.035); faceBox(faces, ru - w * 0.02, t0 + d * 0.05, ru + w * 0.02, t1 - d * 0.04, roof, h, 'trim'); }
   return faces;
 }
+// A thing's own frame turned to face on the plan (renderFaces), and its width and depth in that frame
+const UV_TURN = { s: (u, v) => [u, v], n: (u, v) => [-u, -v], e: (u, v) => [v, -u], w: (u, v) => [-v, u] };
+const modelWD = sh => sh.facing === 'e' || sh.facing === 'w' ? [sh.d, sh.w] : [sh.w, sh.d];
+// A bed, a sofa and an L-shaped sectional, as boxes in the model's own frame (front at +v), each with what it is (its colour) and,
+// where a cat could settle on it, which kind of top it is: the cats read the same boxes for where to sit and what stands between
+// them and the eye (perchOf). A sectional's return is on the right as you face it, on the left when its name or type says left (LAF).
+function furnBoxes(shape) {
+  const [W, D] = modelWD(shape), H = shape.h, u0 = -W / 2, u1 = W / 2, v0 = -D / 2, v1 = D / 2, B = [];
+  const bx = (a0, b0, a1, b1, z0, z1, cls, perch = null) => B.push({ u0: a0, v0: b0, u1: a1, v1: b1, z0, z1, cls, perch });
+  if (shape.kind === 'bed') { // headboard and frame, the covers, a blanket folded over the foot, two pillows
+    const hb = ft(0.25), base = ft(1), top = ft(1.85), fold = Math.round(D * 0.2), pt = top + ft(0.4);
+    bx(u0, v0, u1, v0 + hb, 0, H, 'frame'); bx(u0, v0 + hb, u1, v1, 0, base, 'frame');
+    bx(u0 + 1, v0 + hb + 1, u1 - 1, v1 - fold, base, top, 'duvet', 'bed'); bx(u0 + 0.5, v1 - fold, u1 - 0.5, v1 - 0.5, base, top + 1, 'throw', 'bed');
+    bx(u0 + ft(0.25), v0 + hb + ft(0.25), -ft(0.08), v0 + hb + ft(1.45), top, pt, 'pillow', 'pillow'); bx(ft(0.08), v0 + hb + ft(0.25), u1 - ft(0.25), v0 + hb + ft(1.45), top, pt, 'pillow', 'pillow');
+    return B;
+  }
+  const bt = ft(0.8), aw = ft(0.6), base = ft(1.05), seat = ft(1.55), arm = ft(2.15), sd = Math.min(D, ft(3.1)), gap = 0.6;
+  const cushions = (a0, b0, a1, b1, alongU) => { const len = alongU ? a1 - a0 : b1 - b0, n = Math.max(1, Math.round(len / ft(2.6))); for (let i = 0; i < n; i++) if (alongU) bx(a0 + len * i / n + gap, b0 + gap, a0 + len * (i + 1) / n - gap, b1, base, seat, 'cushion', 'seat'); else bx(a0 + gap, b0 + len * i / n + gap, a1 - gap, b0 + len * (i + 1) / n - gap, base, seat, 'cushion', 'seat'); };
+  if (shape.kind === 'sectional') { // the back round two sides, an arm at each open end, the seat in cushions; built with the return on the right (+u), then turned over
+    const rw = Math.min(ft(3.2), W / 2);
+    bx(u0, v0, u1, v0 + bt, 0, H, 'fabric', 'back'); bx(u1 - bt, v0 + bt, u1, v1, 0, H, 'fabric', 'back');
+    bx(u0, v0 + bt, u0 + aw, v0 + sd, 0, arm, 'fabric', 'arm'); bx(u1 - rw, v1 - aw, u1 - bt, v1, 0, arm, 'fabric', 'arm');
+    bx(u0 + aw, v0 + bt, u1 - bt, v0 + sd, 0, base, 'fabric'); bx(u1 - rw, v0 + sd, u1 - bt, v1 - aw, 0, base, 'fabric');
+    cushions(u0 + aw, v0 + bt, u1 - rw, v0 + sd, true); cushions(u1 - rw, v0 + bt, u1 - bt, v0 + sd, true); cushions(u1 - rw, v0 + sd, u1 - bt, v1 - aw, false);
+    if (shape.left) for (const b of B) [b.u0, b.u1] = [-b.u1, -b.u0];
+    return B;
+  }
+  bx(u0, v0, u1, v0 + bt, 0, H, 'fabric', 'back'); bx(u0, v0 + bt, u0 + aw, v1, 0, arm, 'fabric', 'arm'); bx(u1 - aw, v0 + bt, u1, v1, 0, arm, 'fabric', 'arm');
+  bx(u0 + aw, v0 + bt, u1 - aw, v1, 0, base, 'fabric'); cushions(u0 + aw, v0 + bt, u1 - aw, v1, true);
+  return B;
+}
+// Boxes back to front as the eye sees them once turned to face: one goes first when it lies wholly on the far side of the other along
+// x, y or z (the eye looks from +x, +y and above); a tangle falls back to their middles
+function isoOrder(boxes, facing) {
+  const t = UV_TURN[facing] || UV_TURN.s, out = [];
+  const W = boxes.map(b => { const [ax, ay] = t(b.u0, b.v0), [bx, by] = t(b.u1, b.v1); return { b, x0: Math.min(ax, bx), x1: Math.max(ax, bx), y0: Math.min(ay, by), y1: Math.max(ay, by), z0: b.z0, z1: b.z1 }; });
+  const behind = (A, B) => A.x1 <= B.x0 + 0.01 || A.y1 <= B.y0 + 0.01 || A.z1 <= B.z0 + 0.01, before = (A, B) => behind(A, B) && !behind(B, A), mid = A => A.x0 + A.x1 + A.y0 + A.y1;
+  while (W.length) { let i = W.findIndex(A => !W.some(B => B !== A && before(B, A))); if (i < 0) i = W.reduce((m, A, j) => mid(A) < mid(W[m]) ? j : m, 0); out.push(W.splice(i, 1)[0].b); }
+  return out;
+}
 // Appliances and furniture: the front (controls, door, screen) is at +v.
 function objectFaces(shape, hasTv) {
   const { kind, h } = shape; const across = shape.facing === 'e' || shape.facing === 'w'; const w = across ? shape.d : shape.w, d = across ? shape.w : shape.d;
   const u0 = -w / 2, u1 = w / 2, v0 = -d / 2, v1 = d / 2; const faces = [];
   if (kind === 'car') return carFaces(w, d, h, shape.tall);
+  if (kind === 'bed' || kind === 'couch' || kind === 'sectional') { for (const b of isoOrder(furnBoxes(shape), shape.facing)) faceBox(faces, b.u0, b.v0, b.u1, b.v1, b.z0, b.z1, b.cls); return faces; }
   if (kind === 'washer' || kind === 'dryer') { faceBox(faces, u0, v0, u1, v1, 0, h, 'appliance'); faceBox(faces, u0, v0, u1, v0 + d * 0.2, h, h + ft(0.3), 'strip'); faceRing(faces, 0, v1 + 0.5, w * (kind === 'washer' ? 0.3 : 0.26), h * 0.45, 'port', 'v'); }
   else if (kind === 'fridge') { faceBox(faces, u0, v0, u1, v1, 0, h, 'appliance'); faces.push({ cls: 'seam', n: [0, 1, 0], pts: [[u0, v1 + 0.5, h * 0.64 - 0.4], [u1, v1 + 0.5, h * 0.64 - 0.4], [u1, v1 + 0.5, h * 0.64 + 0.4], [u0, v1 + 0.5, h * 0.64 + 0.4]] }); }
   else if (kind === 'shelf') { faceBox(faces, u0, v0, u1, v1, 0, h, 'cabinet'); for (const k of [0.2, 0.4, 0.6, 0.8]) faces.push({ cls: 'seam', n: [0, 1, 0], pts: [[u0, v1 + 0.5, h * k - 0.4], [u1, v1 + 0.5, h * k - 0.4], [u1, v1 + 0.5, h * k + 0.4], [u0, v1 + 0.5, h * k + 0.4]] }); }
@@ -2710,7 +3134,7 @@ function objectFaces(shape, hasTv) {
   return faces;
 }
 function renderFaces(faces, cx, cy, z0, facing) {
-  const turn = { s: (u, v) => [u, v], n: (u, v) => [-u, -v], e: (u, v) => [v, -u], w: (u, v) => [-v, u] }[facing] || ((u, v) => [u, v]);
+  const turn = UV_TURN[facing] || UV_TURN.s;
   let out = '';
   for (const f of faces) {
     const [nx, ny] = turn(f.n[0], f.n[1]); const nz = f.n[2];
@@ -2755,7 +3179,7 @@ function tipHtml(id) {
   const next = st.items.slice(0, 3).map(s => { const [lbl, cls] = dueText(s); return `<li><span>${esc(s.task)}</span><span class="${cls.replace('m', '').trim()}">${lbl}</span></li>`; }).join('');
   const odo = isCar(a) ? odometerOf(a.id) : null;
   return `<div class="tip-head"><span class="glyph">${assetIcon(a)}</span><div><b>${esc(a.name)}</b><div class="sub">${esc([a.type, a.make].filter(Boolean).join(' · '))}</div></div><i class="dot ${st.cls}"></i></div>
-    <div class="tip-status ${st.cls}">${esc(st.label)}</div>
+    ${isPet(a) ? catLine(id) : ''}<div class="tip-status ${st.cls}">${esc(st.label)}</div>
     ${isCar(a) ? `<div class="tip-line mono">${odo ? `${miles(odo.miles)} mi · read ${fmtDate(odo.on)}` : 'No odometer reading yet'}</div>` : ''}${lifeLine(a)}
     ${next ? `<ul class="tip-list">${next}</ul>` : ''}
     ${st.parts.length ? `<div class="tip-line clamp">Inside: ${esc(st.parts.map(c => c.name).join(', '))}</div>` : ''}
@@ -2775,7 +3199,7 @@ function cardHtml(id, rail = false) {
   const odo = isCar(a) ? odometerOf(a.id) : null;
   return `<header class="card-head">${rail ? `<button type="button" class="icon card-back" data-close aria-label="Back to the list" title="Back to the list">←</button>` : ''}<span class="glyph" aria-hidden="true">${assetIcon(a)}</span><div class="ttl"><b id="map-card-name">${esc(a.name)}</b><div class="sub">${esc([a.type, a.make].filter(Boolean).join(' · '))}</div></div><i class="dot ${deep.cls}" title="${esc(deep.label)}"></i><button type="button" class="icon card-x" data-close aria-label="Close" title="Close (Esc)">×</button></header>
     <div class="card-body" data-keep-scroll="map-card:${a.id}">
-    <div class="tip-status ${deep.cls}">${esc(deep.label)}</div>
+    ${isPet(a) ? catLine(id) : ''}<div class="tip-status ${deep.cls}">${esc(deep.label)}</div>
     ${isCar(a) ? `<div class="tip-line mono">${odo ? `${miles(odo.miles)} mi · read ${fmtDate(odo.on)}` : 'No odometer reading yet'}</div>` : ''}${lifeLine(a)}
     ${host ? `<div class="tip-line">Inside <button type="button" class="link" data-sel="${host.id}">${esc(host.name)}</button>${room ? ` · ${esc(room.name)}` : ''}</div>` : room ? `<div class="tip-line">${esc(room.name)}</div>` : ''}
     ${inside.length ? `<div class="tip-sub">Inside this</div><ul class="tip-parts">${inside.map(c => { const cs = assetStatus(c.id); return `<li><button type="button" data-sel="${c.id}"><span class="glyph">${assetIcon(c)}</span><span class="t">${esc(c.name)}<span class="sub">${esc(cs.label)}</span></span><i class="dot ${cs.cls}"></i></button></li>`; }).join('')}</ul>` : ''}
