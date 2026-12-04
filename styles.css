@@ -795,6 +795,7 @@ a.tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .map-wrap.edit .room { cursor: move; }
 .box .ft { fill: var(--model-top); } .box .fx { fill: var(--model-x); } .box .fy { fill: var(--model-y); }
 .wall.int .ft { fill: #dfe7f0; }
+.wall.see { opacity: .32; } /* standing in front of a component it would hide (seeThrough) */
 /* the outer faces of the front walls, lit as the sun (or moon) falls on them: the drawing sets the colours by the time */
 .wall.ext.out-y .fy { fill: var(--out-y, var(--model-y)); } .wall.ext.out-x .fx { fill: var(--out-x, var(--model-x)); }
 .door .sill { stroke: var(--bp-door); stroke-width: 5; stroke-linecap: butt; }

@@ -2304,18 +2304,25 @@ function assetShape(a, room = null) {
   if (!sh) sh = isCar(a) ? SHAPES[1][1] : { kind: 'box', w: 2.2, d: 2.2, h: 2.4 };
   // facing: the way the nose points (n = toward the back of the map, s = toward the viewer, e, w); parked outdoors a car faces the house
   const facing = (a.map && a.map.facing) || (room && room.kind === 'outdoor' ? 'n' : 's'); const across = facing === 'e' || facing === 'w';
-  // A size set on the component itself (map.w across, map.d deep, as it faces, in map units) wins over its kind's: a long shelf, a wide bench
+  // A size set on the component itself (map.w across, map.d deep, as it faces, map.h tall, in map units) wins over its kind's: a long
+  // shelf, a wide bench, a low cubby unit
   const own = k => { const v = a.map ? Number(a.map[k]) : NaN; return v > 0 ? Math.round(v) : null; }; const sw = own('w') ?? ft(sh.w), sd = own('d') ?? ft(sh.d);
-  return { ...sh, w: across ? sd : sw, d: across ? sw : sd, h: ft(sh.h), facing, icon: assetIcon(a), left: sh.kind === 'sectional' && /\bleft\b|\blaf\b/i.test(t) };
+  return { ...sh, w: across ? sd : sw, d: across ? sw : sd, h: own('h') ?? ft(sh.h), facing, icon: assetIcon(a), left: sh.kind === 'sectional' && /\bleft\b|\blaf\b/i.test(t) };
 }
 // What a component keeps of its map record when it moves: the way it faces and any size set on it
-const keepOnMove = m => m ? Object.fromEntries(['facing', 'w', 'd'].filter(k => m[k] != null && m[k] !== '').map(k => [k, m[k]])) : {};
+const keepOnMove = m => m ? Object.fromEntries(['facing', 'w', 'd', 'h'].filter(k => m[k] != null && m[k] !== '').map(k => [k, m[k]])) : {};
 // Turning a component on the map (edit mode: the turn handle, R and Shift+R, the selected thing's card). Only components turn: a
 // room piece is a rectangle whose corner handle already swaps its width and depth, and turning one would pull it off its doors and
 // away from the pieces it joins. TURN runs clockwise seen from above; a turn saves map.facing like the editor's Facing field and the
 // turn tool, as one step of the layout undo.
 const TURN = ['n', 'e', 's', 'w'];
-const FACE = { n: 'North: front away from you', e: 'East: front to the right', s: 'South: front toward you', w: 'West: front to the left' };
+// A facing is kept as a way on the plan (n: its front to the top of the plan, away from you); it is named by the compass, the plan's
+// top facing the way the layout says (mapData().north, to the nearest quarter turn), so a shelf on a north wall faces south.
+const WAY = { n: 'away from you', e: 'to the right', s: 'toward you', w: 'to the left' }, POINTS = ['North', 'East', 'South', 'West'];
+const quarter = () => ((Math.round((mapData().north || 0) / 90) % 4) + 4) % 4;
+const compassOf = f => POINTS[(TURN.indexOf(f) + quarter()) % 4];
+const faceName = f => `${compassOf(f)}: front ${WAY[f]}`;
+const byCompass = () => TURN.map((_, i) => TURN[(i - quarter() + 4) % 4]); // the plan ways in compass order, the one facing north first
 const facingOf = a => assetShape(a, assetRoom(a)).facing;
 async function turnThing(id, by = 1, to = null) {
   const a = store.assets[id]; if (!a || !a.map) return;
@@ -2463,7 +2470,7 @@ function thingCard(p) {
   return `<section class="map-room-card map-thing-card" id="map-thing-card" aria-label="Selected component">
     <header><b>Component</b><span class="size" title="Across × deep, as it faces">${feetOf(shape.w, shape.d)}</span><button type="button" class="icon" data-action="map-room-close" aria-label="Close" title="Close (Esc)">×</button></header>
     <p class="thing-name"><span class="glyph" aria-hidden="true">${assetIcon(a)}</span><span>${esc(a.name)}</span></p>
-    <div class="field"><span>Facing</span><div class="seg face" role="group" aria-label="Facing">${TURN.map(f => `<button type="button" data-action="map-face" data-value="${f}" aria-pressed="${shape.facing === f}" aria-label="${FACE[f]}" title="${FACE[f]}"><span aria-hidden="true">${arrow[f]}</span> ${f.toUpperCase()}</button>`).join('')}</div></div>
+    <div class="field"><span>Facing</span><div class="seg face" role="group" aria-label="Facing">${byCompass().map(f => `<button type="button" data-action="map-face" data-value="${f}" aria-pressed="${shape.facing === f}" aria-label="${faceName(f)}" title="${faceName(f)}"><span aria-hidden="true">${arrow[f]}</span> ${compassOf(f)[0]}</button>`).join('')}</div></div>
     <div class="row">${btn('⟲ Turn left', 'map-turn', `data-value="-1" title="Turn left${touch ? '' : ' (Shift+R)'}" aria-keyshortcuts="Shift+R"`)}${btn('⟳ Turn right', 'map-turn', `data-value="1" title="Turn right${touch ? '' : ' (R)'}" aria-keyshortcuts="R"`)}</div>
     <p class="hint">${a.map.room ? `Laid out in ${esc(room ? room.name : 'its room')} with the room's other things; drag it to pin it by hand.` : `Pinned by hand${room ? ` in ${esc(room.name)}` : ''}; drag it to move it.`}</p>
     <div class="row">${btn('Take off the map', 'map-unplace', `data-id="${a.id}"`)}<a class="btn small ghost" href="#/assets/${a.id}">Open page ↗</a></div>
@@ -2813,6 +2820,40 @@ function winFace(p, w, a, b, cls) {
 const wallAt = (pieces, d) => pieces.find(p => p.horiz ? d.dir === 'h' && p.y0 === d.y && d.x >= p.x0 - d.w && d.x <= p.x1 + d.w : d.dir === 'v' && p.x0 === d.x && d.y >= p.y0 - d.w && d.y <= p.y1 + d.w);
 // The house's outline on the 3D drawing, [X, Y] points round it: its rooms from the ground to the top of the walls
 const houseSil = rooms => hull(rooms.flatMap(r => [[r.x, r.y], [r.x + r.w, r.y], [r.x + r.w, r.y + r.h], [r.x, r.y + r.h]].flatMap(([x, y]) => [isoP(x, y, ISO_H), isoP(x, y, -SLAB)]).map(p => [p.X, p.Y])));
+// Is footprint A [x0, y0, x1, y1] wholly behind footprint B, as the 3D drawing looks on (from +x, +y): its far side at or short of B's
+// near side on either axis. Both ways at once, they stand side by side across the screen and neither hides the other.
+const behindBox = (A, B) => A[2] <= B[0] + 0.01 || A[3] <= B[1] + 0.01;
+const inFront = (A, B) => behindBox(B, A) && !behindBox(A, B); // A stands in front of B, hiding it where they overlap on the screen
+// The painter's order for the 3D drawing: back to front by depth (x + y of the middle), except that of two things with a footprint
+// (walls, components) the one wholly behind the other comes first whatever their middles say. A long shelf against a wall stands in
+// front of every block of that wall, though the blocks near its ends have middles nearer the eye than its own. Things without one
+// (door leaves, cats and their props) keep their depth among the rest.
+function depthSort(ents) {
+  const by = ents.slice().sort((p, q) => p.d - q.d || p.k - q.k), n = by.length, after = by.map(() => []), need = new Array(n).fill(0);
+  const sx = b => [b[0] - b[3], b[2] - b[1]]; // across the screen, X goes with x - y
+  for (let i = 0; i < n; i++) { const A = by[i].box; if (!A) continue; const a = sx(A);
+    for (let j = 0; j < n; j++) { const B = by[j].box; if (i === j || !B || !inFront(B, A)) continue; const b = sx(B); if (a[1] <= b[0] || b[1] <= a[0]) continue; after[i].push(j); need[j]++; } }
+  const out = [], done = new Uint8Array(n);
+  for (let c = 0; c < n; c++) {
+    let i = 0; while (i < n && (done[i] || need[i])) i++;
+    if (i === n) i = done.indexOf(0); // a ring of things each behind the next (boxes that cross): the hindmost by depth goes first
+    done[i] = 1; out.push(by[i]); for (const j of after[i]) need[j]--;
+  }
+  return out;
+}
+// A wall that stands in front of a component and covers the top or the middle of it goes see-through (class see), so a thing out
+// behind the house, like the AC beyond a back wall, or a tall one behind a low wall, can still be seen through it: every block of
+// wall in front of it that covers any of its top or half-way corners, not only the block over its middle.
+function seeThrough(ents) {
+  const things = ents.filter(e => e.eye && e.box), walls = ents.filter(e => e.h != null && e.box); if (!things.length) return;
+  const inside = (poly, q) => poly.every((a, i) => { const b = poly[(i + 1) % poly.length]; return (b[0] - a[0]) * (q.Y - a[1]) - (b[1] - a[1]) * (q.X - a[0]) >= 0; });
+  const sil = new Map(walls.map(e => { const [x0, y0, x1, y1] = e.box; return [e, hull([[x0, y0], [x1, y0], [x1, y1], [x0, y1]].flatMap(([x, y]) => [0, e.h].map(z => { const P = isoP(x, y, z); return [P.X, P.Y]; })))]; }));
+  for (const t of things) {
+    const front = walls.filter(e => inFront(e.box, t.box)); if (!front.some(e => t.eye.some(q => inside(sil.get(e), q)))) continue;
+    for (const e of front) if (t.eye.some(q => inside(sil.get(e), q)) || t.rim.some(q => inside(sil.get(e), q))) e.see = true;
+  }
+  for (const e of walls) if (e.see) e.html = e.html.replace('<g class="wall ', '<g class="wall see ');
+}
 // Floors and slab first, then walls, door leaves and components sorted by depth, labels and callouts on top.
 function isoSvg(rooms, doors, placed, bgData, summary = new Map(), opts = {}) {
   const svgId = opts.id || 'map-svg', sfx = svgId === 'map-svg' ? '' : `-${svgId}`; // defs ids must be unique when two drawings share a page
@@ -2870,7 +2911,7 @@ function isoSvg(rooms, doors, placed, bgData, summary = new Map(), opts = {}) {
       const box = p.horiz ? [a2, p.y0 - ht, b2, p.y0 + ht] : [p.x0 - ht, a2, p.x0 + ht, b2];
       // a window across this block of wall is drawn with it, so it sorts among the things as the wall does (a cat on the sill in front):
       // its part over the whole block, the overlap at each end too, as the next block covers the end of this one where they meet
-      ents.push({ d: (box[0] + box[2]) / 2 + (box[1] + box[3]) / 2, k: 0, html: `<g class="wall ${p.ext ? `ext${p.side === 'bottom' ? ' out-y' : p.side === 'right' ? ' out-x' : ''}` : 'int'}${ed && ed.sel === p.room.id ? ' sel' : ''}" data-room="${p.room.id}">${isoBox(...box, p.h)}${sunOn.length ? sunPart(a2, b) : ''}${onIt.map(w => winFace(p, w, a2, b2, winCls(w))).join('')}</g>` });
+      ents.push({ d: (box[0] + box[2]) / 2 + (box[1] + box[3]) / 2, k: 0, box, h: p.h, html: `<g class="wall ${p.ext ? `ext${p.side === 'bottom' ? ' out-y' : p.side === 'right' ? ' out-x' : ''}` : 'int'}${ed && ed.sel === p.room.id ? ' sel' : ''}" data-room="${p.room.id}">${isoBox(...box, p.h)}${sunOn.length ? sunPart(a2, b) : ''}${onIt.map(w => winFace(p, w, a2, b2, winCls(w))).join('')}</g>` });
     }
   }
   for (const d of doors) { const { floor, leaf, depth } = isoDoor(d, wallAt(pieces, d), !!ed); flat.push(floor); if (leaf) ents.push({ d: depth, k: 0.5, html: leaf }); }
@@ -2886,9 +2927,9 @@ function isoSvg(rooms, doors, placed, bgData, summary = new Map(), opts = {}) {
     const top = p.shape.h + (p.shape.kind === 'console' && parts(p.a.id).some(c => assetShape(c).kind === 'tv') ? ft(3.2) : 0);
     p.up = claim([40, 68, 96, 124, 152, 180], up => { const T = isoP(p.x, p.y, p.z0 + top + up); return { x0: T.X - 10, x1: T.X - 10 + w, y0: T.Y - 12, y1: T.Y + 12 }; });
   }
-  for (const p of placed) { const m = isoObject(p, ed); ents.push({ d: p.x + p.y, k: 1, html: m.body }); if (!opts.mini) labels.push(m.callout); }
+  for (const p of placed) { const m = isoObject(p, ed), { w, d, h } = p.shape; ents.push({ d: p.x + p.y, k: 1, html: m.body, box: [p.x - w / 2, p.y - d / 2, p.x + w / 2, p.y + d / 2], eye: [isoP(p.x, p.y, p.z0 + h), isoP(p.x, p.y, p.z0 + h / 2)], rim: [[p.x - w / 2, p.y - d / 2], [p.x + w / 2, p.y - d / 2], [p.x + w / 2, p.y + d / 2], [p.x - w / 2, p.y + d / 2]].flatMap(([x, y]) => [isoP(x, y, p.z0 + h), isoP(x, y, p.z0 + h / 2)]) }); if (!opts.mini) labels.push(m.callout); }
   if (!ed) { const cats = catsOn(indoor); flat.push(...cats.flat); ents.push(...cats.ents); }
-  ents.sort((p, q) => p.d - q.d || p.k - q.k);
+  seeThrough(ents); ents.splice(0, ents.length, ...depthSort(ents));
   // editing: over everything, a resize handle at the selected room piece's front corner (the one nearest the viewer, as Plan's sits
   // at the bottom right; one per piece would crowd a small drawing) and the selected component's turn handle under its pad's front corner; scratch takes the shapes drawn while
   // dragging, in plan units (the group carries the projection), and scratch-top their size tags, upright
@@ -4331,7 +4372,7 @@ function openEditor(coll, data = {}, presets = {}) {
     if (f.t === 'select') input = `<select id="${id}" name="${f.k}">${f.opts.map(o => `<option value="${esc(o)}" ${String(v) === String(o) ? 'selected' : ''}>${esc(o) || '—'}</option>`).join('')}${v && !f.opts.some(o => String(o) === String(v)) ? `<option value="${esc(v)}" selected>${esc(v)}</option>` : ''}</select>`;
     else if (f.t === 'asset') input = assetBox(id, f, store.assets[v] ? v : '', data.id); // a deleted asset starts empty, as the select it replaced did
     else if (f.t === 'room') { const cur = roomValue(data); input = `<select id="${id}" name="${f.k}" data-initial="${esc(cur)}">${roomOptions(cur)}</select>`; }
-    else if (f.t === 'facing') { const cur = (data.map && data.map.facing) || ''; input = `<select id="${id}" name="${f.k}" data-initial="${esc(cur)}">${[['', 'Default'], ['s', 'South: front toward you'], ['n', 'North: front away from you'], ['e', 'East: front to the right'], ['w', 'West: front to the left']].map(([v, l]) => `<option value="${v}" ${cur === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`; } // short enough not to clip; syncFacing names the default
+    else if (f.t === 'facing') { const cur = (data.map && data.map.facing) || ''; input = `<select id="${id}" name="${f.k}" data-initial="${esc(cur)}">${[['', 'Default'], ...['s', 'n', 'e', 'w'].map(f => [f, faceName(f)])].map(([v, l]) => `<option value="${v}" ${cur === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`; } // short enough not to clip; syncFacing names the default
     else if (f.t === 'md') input = mdBox(id, f, v);
     else if (f.t === 'long') input = `<textarea id="${id}" name="${f.k}" class="grow" rows="2" spellcheck="false" ${f.ph ? `placeholder="${esc(f.ph)}"` : ''}>${esc(v)}</textarea>`; // plain text that may run to lines (Specs): grows with it
     else if (f.t === 'tags') input = tagsBox(id, f, v); // a game's platforms or services: ticks, and a box for more
@@ -4637,12 +4678,12 @@ $('#editor-form').addEventListener('keydown', e => {
   if (save || (e.repeat && e.target.tagName === 'INPUT')) e.preventDefault(); if (save && !e.repeat) $('#editor-form').requestSubmit($('#editor-save'));
 });
 // Facing only means something on the map: shown once the thing has a room (or keeps the spot it was placed on), its default named
-// as assetShape works it out: things in an outdoor room face the house (north), the rest face the viewer (south).
+// as assetShape works it out: things in an outdoor room face the house (the top of the plan), the rest face the viewer (its bottom).
 function syncFacing() {
   const rm = $('#f-room'), fc = $('#f-facing'); if (!rm || !fc) return; const b = $('#editor')._base || {};
   const kept = rm.value === rm.dataset.initial && !!b.map, [fl, ...k] = rm.value.split('|');
   const r = rm.value ? mapData().rooms.find(x => x.floor === fl && roomKey(x) === k.join('|')) : kept ? assetRoom(b) : null;
-  fc.closest('.field').hidden = !(rm.value || kept); fc.options[0].textContent = `Default (${r && r.kind === 'outdoor' ? 'north' : 'south'})`;
+  fc.closest('.field').hidden = !(rm.value || kept); fc.options[0].textContent = `Default (${compassOf(r && r.kind === 'outdoor' ? 'n' : 's').toLowerCase()})`;
 }
 $('#editor-fields').addEventListener('change', e => { if (e.target.id === 'f-room') syncFacing(); });
 // Specs grows with what it holds: CSS field-sizing where the browser has it, else its height follows its content
