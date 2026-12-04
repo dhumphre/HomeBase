@@ -375,6 +375,11 @@ a.cost-line:focus-visible { outline: 2px solid var(--accent); outline-offset: -2
 .chip.medium { background: var(--amber-soft); color: var(--brown-ink); } /* brown ink, not amber: amber on its own tint is too faint for 11 px text */
 .chip.low { background: none; color: var(--ink-3); box-shadow: inset 0 0 0 1px var(--rule); }
 .chip .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } /* "priority" after the word, for a screen reader */
+.chip.playing { background: var(--accent-soft); color: var(--accent-ink); } /* a game's status */
+.chip.backlog { background: var(--blue-soft); color: var(--blue-ink); }
+.chip.finished { background: var(--surface-2); color: var(--ink-3); }
+.chip.dropped { background: none; color: var(--ink-3); box-shadow: inset 0 0 0 1px var(--rule); }
+.chips { display: inline-flex; flex-wrap: wrap; gap: 4px; } /* a game's platforms or services on its page */
 
 /* toolbar / filters */
 .toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 14px; }
@@ -473,6 +478,21 @@ code.ref-text { display: block; font-family: var(--mono); font-size: 14.5px; let
 /* Grouped by season: each season's months beside its count, the season we are in in the accent; a season with no tasks is one quiet line. */
 .sched-group > h2 .months { font: 500 11px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); white-space: nowrap; }
 .sched-group.now > h2 .n, .sched-group.now > h2 .months { color: var(--accent-ink); }
+/* The Game Shelf: Metacritic's two scores at the end of each row, the Metascore square and the user score round, as Metacritic draws
+   them; good, mixed and bad in the theme's green, amber and red. A game with no score keeps a faint empty slot, so the columns line
+   up, and the group heading names the columns. */
+.game-rows .scores { flex: none; display: flex; gap: 6px; }
+.score { display: inline-grid; place-items: center; width: 38px; height: 28px; border-radius: 6px; font: 600 13.5px var(--mono); font-variant-numeric: tabular-nums; background: var(--surface-2); color: var(--ink-2); }
+.score.user { border-radius: 999px; }
+.score.good { background: var(--accent-soft); color: var(--accent-ink); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent); }
+.score.mixed { background: var(--amber-soft); color: var(--brown-ink); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--amber) 45%, transparent); }
+.score.bad { background: var(--danger-soft); color: var(--danger); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger) 45%, transparent); }
+.score.none { background: none; box-shadow: inset 0 0 0 1px var(--rule-2); }
+.score .vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.props .score { width: auto; min-width: 38px; padding: 0 8px; }
+.game-group > h2 .score-cols { margin-left: auto; display: flex; gap: 6px; padding-right: 17px; font: 500 10.5px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); }
+.game-group > h2 .score-cols span { width: 38px; text-align: center; }
+@media (max-width: 760px) { .game-rows li .chip { display: none; } } /* a phone keeps the title and the scores; the status is on the game's page */
 .season-empty { margin: 0; padding: 2px 2px 4px; color: var(--ink-3); font-size: 13.5px; }
 /* Home's "This season" line at the foot of Due soon: a link to Schedule grouped by season. */
 .card > .season-line { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; padding: 10px 16px; border-top: 1px solid var(--rule-2); color: var(--ink-2); font-size: 13.5px; }
@@ -537,6 +557,13 @@ dialog::backdrop { background: rgba(10, 14, 12, .45); backdrop-filter: blur(2px)
 .field label.carry { display: flex; align-items: flex-start; gap: 10px; padding: 8px 10px; border: 1px solid var(--rule); border-radius: 8px; background: var(--bg); font: inherit; font-size: 14px; letter-spacing: 0; text-transform: none; color: var(--ink); cursor: pointer; }
 .field label.carry input { width: 18px; height: 18px; margin: 1px 0 0; padding: 0; flex: none; accent-color: var(--accent); }
 .carry .sub { display: block; margin-top: 2px; font-size: 12.5px; color: var(--ink-3); overflow-wrap: anywhere; }
+/* a list field (a game's platforms, its services): a pill to tick for each value, then a box for others */
+.tags { display: flex; flex-wrap: wrap; gap: 6px; }
+.field label.tag { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px 4px 8px; border: 1px solid var(--rule); border-radius: 999px; background: var(--bg); font: inherit; font-size: 13.5px; letter-spacing: 0; text-transform: none; color: var(--ink); cursor: pointer; }
+.field label.tag input { width: 15px; height: 15px; margin: 0; padding: 0; flex: none; accent-color: var(--accent); }
+.field label.tag:has(input:checked) { background: var(--accent-soft); border-color: color-mix(in srgb, var(--accent) 45%, transparent); color: var(--accent-ink); }
+.field label.tag:has(input:focus-visible) { outline: 2px solid color-mix(in srgb, var(--accent) 50%, transparent); outline-offset: 1px; }
+.field .tags-more { margin-top: 4px; }
 .field input, .field select, .field textarea { font: inherit; padding: 8px 10px; border: 1px solid var(--rule); border-radius: 8px; background: var(--bg); color: var(--ink); width: 100%; }
 .field textarea { min-height: 120px; font-family: var(--mono); font-size: 13.5px; resize: vertical; }
 .field textarea.grow { min-height: calc(2lh + 18px); max-height: 40vh; field-sizing: content; resize: none; } /* Specs: as tall as what it holds (app.js growArea where field-sizing is missing) */

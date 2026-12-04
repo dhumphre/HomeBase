@@ -96,6 +96,14 @@ const COATS = {
 // go by the date on the package alone.
 const SPICE_LIFE = { 'Whole Spice': 4, 'Ground Spice': 3, 'Dried Herb': 2, 'Seasoning Blend': 2, 'Oily Seeds': 1 };
 const SPICE_CATS = [...Object.keys(SPICE_LIFE), 'Salt & Sugar', 'Pantry Item'];
+// The Game Shelf: what a game plays on and where it is owned are lists, each from a set that grows. These come first, in this order;
+// then any other value a game already uses (gameValues), so the shelf's filters list each store once however it was typed. The
+// connector (tools/lib.mjs, remote/src/lib.ts) keeps the same lists and the same other names for them (GAME_ALIASES).
+const GAME_PLATFORMS = ['PC', 'PlayStation 5', 'PlayStation 4', 'Xbox Series X|S', 'Xbox One', 'Nintendo Switch 2', 'Nintendo Switch', 'Mac', 'iOS', 'Android'];
+const GAME_SERVICES = ['Steam', 'Epic Games Store', 'GOG', 'Microsoft Store', 'EA app', 'Ubisoft Connect', 'Battle.net', 'itch.io', 'PlayStation Store', 'PS5 disc', 'PS4 disc', 'Xbox Store', 'Xbox disc', 'Nintendo eShop', 'Switch cartridge'];
+const GAME_STATUS = ['Playing', 'Backlog', 'Finished', 'Dropped'];
+// Released: a whole date, or just the month or the year when that is all that is known.
+const GAME_RELEASED = '\\d{4}(-(0[1-9]|1[0-2])(-(0[1-9]|[12]\\d|3[01]))?)?';
 const SCHEMA = {
   // g: the small heading an asset field sits under in the editor, in the order groups lists them
   assets: { one: 'Asset', many: 'Assets', title: 'name', blurb: 'A furnace, a car, a mower: anything you maintain.', groups: ['Basics', 'Where it is', 'Purchase and life', 'Reference', 'Notes'], fields: [
@@ -185,7 +193,22 @@ const SCHEMA = {
     { k: 'stock', l: 'Stock', t: 'select', opts: ['have', 'low', 'out'], def: () => 'have' },
     { k: 'bestBy', l: 'Best by (on the jar)', t: 'date' },
     { k: 'bought', l: 'Bought', t: 'date' },
-    { k: 'notes', l: 'Notes', t: 'md', wide: true } ] }
+    { k: 'notes', l: 'Notes', t: 'md', wide: true } ] },
+  // One per game, wherever it is owned. Kept apart from the house: no Home card, no place in the New picker (n and + add a game only
+  // on the shelf) and none in Search (finderSearch lists the collections it looks in one by one, and games is not among them).
+  // Metacritic's two scores are stored as its page shows them, with the day they were read; a game with none shows blank, never 0.
+  // show: how its page shows the value.
+  games: { one: 'Game', many: 'Game Shelf', title: 'title', blurb: 'A game you own: where, on what, and its Metacritic scores.', groups: ['Basics', 'Where you own it', 'Metacritic', 'Notes'], fields: [
+    { k: 'title', l: 'Title', t: 'text', req: true, wide: true, g: 'Basics' },
+    { k: 'released', l: 'Released', t: 'text', ph: '2025-03-14, or 2025-03, or 2025', pat: GAME_RELEASED, patMsg: 'A date such as 2025-03-14, or just 2025-03 or 2025', show: v => esc(releaseText(v)), g: 'Basics' },
+    { k: 'status', l: 'Status', t: 'select', opts: ['', ...GAME_STATUS], g: 'Basics' },
+    { k: 'platforms', l: 'Platforms', t: 'tags', opts: GAME_PLATFORMS, more: 'Another platform', wide: true, g: 'Where you own it' },
+    { k: 'services', l: 'Services and copies', t: 'tags', opts: GAME_SERVICES, more: 'Another service or copy', wide: true, g: 'Where you own it' },
+    { k: 'metascore', l: 'Metascore (0–100)', t: 'number', min: 0, max: 100, step: 1, show: v => scoreBadge('meta', v, true), g: 'Metacritic' },
+    { k: 'userScore', l: 'User score (0–10)', t: 'number', min: 0, max: 10, step: 0.1, show: v => scoreBadge('user', v, true), g: 'Metacritic' },
+    { k: 'scoresOn', l: 'Scores read on', t: 'date', g: 'Metacritic' },
+    { k: 'metacritic', l: 'Metacritic page', t: 'url', ph: 'https://www.metacritic.com/game/…', show: v => webLink(v), wide: true, g: 'Metacritic' },
+    { k: 'notes', l: 'Notes (markdown)', t: 'md', wide: true, g: 'Notes' } ] }
 };
 const COLLS = Object.keys(SCHEMA);
 
@@ -426,6 +449,7 @@ const HASH_FILTERS = {
   assets: { area: AREAS, group: ['room'], q: 'text' },
   pages: { q: 'text' },
   spices: { show: ['buy', 'expired', 'soon', 'good'], q: 'text' },
+  games: { status: GAME_STATUS, platform: 'text', service: 'text', sort: ['released', 'meta', 'user'], group: ['service', 'status', 'none'], q: 'text' },
   costs: { year: 'text' } // a year, or COST_UNDATED; costs() ignores one that has no costs
 };
 // a filter value the list would use, or '' (an asset id is only checked once the data is in: before that, nothing is known)
@@ -526,7 +550,7 @@ scrollMemo.pending = scrollMemo.at[scrollMemo.key] ?? null; // a reload: back wh
 
 const NAV = [
   ['home', 'Home', '⌂'], ['map', 'Map', 'M'], ['log', 'Log', 'L'], ['schedule', 'Schedule', 'S'], ['todos', 'To-dos', 'T'],
-  ['assets', 'Assets', 'A'], ['spices', 'Spices', 'I'], ['projects', 'Projects', 'P'], ['pages', 'Pages', 'W'], ['settings', 'Settings', '⚙'], ['help', 'Help', 'E']
+  ['assets', 'Assets', 'A'], ['spices', 'Spices', 'I'], ['projects', 'Projects', 'P'], ['pages', 'Pages', 'W'], ['games', 'Game Shelf', 'V'], ['settings', 'Settings', '⚙'], ['help', 'Help', 'E']
 ];
 
 // ---------------------------------------------------------------- render
@@ -537,7 +561,7 @@ function render() {
   appEl.dataset.state = 'in'; $('#landing').hidden = true; $('#shell').hidden = false;
   renderNav();
   const { view, id } = state.route;
-  const views = { home, map, log, costs, schedule, todos, assets, meds, spices, projects, pages, settings, help };
+  const views = { home, map, log, costs, schedule, todos, assets, meds, spices, projects, pages, games, settings, help };
   const fn = views[view] || home;
   const main = $('#main'), html = state.ready || view === 'help' ? fn(id) : skeleton(view, id), kept = keepState(main); // a live update must not wipe what is being typed
   keep.swapping = true; main.innerHTML = html; keep.swapping = false; main.classList.toggle('wide', view === 'map');
@@ -620,7 +644,7 @@ function restoreState(main, kept) {
 
 // On a phone (760 px and below) the sidebar's links give way to a tab bar for the four places used most, and More opens a sheet
 // with the rest. Line icons, drawn in currentColor so they follow the theme.
-const TABS = ['home', 'map', 'schedule', 'todos'], MORE = ['log', 'costs', 'assets', 'spices', 'projects', 'pages', 'settings', 'help']; // costs: not in the sidebar, where the Log's header links to it
+const TABS = ['home', 'map', 'schedule', 'todos'], MORE = ['log', 'costs', 'assets', 'spices', 'projects', 'pages', 'games', 'settings', 'help']; // costs: not in the sidebar, where the Log's header links to it
 const NAV_ICO = {
   home: '<path d="M4 10.5 12 4l8 6.5V20h-5.5v-5.5h-5V20H4z"/>',
   map: '<path d="M9 4.5 3.5 6.8v12.7L9 17.2l6 2.3 5.5-2.3V4.5L15 6.8zM9 4.5v12.7M15 6.8v12.7"/>',
@@ -633,6 +657,7 @@ const NAV_ICO = {
   spices: '<path d="M8.5 3.5h7v3h-7zM7.5 6.5h9l1.5 3.5v8.5a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V10zM9.5 14h5"/>', // a jar with its label
   projects: '<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>',
   pages: '<path d="M7 3.5h7l4.5 4.5v11a1.5 1.5 0 0 1-1.5 1.5H7A1.5 1.5 0 0 1 5.5 19V5A1.5 1.5 0 0 1 7 3.5zM14 3.5V8h4.5"/>',
+  games: '<path d="M7.5 7.5h9a4 4 0 0 1 4 4v3.2a2.8 2.8 0 0 1-5 1.7l-1.2-1.4h-4.6l-1.2 1.4a2.8 2.8 0 0 1-5-1.7v-3.2a4 4 0 0 1 4-4zM8 10v3.5M6.25 11.75h3.5"/><circle cx="15.5" cy="11" r=".9" fill="currentColor"/><circle cx="17.25" cy="13" r=".9" fill="currentColor"/>', // a controller
   help: '<circle cx="12" cy="12" r="8.5"/><path d="M9.6 9.6a2.5 2.5 0 1 1 3.7 2.2c-.8.5-1.3 1-1.3 2M12 16.8v.2"/>',
   settings: '<path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/>'
 };
@@ -758,7 +783,7 @@ function home() {
   const recent = list('log').sort(by('date', -1)).slice(0, 6);
   const projects = list('projects').filter(p => ['live', 'active'].includes(p.status)).sort(by('name'));
   const pages = list('pages').sort(by('updated', -1)).slice(0, 5);
-  const empty = COLLS.every(c => !list(c).length);
+  const empty = COLLS.every(c => c === 'games' || !list(c).length); // the Game Shelf is not the house: games alone still show the start
   // The tiles are links to the list each counts: Schedule narrowed to overdue or to the next 30 days (its "soon" is the tile's 0 to
   // 30 days), and To-dos and the log with their filters cleared (the empty query), so the list opens on what the number counted.
   // A card's "all" clears them the same way, so all means all.
@@ -1215,6 +1240,109 @@ function spices(id) {
     : `<div class="card"><div class="empty">${all.length ? 'No spices match.' : 'No spices yet. Add a jar with its best-by date and it is flagged when it needs replacing.'}</div></div>`}`;
 }
 
+// ----- the Game Shelf
+// One record per game (SCHEMA.games). Platforms and services are lists; a record typed by hand may hold one string, which counts
+// as a list (comma separated). Two spellings of a value share a key, case, spaces and punctuation aside ("ps5 disc" is "PS5 disc"),
+// so the filters and groups list each one once.
+const gameList = (g, k) => (Array.isArray(g[k]) ? g[k] : typeof g[k] === 'string' ? g[k].split(',') : []).map(x => String(x ?? '').trim()).filter(Boolean);
+const tagKey = s => fnorm(s).replace(/[^a-z0-9]/g, '');
+// Other names for the known values, by key, as the connector takes them too (GAME_ALIASES in tools/lib.mjs and remote/src/lib.ts)
+const GAME_ALIASES = {
+  platforms: { windows: 'PC', ps5: 'PlayStation 5', ps5pro: 'PlayStation 5', playstation5pro: 'PlayStation 5', ps4: 'PlayStation 4', ps4pro: 'PlayStation 4', xboxseriesx: 'Xbox Series X|S', xboxseriess: 'Xbox Series X|S', xboxseries: 'Xbox Series X|S', xsx: 'Xbox Series X|S', xb1: 'Xbox One', switch: 'Nintendo Switch', switch1: 'Nintendo Switch', switch2: 'Nintendo Switch 2', macos: 'Mac', osx: 'Mac', iphone: 'iOS', ipad: 'iOS' },
+  services: { epic: 'Epic Games Store', epicgames: 'Epic Games Store', egs: 'Epic Games Store', gogcom: 'GOG', msstore: 'Microsoft Store', windowsstore: 'Microsoft Store', origin: 'EA app', ea: 'EA app', eaplay: 'EA app', uplay: 'Ubisoft Connect', ubisoft: 'Ubisoft Connect', bnet: 'Battle.net', blizzard: 'Battle.net', itch: 'itch.io', psn: 'PlayStation Store', psstore: 'PlayStation Store', playstationnetwork: 'PlayStation Store', ps5physical: 'PS5 disc', physicalps5: 'PS5 disc', physicalps5game: 'PS5 disc', ps5disk: 'PS5 disc', ps5bluray: 'PS5 disc', ps4physical: 'PS4 disc', physicalps4: 'PS4 disc', physicalps4game: 'PS4 disc', ps4disk: 'PS4 disc', xboxdisk: 'Xbox disc', physicalxbox: 'Xbox disc', eshop: 'Nintendo eShop', switchcart: 'Switch cartridge', physicalswitch: 'Switch cartridge', physicalswitchgame: 'Switch cartridge' }
+};
+const gameKnown = k => k === 'platforms' ? GAME_PLATFORMS : GAME_SERVICES;
+// One value as the shelf keeps it: the known spelling where it is one (or another name for one), else as typed.
+const gameValue = (k, v) => { const t = String(v ?? '').trim(), key = tagKey(t); return gameKnown(k).find(x => tagKey(x) === key) || GAME_ALIASES[k][key] || t; };
+// The values a list field offers: the known set in its order, then the others games use (and extra), A to Z, each once.
+function gameValues(k, extra = []) {
+  const seen = new Set(gameKnown(k).map(tagKey)), more = [];
+  for (const v of [...list('games').flatMap(g => gameList(g, k)), ...extra]) { const c = gameValue(k, v), key = tagKey(c); if (key && !seen.has(key)) { seen.add(key); more.push(c); } }
+  return [...gameKnown(k), ...more.sort((a, b) => a.localeCompare(b, undefined, { sensitivity: 'base' }))];
+}
+// What a list field saves: each value once, in the shelf's spelling (gameValues), in the order given; [] for none.
+function gameTags(k, vals) {
+  const opts = gameValues(k), seen = new Set(), out = [];
+  for (const v of vals) { const c = gameValue(k, v), key = tagKey(c); if (!key || seen.has(key)) continue; seen.add(key); out.push(opts.find(o => tagKey(o) === key) || c); }
+  return out;
+}
+const hasTag = (g, k, v) => { const key = tagKey(gameValue(k, v)); return gameList(g, k).some(x => tagKey(gameValue(k, x)) === key); };
+// A score as stored, or null: a game Metacritic has not scored has none, never a 0. Metascore 0 to 100, user score 0 to 10.
+const gameScore = (kind, v) => { if (v == null || v === '') return null; const n = Number(v), top = kind === 'meta' ? 100 : 10; return Number.isFinite(n) && n >= 0 && n <= top ? n : null; };
+// Metacritic's colours: favourable from 75 (7.5), mixed from 50 (5.0), the rest unfavourable. A row with no score keeps an empty
+// slot, so the column stays lined up. page: on the game's own page, where the label beside it already says which score it is.
+function scoreBadge(kind, v, page = false) {
+  const n = gameScore(kind, v), what = kind === 'meta' ? 'Metascore' : 'User score';
+  if (n == null) return page ? '' : `<span class="score ${kind} none" title="No ${what.toLowerCase()}"></span>`;
+  const top = kind === 'meta' ? 100 : 10, cls = n >= top * 0.75 ? 'good' : n >= top * 0.5 ? 'mixed' : 'bad', txt = kind === 'meta' ? String(Math.round(n)) : n.toFixed(1);
+  return `<span class="score ${kind} ${cls}" title="${what} ${txt}">${page ? '' : `<span class="vh">${what} </span>`}${txt}</span>`;
+}
+// Released, as typed (2025-03-14, 2025-03 or 2025) shown as Mar 14, 2025, Mar 2025 or 2025; anything else as it is.
+const RELEASED_RE = new RegExp(`^(?:${GAME_RELEASED})$`);
+function releaseText(s) {
+  const t = String(s ?? '').trim(); if (!RELEASED_RE.test(t)) return t;
+  const [y, m, d] = t.split('-').map(Number), dt = new Date(y, (m || 1) - 1, d || 1); dt.setFullYear(y); // a year under 100 stays itself
+  return d ? dt.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : m ? dt.toLocaleDateString(undefined, { month: 'short', year: 'numeric' }) : String(y);
+}
+const releaseKey = s => { const t = String(s ?? '').trim(); return RELEASED_RE.test(t) ? `${t}-00-00`.slice(0, 10) : ''; }; // 2025 sorts as the start of 2025
+const gameTitleKey = t => fnorm(t).replace(/^(the|a|an)\s+/, ''); // The Witcher files under W
+const webLink = v => /^https?:\/\//i.test(String(v)) ? `<a href="${esc(v)}" target="_blank" rel="noopener">${esc(String(v).replace(/^https?:\/\/(www\.)?/i, ''))}</a>` : esc(v);
+// k: the list the rows are grouped by, which the line under the title leaves out (its heading says it)
+function gameRow(g, k) {
+  const sub = [releaseText(g.released), k !== 'services' ? gameList(g, 'services').join(', ') : '', k !== 'platforms' ? gameList(g, 'platforms').join(', ') : ''].filter(Boolean);
+  return `<li><a class="t" href="#/games/${g.id}">${esc(g.title)}${sub.length ? `<span class="sub">${sub.map(esc).join(' · ')}</span>` : ''}</a>${k !== 'status' ? chip(g.status) : ''}<span class="scores">${scoreBadge('meta', g.metascore)}${scoreBadge('user', g.userScore)}</span></li>`;
+}
+const GAME_SORTS = [['', 'Title'], ['released', 'Released'], ['meta', 'Metascore'], ['user', 'User score']];
+const GAME_GROUPS = [['', 'Platform'], ['service', 'Service'], ['status', 'Status'], ['none', 'None']];
+// The shelf. Filters (state.filters.games): q searches title, release, status, platforms, services and notes (every word); status,
+// platform and service narrow; sort is title (A to Z, a leading The aside), released (newest first) or a score (highest first),
+// with what has none last; group is platform (the default), service, status or none. A game on two platforms is under each.
+function games(id) {
+  if (id) return detail('games', id);
+  const f = state.filters.games || {}, all = list('games'), words = fnorm(f.q).split(/\s+/).filter(Boolean);
+  const rows = all.filter(g => (!words.length || (h => words.every(w => h.includes(w)))(fnorm([g.title, g.released, releaseText(g.released), g.status, ...gameList(g, 'platforms'), ...gameList(g, 'services'), g.notes].join(' '))))
+    && (!f.status || g.status === f.status) && (!f.platform || hasTag(g, 'platforms', f.platform)) && (!f.service || hasTag(g, 'services', f.service)));
+  const byTitle = (a, b) => gameTitleKey(a.title).localeCompare(gameTitleKey(b.title), undefined, { numeric: true }) || String(a.title).localeCompare(String(b.title));
+  const score = k => g => gameScore(k, k === 'meta' ? g.metascore : g.userScore) ?? -1;
+  rows.sort(f.sort === 'released' ? (a, b) => releaseKey(b.released).localeCompare(releaseKey(a.released)) || byTitle(a, b) : f.sort === 'meta' || f.sort === 'user' ? (a, b) => score(f.sort)(b) - score(f.sort)(a) || byTitle(a, b) : byTitle);
+  const grp = ['service', 'status', 'none'].includes(f.group) ? f.group : '', lk = grp === 'service' ? 'services' : grp === '' ? 'platforms' : grp;
+  let groups;
+  if (grp === 'none') groups = [['All games', rows]];
+  else if (grp === 'status') groups = [...[...new Set([...GAME_STATUS, ...rows.map(g => g.status).filter(Boolean)])].map(v => [v, rows.filter(g => g.status === v)]), ['No status', rows.filter(g => !g.status)]];
+  else { const pick = grp === 'service' ? f.service : f.platform; groups = [...(pick ? [gameValue(lk, pick)] : gameValues(lk)).map(v => [v, rows.filter(g => hasTag(g, lk, v))]), ...(pick ? [] : [[grp === 'service' ? 'No service' : 'No platform', rows.filter(g => !gameList(g, lk).length)]])]; } // filtered to one: only its group, not the others those games are also on
+  groups = groups.filter(g => g[1].length);
+  // the platforms and services games are on, each with how many; the one picked stays listed whatever the count
+  const pickList = (k, key, label) => {
+    const cur = f[key] || '', n = v => all.filter(g => hasTag(g, k, v)).length, vals = gameValues(k, cur ? [cur] : []).filter(v => n(v) || (cur && tagKey(v) === tagKey(gameValue(k, cur))));
+    return `<select data-filter="games" data-key="${key}" aria-label="${label}"><option value="">All ${label.toLowerCase()}</option>${vals.map(v => `<option value="${esc(v)}" ${cur && tagKey(v) === tagKey(gameValue(k, cur)) ? 'selected' : ''}>${esc(v)} (${n(v)})</option>`).join('')}</select>`;
+  };
+  const seg = (key, label, opts, cls = '') => `<div class="seg${cls}" role="group" aria-label="${label}"><span class="seg-l" aria-hidden="true">${label}</span>${opts.map(([v, l]) => `<button type="button" aria-pressed="${(f[key] || '') === v}" data-filter="games" data-key="${key}" data-value="${v}" data-keep-focus="games-${key}:${v}">${l}</button>`).join('')}</div>`;
+  const cols = rows.some(g => gameScore('meta', g.metascore) != null || gameScore('user', g.userScore) != null) ? '<span class="score-cols" aria-hidden="true"><span>Meta</span><span>User</span></span>' : ''; // headings over the score columns
+  const playing = all.filter(g => g.status === 'Playing').length, narrowed = words.length || f.status || f.platform || f.service;
+  const preset = `data-coll="games"${f.platform ? ` data-game-platform="${esc(gameValue('platforms', f.platform))}"` : ''}${f.service ? ` data-game-service="${esc(gameValue('services', f.service))}"` : ''}${f.status ? ` data-game-status="${esc(f.status)}"` : ''}`; // a game added while filtered starts on that platform, service or status
+  return `
+    ${head('Game Shelf', { eyebrow: `${rows.length === all.length ? '' : `${rows.length} of `}${all.length} game${all.length === 1 ? '' : 's'}${playing ? ` · ${playing} playing` : ''}`, actions: btn('+ Game', 'new', preset, 'btn primary small') })}
+    <div class="toolbar"><input type="search" placeholder="Search games" value="${esc(f.q || '')}" data-filter="games" data-key="q">
+      <div class="seg" role="group" aria-label="Status">${[['', 'All'], ...GAME_STATUS.map(s => [s, s])].map(([v, l]) => `<button type="button" aria-pressed="${(f.status || '') === v}" data-filter="games" data-key="status" data-value="${v}">${l}</button>`).join('')}</div>
+      ${all.length ? `<div class="toolbar-more">${pickList('platforms', 'platform', 'Platforms')}${pickList('services', 'service', 'Services')}${seg('sort', 'Sort', GAME_SORTS)}${seg('group', 'Group by', GAME_GROUPS, ' group-by')}</div>` : ''}</div>
+    ${groups.length ? groups.map(([label, g]) => `<section class="section sched-group game-group"><h2>${esc(label)} <span class="n">${g.length}</span>${cols}</h2><div class="card"><ul class="rows wrap game-rows">${g.map(x => gameRow(x, lk)).join('')}</ul></div></section>`).join('')
+    : `<div class="card"><div class="empty">${all.length ? 'No games match.' : 'No games yet. Add one with + Game: where you own it, what it plays on, when it came out and its Metacritic scores.'}${all.length && narrowed ? `<div class="row" style="margin-top:10px">${btn('Show all games', 'games-clear')}</div>` : ''}</div></div>`}`;
+}
+// Show all games: the filters go, the sort and grouping stay
+document.addEventListener('click', e => { if (!e.target.closest('[data-action="games-clear"]')) return; const f = state.filters.games || {}; state.filters.games = { sort: f.sort, group: f.group }; render(); });
+// A list field in the editor (a game's platforms, its services): a tick for each value the shelf knows (gameValues) and any this
+// record holds, and a box for others, comma separated. Saved as a list (gameTags), or nothing when none is ticked or typed.
+function tagsBox(id, f, v) {
+  const mine = gameList({ v }, 'v'), have = new Set(mine.map(x => tagKey(gameValue(f.k, x))));
+  return `<div class="tags" role="group" aria-labelledby="${id}-l">${gameValues(f.k, mine).map(o => `<label class="tag"><input type="checkbox" name="${f.k}" value="${esc(o)}"${have.has(tagKey(o)) ? ' checked' : ''}><span>${esc(o)}</span></label>`).join('')}</div>
+    <input id="${id}" type="text" class="tags-more" placeholder="${esc(f.more)}: type it, or several, comma separated" aria-label="${esc(f.more)}, comma separated" autocomplete="off">`;
+}
+// n, + New and the phone's round +: on the Game Shelf they add a game (it is not in the picker); anywhere else they open the picker.
+function newHere() {
+  if (state.route.view !== 'games') return openPicker();
+  const b = !state.route.id && $('#main [data-action="new"][data-coll="games"]'); if (b) b.click(); else openEditor('games'); // the list's own button carries its filters
+}
+
 // ----- assets
 // A row per top-level thing with a status dot and what is next (assetStatusDeep: the worst of the thing and its parts); its parts
 // fold away beneath it. Filters (state.filters.assets): q searches name, type, make, serial and specs (every word, on the thing or
@@ -1662,9 +1790,9 @@ function detail(coll, id) {
   const s = SCHEMA[coll];
   if (!d) return head('Not found', { crumbs: `<a href="#/${coll}">${s.many}</a>` });
   const title = d[s.title];
-  const rows = s.fields.filter(f => f.k !== s.title && f.t !== 'md' && d[f.k] !== undefined && d[f.k] !== '' && d[f.k] !== null).map(f => {
+  const rows = s.fields.filter(f => f.k !== s.title && f.t !== 'md' && d[f.k] !== undefined && d[f.k] !== '' && d[f.k] !== null && !(f.t === 'tags' && !gameList(d, f.k).length)).map(f => {
     let v = d[f.k];
-    if (f.t === 'asset') v = assetLink(v) || '<span class="m">deleted asset</span>'; else if (f.t === 'date') v = fmtDate(v); else if (f.k === 'cost') v = money(v); else if (['mileage', 'everyMiles', 'lastMiles'].includes(f.k)) v = miles(v) + ' mi'; else if (f.t === 'select') v = chip(v); else v = esc(v);
+    if (f.show) v = f.show(v); else if (f.t === 'tags') v = `<span class="chips">${gameList(d, f.k).map(x => `<span class="chip">${esc(x)}</span>`).join(' ')}</span>`; else if (f.t === 'asset') v = assetLink(v) || '<span class="m">deleted asset</span>'; else if (f.t === 'date') v = fmtDate(v); else if (f.k === 'cost') v = money(v); else if (['mileage', 'everyMiles', 'lastMiles'].includes(f.k)) v = miles(v) + ' mi'; else if (f.t === 'select') v = chip(v); else v = esc(v);
     return [f.l, v];
   });
   if (coll === 'schedule') { // Every, Unit and Or every (miles) read as one line, as the Schedule row says it ("every month or 6,000 mi")
@@ -1675,11 +1803,11 @@ function detail(coll, id) {
   if (coll === 'log' && d.schedule && store.schedule[d.schedule]) rows.push(['From task', `<a href="#/schedule/${d.schedule}">${esc(store.schedule[d.schedule].task)}</a>`]);
   const logged = coll === 'todos' && d.status === 'done' && store.assets[d.asset] && todoEntry(d); if (logged) rows.push(['Logged', `<a href="#/log/${logged.id}">${esc(fmtDate(logged.date) || 'Log entry')}</a>`]); // see logTodo
   const notes = d.notes || d.body;
-  const extra = coll === 'spices' ? spiceBtns(d) : coll === 'schedule' ? (noBasis(d) ? btn('Set last done…', 'baseline', `data-id="${id}"`, 'btn small') : '') + btn('Mark done…', 'complete-sheet', `data-id="${id}"`, 'btn primary small') : coll === 'todos' && d.status !== 'done' ? btn('Mark done', 'toggle-todo', `data-id="${id}"`, 'btn primary small') : coll === 'todos' && store.assets[d.asset] && !logged ? btn('Log it…', 'todo-log', `data-id="${id}" title="Add this work to the log"`) : '';
+  const extra = coll === 'games' ? (/^https?:\/\//i.test(d.metacritic || '') ? `<a class="btn small" href="${esc(d.metacritic)}" target="_blank" rel="noopener">Metacritic ↗</a>` : '') : coll === 'spices' ? spiceBtns(d) : coll === 'schedule' ? (noBasis(d) ? btn('Set last done…', 'baseline', `data-id="${id}"`, 'btn small') : '') + btn('Mark done…', 'complete-sheet', `data-id="${id}"`, 'btn primary small') : coll === 'todos' && d.status !== 'done' ? btn('Mark done', 'toggle-todo', `data-id="${id}"`, 'btn primary small') : coll === 'todos' && store.assets[d.asset] && !logged ? btn('Log it…', 'todo-log', `data-id="${id}" title="Add this work to the log"`) : '';
   return `
     ${head(esc(title), { crumbs: `${pager(coll, id)}<a href="#/${coll}">${s.many}</a>`, actions: extra + btn('Edit', 'edit', `data-coll="${coll}" data-id="${id}"`) + btn('Duplicate', 'duplicate', `data-coll="${coll}" data-id="${id}"`) })}
     <div class="detail">
-      <div>${notes ? `<div class="page-body prose">${md(notes)}</div>` : `<div class="card"><div class="empty">No notes.</div></div>`}${coll === 'schedule' || coll === 'spices' ? '' : filesBlock(coll, d)}</div>
+      <div>${notes ? `<div class="page-body prose">${md(notes)}</div>` : `<div class="card"><div class="empty">No notes.</div></div>`}${['schedule', 'spices', 'games'].includes(coll) ? '' : filesBlock(coll, d)}</div>
       <aside class="card"><dl class="props">${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join('')}</dl></aside>
     </div>`;
 }
@@ -1687,7 +1815,7 @@ function detail(coll, id) {
 // from the list whatever its sort or grouping (log newest first, undated last; schedule soonest due first; to-dos open by due
 // date, then done). A record the filter hides (opened from Home or the finder) steps through the unfiltered list instead.
 function listOrder(coll, id) {
-  const page = { log, schedule, todos, spices }[coll]; if (!page) return [];
+  const page = { log, schedule, todos, spices, games }[coll]; if (!page) return [];
   const ids = () => [...new Set(Array.from(page().matchAll(new RegExp(`href="#/${coll}/([^"]+)"`, 'g')), m => m[1]))]; // the rows' links (href, data-row-href) only: a note's text is escaped, so a link written in it never counts
   let out = ids(); if (out.includes(id)) return out;
   const f = state.filters[coll]; state.filters[coll] = {}; try { out = ids(); } finally { state.filters[coll] = f; }
@@ -1777,9 +1905,10 @@ function helpHome() {
         <li><a href="#/map">Map</a>: the house drawn room by room, and where each asset is</li>
         <li><a href="#/spices">Spices</a>: the jars, when they expire and what to buy</li>
         <li>Pets: add each one under <a href="#/assets">Assets</a> with the area Pets. Its page holds its medications, vet visits, care schedule and files (records, vaccine certificates, lab results); a cat with a coat chosen walks the <a href="#/map">map</a></li>
-        <li><a href="#/projects">Projects</a> and <a href="#/pages">Pages</a>: longer notes; link them with <code>[[Title]]</code></li></ul>`)}
+        <li><a href="#/projects">Projects</a> and <a href="#/pages">Pages</a>: longer notes; link them with <code>[[Title]]</code></li>
+        <li><a href="#/games">Game Shelf</a>: the games you own, where you own them, and their Metacritic scores. It keeps to itself: Search and Home leave it out, and <b>+ New</b> adds a game only from the shelf</li></ul>`)}
       ${helpCard('Cars', `<p>A car task can repeat by months, by miles, or both, and comes due at whichever is first. Home Base estimates the miles from your odometer readings, so add one now and then. To get estimates, a task needs its <b>Last done at (mi)</b>.</p>`)}
-      ${helpCard('Finding things', `<p>Press <kbd>Ctrl</kbd> <kbd>K</kbd> (<kbd>⌘</kbd> <kbd>K</kbd> on a Mac), or use Search, to look through everything. <kbd>?</kbd> lists every keyboard shortcut.</p>`)}
+      ${helpCard('Finding things', `<p>Press <kbd>Ctrl</kbd> <kbd>K</kbd> (<kbd>⌘</kbd> <kbd>K</kbd> on a Mac), or use Search, to look through everything but the Game Shelf, which has a search of its own. <kbd>?</kbd> lists every keyboard shortcut.</p>`)}
       ${helpCard('Offline, undo and backup', `<p>With no signal the logbook still opens, and your changes sync when you are back online. Uploading files needs a connection.</p><p>After a delete, the message at the bottom offers <b>Undo</b> for a few seconds. For a lasting copy, use <b>Export JSON</b> in <a href="#/settings">Settings</a>; it does not include the attached photos and files themselves.</p>`)}
     </div>`;
 }
@@ -4201,8 +4330,9 @@ function openEditor(coll, data = {}, presets = {}) {
     else if (f.t === 'facing') { const cur = (data.map && data.map.facing) || ''; input = `<select id="${id}" name="${f.k}" data-initial="${esc(cur)}">${[['', 'Default'], ['s', 'South: front toward you'], ['n', 'North: front away from you'], ['e', 'East: front to the right'], ['w', 'West: front to the left']].map(([v, l]) => `<option value="${v}" ${cur === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`; } // short enough not to clip; syncFacing names the default
     else if (f.t === 'md') input = mdBox(id, f, v);
     else if (f.t === 'long') input = `<textarea id="${id}" name="${f.k}" class="grow" rows="2" spellcheck="false" ${f.ph ? `placeholder="${esc(f.ph)}"` : ''}>${esc(v)}</textarea>`; // plain text that may run to lines (Specs): grows with it
-    else input = `<input id="${id}" name="${f.k}" type="${f.t === 'md' ? 'text' : f.t}" value="${esc(v)}" ${f.req ? 'required' : ''} ${f.ph ? `placeholder="${esc(f.ph)}"` : ''} ${f.t === 'number' ? `step="any" inputmode="decimal"${f.min != null ? ` min="${f.min}"` : ''}` : ''}>`;
-    return `<div class="field ${f.wide ? 'wide' : ''} ${f.car ? 'car-only' : ''} ${f.pet ? 'pet-only' : ''} ${f.t === 'md' ? 'md-field' : ''}"><label for="${f.t === 'asset' ? `${id}-q` : id}"${solo ? ' class="vh"' : ''}>${esc(f.l)}</label>${input}</div>`; // an asset field's label names its text box
+    else if (f.t === 'tags') input = tagsBox(id, f, v); // a game's platforms or services: ticks, and a box for more
+    else input = `<input id="${id}" name="${f.k}" type="${f.t === 'md' ? 'text' : f.t}" value="${esc(v)}" ${f.req ? 'required' : ''} ${f.ph ? `placeholder="${esc(f.ph)}"` : ''} ${f.pat ? `pattern="${esc(f.pat)}" title="${esc(f.patMsg || '')}"` : ''} ${f.t === 'number' ? `step="${f.step ?? 'any'}" inputmode="decimal"${f.min != null ? ` min="${f.min}"` : ''}${f.max != null ? ` max="${f.max}"` : ''}` : ''}>`; // pat: the form will not save what does not fit (a game's Released)
+    return `<div class="field ${f.wide ? 'wide' : ''} ${f.car ? 'car-only' : ''} ${f.pet ? 'pet-only' : ''} ${f.t === 'md' ? 'md-field' : ''}"><label for="${f.t === 'asset' ? `${id}-q` : id}"${f.t === 'tags' ? ` id="${id}-l"` : ''}${solo ? ' class="vh"' : ''}>${esc(f.l)}</label>${input}</div>`; // an asset field's label names its text box; a list field's names its ticks too
   };
   // under headings: a field with no (known) group still shows, under More, or saving would look for an input that is not there;
   // a heading over a single field reads that field's label, so "(markdown)" stays in sight
@@ -4409,6 +4539,7 @@ $('#editor-form').addEventListener('submit', async e => {
     if (f.pet && !$('#editor-fields').classList.contains('pet')) continue; // the same for a pet's fields on anything else
     if (f.t === 'room') { if (v !== el.dataset.initial) { const [floor, ...rest] = v.split('|'); out.map = v ? { floor, room: rest.join('|'), ...(dlg._base.map && dlg._base.map.facing ? { facing: dlg._base.map.facing } : {}) } : null; } continue; }
     if (f.t === 'facing') { if (v !== el.dataset.initial) { const m = out.map !== undefined ? out.map : dlg._base.map; if (m) { out.map = { ...m }; if (v) out.map.facing = v; else delete out.map.facing; } } continue; }
+    if (f.t === 'tags') { const vals = gameTags(f.k, [...[...$('#editor-fields').querySelectorAll(`.tags input[name="${f.k}"]:checked`)].map(i => i.value), ...v.split(',')]); out[f.k] = vals.length ? vals : null; continue; } // ticked, then typed
     if (f.t === 'number') v = v === '' ? null : Number(v);
     if (f.req && (v === '' || v == null)) { el.focus(); return; }
     out[f.k] = v === '' ? null : v;
@@ -4519,10 +4650,10 @@ $('#editor-fields').addEventListener('input', e => { if (e.target.classList.cont
 if (window.visualViewport) { const vv = visualViewport, fit = () => { const d = $('#editor'), kb = vv.scale > 1.01 ? 0 : Math.max(0, document.documentElement.clientHeight - vv.height - vv.offsetTop); d.style.setProperty('--kb', `${Math.round(kb)}px`); }; vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit); }
 
 // The New picker: the two most often added first, each with a key that picks it while the picker is open (n, then L for a log entry)
-const PICK_KEYS = { log: 'L', todos: 'T', assets: 'A', schedule: 'S', projects: 'P', pages: 'W', spices: 'I' };
+const PICK_KEYS = { log: 'L', todos: 'T', assets: 'A', schedule: 'S', projects: 'P', pages: 'W', spices: 'I' }; // games are not offered here: the Game Shelf's own + Game (and n there) adds one
 function openPicker() {
   if ($('#picker').open) return; // n again while it is open
-  $('#picker-grid').innerHTML = [...Object.keys(PICK_KEYS), ...COLLS.filter(c => !PICK_KEYS[c])].filter(c => SCHEMA[c]).map(c => `<button type="button" data-action="new" data-coll="${c}"${PICK_KEYS[c] ? ` aria-keyshortcuts="${PICK_KEYS[c]}"` : ''}><b>${SCHEMA[c].one}${PICK_KEYS[c] ? `<kbd aria-hidden="true">${PICK_KEYS[c]}</kbd>` : ''}</b><span>${SCHEMA[c].blurb}</span></button>`).join('');
+  $('#picker-grid').innerHTML = [...Object.keys(PICK_KEYS), ...COLLS.filter(c => !PICK_KEYS[c] && c !== 'games')].filter(c => SCHEMA[c]).map(c => `<button type="button" data-action="new" data-coll="${c}"${PICK_KEYS[c] ? ` aria-keyshortcuts="${PICK_KEYS[c]}"` : ''}><b>${SCHEMA[c].one}${PICK_KEYS[c] ? `<kbd aria-hidden="true">${PICK_KEYS[c]}</kbd>` : ''}</b><span>${SCHEMA[c].blurb}</span></button>`).join('');
   $('#picker').showModal();
 }
 $('#picker').addEventListener('keydown', e => {
@@ -4801,6 +4932,7 @@ document.addEventListener('click', async e => {
   if (a === 'new') {
     $('#picker').open && $('#picker').close();
     const presets = {}; if (el.dataset.asset) presets.asset = el.dataset.asset; if (el.dataset.area) presets.area = el.dataset.area; if (el.dataset.doneBy) presets.doneBy = el.dataset.doneBy; if (el.dataset.title) presets.title = el.dataset.title;
+    if (el.dataset.gamePlatform) presets.platforms = [el.dataset.gamePlatform]; if (el.dataset.gameService) presets.services = [el.dataset.gameService]; if (el.dataset.gameStatus) presets.status = el.dataset.gameStatus; // the Game Shelf's filters
     const base = el.dataset.slug ? { slug: el.dataset.slug } : {};
     openEditor(el.dataset.coll, base, presets);
   }
@@ -4832,7 +4964,7 @@ document.addEventListener('keydown', e => {
   if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('label.btn')) { const inp = e.target.querySelector('input[type="file"]'); if (inp) { e.preventDefault(); inp.click(); } }
   if (e.key === 'Enter' && e.target.dataset && e.target.dataset.action === 'home-map') { e.preventDefault(); e.target.click(); }
   if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && e.target.id === 'page-editor') { e.preventDefault(); $('[data-action="save-page"]').click(); }
-  if (e.key === 'n' && !e.ctrlKey && !e.metaKey && !e.altKey && state.user && !typingIn(e.target) && !document.querySelector('dialog[open]')) { e.preventDefault(); openPicker(); }
+  if (e.key === 'n' && !e.ctrlKey && !e.metaKey && !e.altKey && state.user && !typingIn(e.target) && !document.querySelector('dialog[open]')) { e.preventDefault(); newHere(); }
 });
 // wiki links to pages that don't exist yet open the editor prefilled
 document.addEventListener('click', e => {
@@ -4949,7 +5081,7 @@ function finderRooms() {
 // thing's own name (10) and over a to-do's or a page's title (8), so "log" or "odo" leads with the action while an asset called
 // "Log splitter" stays on top; the sub line counts a little and is lit like any match; also: synonyms, found but not shown.
 // Each runs what its button runs (openEditor, openPicker, goOdo, the section's link).
-const GO_SUB = { home: ['What is due and what was done lately', 'dashboard start'], map: ['The house, room by room', 'floor plan'], schedule: ['Recurring upkeep, by when it is due', 'due overdue'], todos: ['Open work, big or small', 'todos todo'], log: ['Everything done, by year', 'maintenance history'], assets: ['Every thing in the house and the cars', 'things equipment'], projects: ['Where each lives and how it was built', ''], pages: ['The wiki', 'notes'], help: ['How it works, and connecting an AI agent', 'guide how to connect ai agent claude chatgpt mcp connector'], settings: ['Theme, account, import and export', 'preferences dark light sign out backup'], costs: ['Spend by year, area and asset', 'cost money spent spending'] };
+const GO_SUB = { home: ['What is due and what was done lately', 'dashboard start'], map: ['The house, room by room', 'floor plan'], schedule: ['Recurring upkeep, by when it is due', 'due overdue'], todos: ['Open work, big or small', 'todos todo'], log: ['Everything done, by year', 'maintenance history'], assets: ['Every thing in the house and the cars', 'things equipment'], projects: ['Where each lives and how it was built', ''], pages: ['The wiki', 'notes'], games: ['The games you own, kept apart from the house', 'video games game shelf'], help: ['How it works, and connecting an AI agent', 'guide how to connect ai agent claude chatgpt mcp connector'], settings: ['Theme, account, import and export', 'preferences dark light sign out backup'], costs: ['Spend by year, area and asset', 'cost money spent spending'] };
 function finderActions(words) {
   const acts = [
     { label: 'Log work', sub: SCHEMA.log.blurb, also: 'add new entry record', glyph: '✓', keys: ['N', 'L'], run: () => openEditor('log') },
@@ -5098,8 +5230,8 @@ document.addEventListener('keydown', e => {
 document.addEventListener('click', e => { const b = e.target.closest('[data-action="find"]'); if (b) openFinder(); });
 
 $('#landing-signin').addEventListener('click', signIn);
-$('#new-btn').addEventListener('click', openPicker);
-$('#fab').addEventListener('click', openPicker);
+$('#new-btn').addEventListener('click', newHere);
+$('#fab').addEventListener('click', newHere);
 syncThemeColor(); // the saved theme itself was set by index.html's inline script, before the boot wordmark painted
 
 window.HB = { state, store, render, save, SCHEMA }; // handy in the console
