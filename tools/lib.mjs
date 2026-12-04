@@ -63,7 +63,7 @@ const ALIASES = {
 const milesHint = 'lastMiles is the reading when it was last done; everyMiles is the miles between services';
 const doneHint = 'a finished to-do has status "done", with the date in doneOn';
 const ELSEWHERE = {
-  assets: { room: 'a room is kept inside map; place_on_map puts an asset in one', facing: 'facing is kept inside map as map.facing; use place_on_map with facing, or turn' },
+  assets: { room: 'a room is kept inside map; place_on_map puts an asset in one', facing: 'facing is kept inside map as map.facing; use place_on_map with facing, or turn', width: 'a drawn width is kept inside map as map.w, in map units (about 11 per foot)', depth: 'a drawn depth is kept inside map as map.d, in map units (about 11 per foot)' },
   schedule: { mileage: milesHint, miles: milesHint },
   todos: { done: doneHint, completed: doneHint, complete: doneHint },
 };
@@ -342,6 +342,7 @@ export async function addSchedule({ task, asset, every, unit, everyMiles, lastMi
 
 export async function layout() { await init(); return (await mapRef().get()).data() || { floors: [{ id: 'main', name: 'Main floor' }], rooms: [], doors: [] }; }
 // Components are assigned to a room by name (map:{floor, room}); the site lays them out inside it. Hand-pinned ones carry x,y instead.
+// map.w and map.d (map units, about 11 per foot; across and deep as it faces) override the size the site draws a component at.
 export function roomRef(rooms, name) { const key = String(name || '').trim().toLowerCase(); const r = rooms.find(r => String(r.name || '').trim().toLowerCase() === key); return r ? { floor: r.floor, room: key } : null; }
 export async function addAsset({ name, area, type, make, serial, year, purchased, specs, contact, manual, notes, room }) {
   let map = null, placedIn = null;
@@ -354,6 +355,7 @@ export async function place(assetQ, room, facing) {
   const a = await find('assets', assetQ); const m = await layout();
   const ref = roomRef(m.rooms || [], room); if (!ref) throw new Error(`No room named "${room}" on the map. Rooms: ${[...new Set((m.rooms || []).map(r => r.name))].join(', ')}`);
   if (facing && !['n', 's', 'e', 'w'].includes(facing)) throw new Error('facing must be n, s, e or w'); if (facing || (a.map && a.map.facing)) ref.facing = facing || a.map.facing; // moving a car keeps the way it points
+  for (const k of ['w', 'd']) if (a.map && a.map[k] != null) ref[k] = a.map[k]; // and a component keeps a size set on it
   await coll('assets').doc(a.id).update({ map: ref, updated: Date.now() }); return { asset: a.name, room, floor: ref.floor, facing: ref.facing || null }; // update() replaces the map field; set-merge would keep old x,y
 }
 // A door sits on a wall of room r when it lies on one of r's edges, strictly inside that edge (the site's test; doors on no wall are pruned on save).

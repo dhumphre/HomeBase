@@ -57,7 +57,7 @@ const ALIASES: Partial<Record<Coll, Record<string, string>>> = {
 const milesHint = 'lastMiles is the reading when it was last done; everyMiles is the miles between services';
 const doneHint = 'a finished to-do has status "done", with the date in doneOn';
 const ELSEWHERE: Partial<Record<Coll, Record<string, string>>> = {
-  assets: { room: 'a room is kept inside map; place_on_map puts an asset in one', facing: 'facing is kept inside map as map.facing; use place_on_map with facing, or turn' },
+  assets: { room: 'a room is kept inside map; place_on_map puts an asset in one', facing: 'facing is kept inside map as map.facing; use place_on_map with facing, or turn', width: 'a drawn width is kept inside map as map.w, in map units (about 11 per foot)', depth: 'a drawn depth is kept inside map as map.d, in map units (about 11 per foot)' },
   schedule: { mileage: milesHint, miles: milesHint },
   todos: { done: doneHint, completed: doneHint, complete: doneHint },
 };
@@ -220,11 +220,12 @@ export interface Room { id?: string; name?: string; floor?: string; x: number; y
 export interface Door { id?: string; floor?: string; x: number; y: number; dir: 'h' | 'v'; w: number }
 export interface Layout extends Doc { floors?: Floor[]; rooms?: Room[]; doors?: Door[] }
 /** An asset's map field: assigned to a room by name (floor, room), or hand-pinned (floor, x, y); facing is n, s, e or w. */
-export interface MapRef { floor?: string; room?: string; x?: number; y?: number; facing?: string }
+export interface MapRef { floor?: string; room?: string; x?: number; y?: number; facing?: string; w?: number; d?: number } // w, d: a size set on the component, across and deep as it faces, in map units
 const FACINGS = ['n', 's', 'e', 'w'];
 const firstFloor = (m: Layout): string => m.floors && m.floors[0] ? m.floors[0].id : 'main';
 const roomNames = (m: Layout): string => [...new Set((m.rooms || []).map(r => r.name))].join(', ');
 // Components are assigned to a room by name (map:{floor, room}); the site lays them out inside it. Hand-pinned ones carry x,y instead.
+// map.w and map.d (map units, about 11 per foot; across and deep as it faces) override the size the site draws a component at.
 export function roomRef(rooms: Room[], name: unknown): MapRef | null { const key = String(name || '').trim().toLowerCase(); const r = rooms.find(r => String(r.name || '').trim().toLowerCase() === key); return r ? { floor: r.floor, room: key } : null; }
 // A door sits on a wall of room r when it lies on one of r's edges, strictly inside that edge (the site's test; doors on no wall are pruned on save).
 export const onWall = (d: Door, r: Room): boolean => d.dir === 'h' ? (r.y === d.y || r.y + r.h === d.y) && d.x > r.x && d.x < r.x + r.w : (r.x === d.x || r.x + r.w === d.x) && d.y > r.y && d.y < r.y + r.h;
@@ -371,6 +372,7 @@ export class HomeBase {
     const a = await this.find('assets', assetQ); const m = await this.layout(); const was = a.map as MapRef | null | undefined;
     const ref = roomRef(m.rooms || [], room); if (!ref) throw new Error(`No room named "${room}" on the map. Rooms: ${roomNames(m)}`);
     if (facing && !FACINGS.includes(facing)) throw new Error('facing must be n, s, e or w'); if (facing || was?.facing) ref.facing = facing || was?.facing; // moving a car keeps the way it points
+    if (was?.w != null) ref.w = was.w; if (was?.d != null) ref.d = was.d; // and a component keeps a size set on it
     await this.setOnAsset(a.id, { map: ref }); return { asset: a.name, room, floor: ref.floor, facing: ref.facing || null }; // replaces the map field; a merge would keep old x,y
   }
   async saveLayout(patch: Partial<Layout>): Promise<Layout> {

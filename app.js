@@ -2304,8 +2304,12 @@ function assetShape(a, room = null) {
   if (!sh) sh = isCar(a) ? SHAPES[1][1] : { kind: 'box', w: 2.2, d: 2.2, h: 2.4 };
   // facing: the way the nose points (n = toward the back of the map, s = toward the viewer, e, w); parked outdoors a car faces the house
   const facing = (a.map && a.map.facing) || (room && room.kind === 'outdoor' ? 'n' : 's'); const across = facing === 'e' || facing === 'w';
-  return { ...sh, w: ft(across ? sh.d : sh.w), d: ft(across ? sh.w : sh.d), h: ft(sh.h), facing, icon: assetIcon(a), left: sh.kind === 'sectional' && /\bleft\b|\blaf\b/i.test(t) };
+  // A size set on the component itself (map.w across, map.d deep, as it faces, in map units) wins over its kind's: a long shelf, a wide bench
+  const own = k => { const v = a.map ? Number(a.map[k]) : NaN; return v > 0 ? Math.round(v) : null; }; const sw = own('w') ?? ft(sh.w), sd = own('d') ?? ft(sh.d);
+  return { ...sh, w: across ? sd : sw, d: across ? sw : sd, h: ft(sh.h), facing, icon: assetIcon(a), left: sh.kind === 'sectional' && /\bleft\b|\blaf\b/i.test(t) };
 }
+// What a component keeps of its map record when it moves: the way it faces and any size set on it
+const keepOnMove = m => m ? Object.fromEntries(['facing', 'w', 'd'].filter(k => m[k] != null && m[k] !== '').map(k => [k, m[k]])) : {};
 // Turning a component on the map (edit mode: the turn handle, R and Shift+R, the selected thing's card). Only components turn: a
 // room piece is a rectangle whose corner handle already swaps its width and depth, and turning one would pull it off its doors and
 // away from the pieces it joins. TURN runs clockwise seen from above; a turn saves map.facing like the editor's Facing field and the
@@ -3877,7 +3881,7 @@ function bindMap() {
     const p = pt(e);
     if (mapState.placing) {
       const a = store.assets[mapState.placing]; mapState.placing = null; const at = isoView ? floorPt(raw(e)) : p;
-      if (a) { const step = pushUndo({ assets: [{ id: a.id, map: a.map || null }] }); save('assets', { ...a, map: { floor: mapState.floor, x: clamp(snap(at.x), MAP_W), y: clamp(snap(at.y), MAP_H), ...(a.map && a.map.facing ? { facing: a.map.facing } : {}) } }); undoToast(`${a.name} placed`, step); } else render();
+      if (a) { const step = pushUndo({ assets: [{ id: a.id, map: a.map || null }] }); save('assets', { ...a, map: { floor: mapState.floor, x: clamp(snap(at.x), MAP_W), y: clamp(snap(at.y), MAP_H), ...keepOnMove(a.map) } }); undoToast(`${a.name} placed`, step); } else render();
       return;
     }
     const turn = e.target.closest('[data-turn]'); if (turn) { e.preventDefault(); turnThing(turn.dataset.turn, 1); return; } // the selected thing's ⟳
@@ -3923,7 +3927,7 @@ function bindMap() {
         await saveMap({ rooms: m.rooms.map(r => r.id === d.id ? nr : r), doors: m.doors.map(follow), windows: m.windows.map(follow) }); // doors and windows on the moving right and bottom walls go with them
       } else render();
     }
-    else if (d.type === 'asset') { const a = store.assets[d.id]; const pos = { floor: mapState.floor, x: clamp(snap(d.orig.x + dx), MAP_W), y: clamp(snap(d.orig.y + dy), MAP_H), ...(a.map.facing ? { facing: a.map.facing } : {}) }; if (dx || dy) { pushUndo({ assets: [{ id: a.id, map: a.map || null }] }); await save('assets', { ...a, map: pos }); } else render(); } // a press without a move only selects it (to turn); pinning a room's thing takes a drag. Pinned, it keeps the way it faces
+    else if (d.type === 'asset') { const a = store.assets[d.id]; const pos = { floor: mapState.floor, x: clamp(snap(d.orig.x + dx), MAP_W), y: clamp(snap(d.orig.y + dy), MAP_H), ...keepOnMove(a.map) }; if (dx || dy) { pushUndo({ assets: [{ id: a.id, map: a.map || null }] }); await save('assets', { ...a, map: pos }); } else render(); } // a press without a move only selects it (to turn); pinning a room's thing takes a drag. Pinned, it keeps the way it faces
     else if (d.type === 'draw') {
       d.rect.remove();
       const cx = v => clamp(snap(v), MAP_W), cy = v => clamp(snap(v), MAP_H); // a drag that started in the margin still draws on the canvas
@@ -4296,7 +4300,7 @@ document.addEventListener('change', async e => {
   if (t.dataset.map === 'room-name') { const v = t.value.trim(), rid = t.dataset.id || mapState.selected; settle(v, (mapData().rooms.find(r => r.id === rid) || {}).name); if (v) { const m = mapData(); const cur = m.rooms.find(r => r.id === rid); const twin = cur && m.rooms.find(r => r.id !== cur.id && r.floor === cur.floor && roomKey(r) === v.toLowerCase()); const oldKey = cur && roomKey(cur); const top = lastUndo(), saving = saveMap({ rooms: m.rooms.map(r => r.id === rid ? { ...r, name: v, color: twin ? (twin.color ?? 0) : r.color } : r) }), step = lastUndo() !== top ? lastUndo() : null; await saving;
     // the last piece with the old name takes its room-assigned components along (and undoing the rename brings them back)
     if (cur && !mapData().rooms.some(r => r.floor === cur.floor && roomKey(r) === oldKey)) for (const a of list('assets')) if (a.map && a.map.room === oldKey && a.map.floor === cur.floor) { if (step) (step.assets ||= []).push({ id: a.id, map: a.map }); await save('assets', { ...a, map: { ...a.map, room: v.toLowerCase() } }); } } }
-  if (t.dataset.map === 'place-room') { const a = store.assets[t.dataset.id]; const v = t.value; if (a && v) { const [floor, ...rest] = v.split('|'); const step = pushUndo({ assets: [{ id: a.id, map: a.map || null }] }); const saving = save('assets', { ...a, map: { floor, room: rest.join('|') } }); undoToast(`${a.name} placed`, step); await saving; } }
+  if (t.dataset.map === 'place-room') { const a = store.assets[t.dataset.id]; const v = t.value; if (a && v) { const [floor, ...rest] = v.split('|'); const step = pushUndo({ assets: [{ id: a.id, map: a.map || null }] }); const saving = save('assets', { ...a, map: { floor, room: rest.join('|'), ...keepOnMove(a.map) } }); undoToast(`${a.name} placed`, step); await saving; } }
 });
 document.addEventListener('keydown', e => {
   if (state.route.view !== 'map' || mapState.mode !== 'edit' || mapState.drag || document.querySelector('dialog[open]')) return;
@@ -4537,7 +4541,7 @@ $('#editor-form').addEventListener('submit', async e => {
     const el = $(`#f-${f.k}`); let v = el.value;
     if (f.car && !carOk) continue; // mileage fields that were never shown and never held anything stay untouched
     if (f.pet && !$('#editor-fields').classList.contains('pet')) continue; // the same for a pet's fields on anything else
-    if (f.t === 'room') { if (v !== el.dataset.initial) { const [floor, ...rest] = v.split('|'); out.map = v ? { floor, room: rest.join('|'), ...(dlg._base.map && dlg._base.map.facing ? { facing: dlg._base.map.facing } : {}) } : null; } continue; }
+    if (f.t === 'room') { if (v !== el.dataset.initial) { const [floor, ...rest] = v.split('|'); out.map = v ? { floor, room: rest.join('|'), ...keepOnMove(dlg._base.map) } : null; } continue; }
     if (f.t === 'facing') { if (v !== el.dataset.initial) { const m = out.map !== undefined ? out.map : dlg._base.map; if (m) { out.map = { ...m }; if (v) out.map.facing = v; else delete out.map.facing; } } continue; }
     if (f.t === 'tags') { const vals = gameTags(f.k, [...[...$('#editor-fields').querySelectorAll(`.tags input[name="${f.k}"]:checked`)].map(i => i.value), ...v.split(',')]); out[f.k] = vals.length ? vals : null; continue; } // ticked, then typed
     if (f.t === 'number') v = v === '' ? null : Number(v);
