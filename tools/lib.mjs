@@ -9,8 +9,8 @@ import { initializeApp, cert } from 'firebase-admin/app';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore, FieldValue } from 'firebase-admin/firestore';
 
-export const COLLS = ['assets', 'log', 'schedule', 'todos', 'projects', 'pages', 'spices', 'meds'];
-export const TITLE = { assets: 'name', log: 'item', schedule: 'task', todos: 'name', projects: 'name', pages: 'title', spices: 'name', meds: 'name' };
+export const COLLS = ['assets', 'log', 'schedule', 'todos', 'projects', 'pages', 'spices', 'meds', 'games'];
+export const TITLE = { assets: 'name', log: 'item', schedule: 'task', todos: 'name', projects: 'name', pages: 'title', spices: 'name', meds: 'name', games: 'title' };
 // Every field the site (app.js SCHEMA and its writes) and the tools read or write, per collection; id, created and updated are the server's.
 // The add and update tools refuse any other key, so a misspelt field (lastDoneMiles for lastMiles) cannot land where nothing reads it.
 // files: the site's attachments on assets, log entries, to-dos and projects, each { name, path, url, type, size, added }, the file
@@ -24,6 +24,7 @@ export const FIELDS = {
   pages: ['title', 'area', 'body', 'slug'],
   meds: ['name', 'asset', 'dose', 'freq', 'reason', 'started', 'until', 'refill', 'by', 'notes', 'files'], // what a pet takes; asset is the pet's id, current until its until date passes
   spices: ['name', 'category', 'where', 'stock', 'bestBy', 'bought', 'notes'], // a jar; the site works its status out from bestBy, or bought plus the category's shelf life
+  games: ['title', 'released', 'status', 'platforms', 'services', 'metascore', 'userScore', 'scoresOn', 'metacritic', 'notes'], // the Game Shelf: platforms and services are lists (gameData)
 };
 export const SERVER_FIELDS = ['id', 'created', 'updated'];
 // A jar's stock, and the categories the site knows a shelf life for (app.js SPICE_CATS); the spice tool refuses anything else, which
@@ -55,6 +56,7 @@ const ALIASES = {
   log: { miles: 'mileage', odometer: 'mileage', odo: 'mileage' },
   schedule: { mileage: 'lastMiles', miles: 'lastMiles', odometer: 'lastMiles', duedate: 'nextDue', due: 'nextDue', interval: 'every' },
   todos: { done: 'status', completed: 'status', complete: 'status' },
+  games: { name: 'title', game: 'title', platform: 'platforms', console: 'platforms', system: 'platforms', service: 'services', store: 'services', stores: 'services', storefront: 'services', launcher: 'services', ownedon: 'services', metacriticscore: 'metascore', criticscore: 'metascore', meta: 'metascore', userrating: 'userScore', releasedate: 'released', releasedon: 'released', release: 'released', url: 'metacritic', link: 'metacritic', metacriticurl: 'metacritic', scoresdate: 'scoresOn', fetched: 'scoresOn', fetchedon: 'scoresOn' },
 };
 // Hints shown in place of "did you mean": keys the site keeps inside map, and aliases that need a word on what goes where. Keys as in ALIASES.
 // Keep identical to ELSEWHERE in remote/src/lib.ts.
@@ -98,6 +100,49 @@ export function checkFields(c, data) {
   if (managed.length) parts.push(`${managed.join(', ')} ${managed.length > 1 ? 'are' : 'is'} kept by the server and cannot be set; leave ${managed.length > 1 ? 'them' : 'it'} out of data.`);
   throw new Error(`${parts.join(' ')} Nothing was saved. Fields of ${c}: ${known.join(', ')}.`);
 }
+// ---- The Game Shelf (collection games): one document per game, kept apart from the household logbook. Keep identical to remote/src/lib.ts,
+// and the lists and other names to app.js (GAME_PLATFORMS, GAME_SERVICES, GAME_STATUS, GAME_ALIASES), so the site and the tools agree.
+// platforms and services are lists from a set that grows: a known value, or another name for one, takes the shelf's spelling; a value a
+// game already uses keeps that game's spelling; anything else is kept as given and reported as new. So the shelf's filters list each once.
+export const GAME_PLATFORMS = ['PC', 'PlayStation 5', 'PlayStation 4', 'Xbox Series X|S', 'Xbox One', 'Nintendo Switch 2', 'Nintendo Switch', 'Mac', 'iOS', 'Android'];
+export const GAME_SERVICES = ['Steam', 'Epic Games Store', 'GOG', 'Microsoft Store', 'EA app', 'Ubisoft Connect', 'Battle.net', 'itch.io', 'PlayStation Store', 'PS5 disc', 'PS4 disc', 'Xbox Store', 'Xbox disc', 'Nintendo eShop', 'Switch cartridge'];
+export const GAME_STATUS = ['Playing', 'Backlog', 'Finished', 'Dropped'];
+// Keys as tagKey makes them: lower case, letters and digits only ("Physical PS5 game" is physicalps5game).
+const GAME_ALIASES = {
+  platforms: { windows: 'PC', ps5: 'PlayStation 5', ps5pro: 'PlayStation 5', playstation5pro: 'PlayStation 5', ps4: 'PlayStation 4', ps4pro: 'PlayStation 4', xboxseriesx: 'Xbox Series X|S', xboxseriess: 'Xbox Series X|S', xboxseries: 'Xbox Series X|S', xsx: 'Xbox Series X|S', xb1: 'Xbox One', switch: 'Nintendo Switch', switch1: 'Nintendo Switch', switch2: 'Nintendo Switch 2', macos: 'Mac', osx: 'Mac', iphone: 'iOS', ipad: 'iOS' },
+  services: { epic: 'Epic Games Store', epicgames: 'Epic Games Store', egs: 'Epic Games Store', gogcom: 'GOG', msstore: 'Microsoft Store', windowsstore: 'Microsoft Store', origin: 'EA app', ea: 'EA app', eaplay: 'EA app', uplay: 'Ubisoft Connect', ubisoft: 'Ubisoft Connect', bnet: 'Battle.net', blizzard: 'Battle.net', itch: 'itch.io', psn: 'PlayStation Store', psstore: 'PlayStation Store', playstationnetwork: 'PlayStation Store', ps5physical: 'PS5 disc', physicalps5: 'PS5 disc', physicalps5game: 'PS5 disc', ps5disk: 'PS5 disc', ps5bluray: 'PS5 disc', ps4physical: 'PS4 disc', physicalps4: 'PS4 disc', physicalps4game: 'PS4 disc', ps4disk: 'PS4 disc', xboxdisk: 'Xbox disc', physicalxbox: 'Xbox disc', eshop: 'Nintendo eShop', switchcart: 'Switch cartridge', physicalswitch: 'Switch cartridge', physicalswitchgame: 'Switch cartridge' },
+};
+const GAME_LISTS = ['platforms', 'services'];
+const RELEASED = /^\d{4}(-(0[1-9]|1[0-2])(-(0[1-9]|[12]\d|3[01]))?)?$/; // 2025-03-14, or 2025-03 or 2025 when that is all that is known
+const tagKey = s => String(s ?? '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]/g, '');
+const gameList = v => (Array.isArray(v) ? v : typeof v === 'string' ? v.split(',') : []).map(x => String(x ?? '').trim()).filter(Boolean);
+const blank = v => v == null || v === '';
+// One list value in the shelf's spelling, or null when it is none the shelf knows yet. inUse: the values games already hold.
+const gameValue = (k, v, inUse = []) => { const key = tagKey(v), known = k === 'platforms' ? GAME_PLATFORMS : GAME_SERVICES; return known.find(x => tagKey(x) === key) || own(GAME_ALIASES[k], key) || inUse.find(x => tagKey(x) === key) || null; };
+/** Checks and tidies the data of a games add (isNew) or update, given the games already on the shelf. Returns the data to save, with
+ *  platforms and services as lists in the shelf's spelling, and notes the values that are new to the shelf. A blank field becomes null,
+ *  which clears it: a game Metacritic has not scored has no score, never a 0. Anything that does not fit is refused, naming it. */
+export function gameData(data, games = [], isNew = false) {
+  const out = { ...data }, added = [];
+  if (isNew && blank(String(out.title ?? '').trim())) throw new Error('A game needs a title. Nothing was saved.');
+  for (const k of GAME_LISTS) {
+    if (out[k] === undefined) continue;
+    if (out[k] !== null && !Array.isArray(out[k]) && typeof out[k] !== 'string') throw new Error(`${k} is a list of names, such as ${JSON.stringify(k === 'platforms' ? ['PC', 'PlayStation 5'] : ['Steam', 'PS5 disc'])}. Nothing was saved.`);
+    const inUse = games.flatMap(g => gameList(g[k])), vals = [], seen = new Set();
+    for (const v of gameList(out[k])) { const c = gameValue(k, v, inUse), val = c || v, key = tagKey(val); if (!key || seen.has(key)) continue; seen.add(key); vals.push(val); if (!c) added.push(val); }
+    out[k] = vals.length ? vals : null;
+  }
+  if (out.metascore !== undefined) { if (blank(out.metascore)) out.metascore = null; else { const n = Number(out.metascore); if (!Number.isInteger(n) || n < 0 || n > 100) throw new Error(`metascore is Metacritic's critic score, a whole number from 0 to 100, not "${out.metascore}". Leave it out, or null, when the game has none. Nothing was saved.`); out.metascore = n; } }
+  if (out.userScore !== undefined) { if (blank(out.userScore)) out.userScore = null; else { const n = Number(out.userScore); if (!Number.isFinite(n) || n < 0 || n > 10) throw new Error(`userScore is Metacritic's user score, from 0 to 10 with one decimal (8.6, not 86), not "${out.userScore}". Leave it out, or null, when the game has none or Metacritic shows tbd. Nothing was saved.`); out.userScore = Math.round(n * 10) / 10; } }
+  if (out.released !== undefined) { if (blank(out.released)) out.released = null; else { const t = String(out.released).trim(); if (!RELEASED.test(t)) throw new Error(`released is the day the game came out as YYYY-MM-DD, or YYYY-MM or YYYY when that is all that is known, not "${out.released}". Nothing was saved.`); out.released = t; } }
+  if (out.scoresOn !== undefined) { if (blank(out.scoresOn)) out.scoresOn = null; else if (!/^\d{4}-\d{2}-\d{2}$/.test(String(out.scoresOn))) throw new Error(`scoresOn is the day the scores were read, YYYY-MM-DD, not "${out.scoresOn}". Nothing was saved.`); }
+  if (out.status !== undefined) { if (blank(out.status)) out.status = null; else { const s = GAME_STATUS.find(x => x.toLowerCase() === String(out.status).trim().toLowerCase()); if (!s) throw new Error(`status is one of ${GAME_STATUS.join(', ')}, not "${out.status}". Nothing was saved.`); out.status = s; } }
+  if (out.metacritic !== undefined) { if (blank(out.metacritic)) out.metacritic = null; else if (!/^https?:\/\/\S+$/i.test(String(out.metacritic))) throw new Error(`metacritic is the address of the game's page on Metacritic, not "${out.metacritic}". Nothing was saved.`); }
+  return { data: out, added: [...new Set(added)] };
+}
+// A filter value matches a games list field when the list holds it under any of its names; any other field must equal it (case aside).
+const fieldIs = (c, r, k, v) => c === 'games' && GAME_LISTS.includes(k) ? gameList(r[k]).some(x => tagKey(gameValue(k, x) || x) === tagKey(gameValue(k, v) || v)) : String(r[k] ?? '').toLowerCase() === String(v).toLowerCase();
+const newNote = added => added.length ? `New on the shelf's lists: ${added.join(', ')}. If one is a store or platform already listed under another name, use that name instead.` : undefined;
 export const keyPath = process.env.HB_SERVICE_ACCOUNT || join(homedir(), '.homebase', 'service-account.json');
 
 export const uid = () => randomUUID().replace(/-/g, '').slice(0, 20);
@@ -148,8 +193,10 @@ const mapRef = () => db.collection('users').doc(UID).collection('map').doc('layo
 export function checkColl(c) { if (!COLLS.includes(c)) throw new Error(`Collection must be one of ${COLLS.join(', ')}`); return c; }
 
 export async function all(c) { await init(); return (await coll(checkColl(c)).get()).docs.map(d => d.data()); }
-export async function create(c, data) { await init(); const id = uid(); const now = Date.now(); const doc = { ...clean(data), id, created: now, updated: now }; if (c === 'pages' && !doc.slug) doc.slug = slugify(doc.title); await coll(checkColl(c)).doc(id).set(doc); return doc; }
-export async function merge(c, id, data) { await init(); await coll(checkColl(c)).doc(id).set({ ...clean(data), updated: Date.now() }, { merge: true }); }
+// A game's data goes through gameData on its way in, whatever the tool; create returns its note on new list values alongside the
+// document, and merge returns it, for the tools to pass on.
+export async function create(c, data) { await init(); const g = c === 'games' ? gameData(data, await all('games'), true) : null; if (g) data = g.data; const id = uid(); const now = Date.now(); const doc = { ...clean(data), id, created: now, updated: now }; if (c === 'pages' && !doc.slug) doc.slug = slugify(doc.title); await coll(checkColl(c)).doc(id).set(doc); const note = g && newNote(g.added); return note ? { ...doc, note } : doc; }
+export async function merge(c, id, data) { await init(); const g = c === 'games' ? gameData(data, await all('games')) : null; if (g) data = g.data; await coll(checkColl(c)).doc(id).set({ ...clean(data), updated: Date.now() }, { merge: true }); return g ? newNote(g.added) : undefined; }
 /** Add one entry to a record's files (see files.mjs), keeping any the site adds at the same moment. */
 export async function addFile(c, id, entry) { await init(); await coll(checkColl(c)).doc(id).update({ files: FieldValue.arrayUnion(entry), updated: Date.now() }); }
 /** The household owner's uid, whose Storage folder holds its files. */
@@ -174,7 +221,7 @@ export async function findTask(q, assetQ) {
 
 export async function list(c, filters = {}) {
   let rows = await all(c);
-  for (const [k, v] of Object.entries(filters)) if (v != null && v !== '') rows = rows.filter(r => String(r[k] ?? '').toLowerCase() === String(v).toLowerCase());
+  for (const [k, v] of Object.entries(filters)) if (v != null && v !== '') rows = rows.filter(r => fieldIs(c, r, k, v)); // a game's platforms or services: one of them
   return rows.sort((a, b) => String(a[TITLE[c]] || '').localeCompare(String(b[TITLE[c]] || '')));
 }
 
