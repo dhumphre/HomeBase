@@ -3008,7 +3008,8 @@ const mapCats = () => {
   for (const c of v) c.bond = v.map(d => d === c ? null : catBond(c, d)); // how it gets on with each of the others, by their i
   // where each eats along the row of bowls: in id order, but with no two foes side by side if a third can sit between them
   const orders = a => a.length < 2 ? [a] : a.flatMap((x, k) => orders([...a.slice(0, k), ...a.slice(k + 1)]).map(o => [x, ...o]));
-  const clash = o => o.slice(1).filter((c, k) => catFoes(c, o[k].i)).length, seats = v.length > 5 ? [v] : orders(v);
+  const bowl = k => Math.min(k, Math.min(v.length, 4) - 1), seats = v.length > 5 ? [v] : orders(v); // four food bowls at most: the rest share the last
+  const clash = o => { let n = 0; o.forEach((c, k) => o.forEach((d, l) => { if (k < l && catFoes(c, d.i) && bowl(l) - bowl(k) <= 1) n++; })); return n; };
   seats.reduce((best, o) => clash(o) < clash(best) ? o : best).forEach((c, k) => { c.seat = k; });
   return mapCats.v = v;
 };
@@ -3052,9 +3053,14 @@ const CAT_PAIRS = {
   foes: [['chase', [0.3, 3, 1, 3, 2], [2, 3]], ['standoff', [0.3, 1.5, 1, 1.5, 1.5], [1, 3]], ['ambush', [0.2, 1.2, 0.6, 1.2, 1], [2, 4]], ['stare', [0.3, 1, 1, 1, 1], [3, 8]]],
   none: [['pile', [3, 1, 2, 1, 2], [15, 35]], ['groom2', [1, 2, 2, 2, 2], [4, 10]], ['wrestle', [0.3, 2, 1, 2, 1.5], [2, 5]], ['chase', [0.5, 1.5, 0.5, 1.5, 1], [2, 3]], ['boop', [0.5, 1.5, 1.5, 1.5, 1.5], [2, 3]],
     ['stare', [0.5, 1, 1, 1, 1], [3, 8]], ['standoff', [0.2, 0.6, 0.4, 0.7, 0.7], [1, 3]], ['ambush', [0.2, 1.2, 0.6, 1.2, 1], [2, 4]]],
+  // a house where none of them is named in CAT_BONDS: as they always were
+  plain: [['pile', [6, 1, 3, 1, 3], [15, 35]], ['groom2', [1, 2, 2, 2, 2], [4, 10]], ['wrestle', [0.3, 2, 1, 2, 1.5], [2, 5]], ['chase', [0.5, 1.5, 0.5, 1.5, 1], [2, 3]], ['boop', [0.5, 1.5, 1.5, 1.5, 1.5], [2, 3]],
+    ['stare', [0.5, 1, 1, 1, 1], [3, 8]], ['standoff', [0.2, 0.6, 0.4, 0.7, 0.7], [1, 3]], ['ambush', [0.2, 1.2, 0.6, 1.2, 1], [2, 4]]],
 };
-const CAT_PAIR_ODDS = [0.85, 0.6, 0.6, 0.6, 0.7]; // how likely two meet in a given 45 minutes, by part of the day (most of all at night, to sleep)
-const CAT_SPAT = 20, CAT_SPAT_ODDS = [0.02, 0.25, 0.1, 0.25, 0.18]; // and foes run into each other on a quicker round of their own, most at dawn and dusk
+// how likely two meet in a given 45 minutes, by part of the day: in a house with friends most of all at night, to sleep; foes meet
+// only on a quicker round of their own (CAT_SPAT), most at dawn and dusk
+const CAT_PAIR_ODDS = [0.85, 0.6, 0.6, 0.6, 0.7], CAT_PAIR_PLAIN = 0.6;
+const CAT_SPAT = 20, CAT_SPAT_ODDS = [0.02, 0.3, 0.12, 0.3, 0.22];
 const CAT_MEALS = [[7, 'breakfast'], [17.5, 'dinner']];
 const CAT_DAY = 180, CAT_PAIR = 45; // a cat's spells are dealt afresh every three hours, each cat from its own minute; two may meet once in 45 minutes
 const CAT_LIKES = { sleep: 'sleep', sunbeam: 'sleep', knead: 'sleep', laundry: 'sleep', sploot: 'sleep', play: 'play', zoomies: 'play', tail: 'play', fly: 'play', roll: 'play', catnip: 'play', laser: 'play', carry: 'play',
@@ -3082,10 +3088,12 @@ function catMeal(cat, m, hourAt) {
 }
 function catPair(cats, m, hourAt) {
   if (cats.length < 2) return null;
-  const w0 = Math.floor(m / CAT_PAIR) * CAT_PAIR, rnd = catRng(w0 * 7 + 4099), part = dayPart(hourAt(w0));
-  if (rnd() > CAT_PAIR_ODDS[part]) return null;
-  // which two: each pair as likely as what it would get up to just now, so the friends are the ones curled up at night
-  const pairs = []; for (const a of cats) for (const b of cats) if (a.i < b.i) { const t = CAT_PAIRS[bondKind(a.bond[b.i])]; pairs.push({ a, b, t, w: t.reduce((n, p) => n + p[1][part], 0) }); }
+  const w0 = Math.floor(m / CAT_PAIR) * CAT_PAIR, rnd = catRng(w0 * 7 + 4099), part = dayPart(hourAt(w0)), bonded = cats.some(c => c.bond.some(Boolean));
+  if (rnd() > (bonded ? CAT_PAIR_ODDS[part] : CAT_PAIR_PLAIN)) return null;
+  // which two (never foes: they have catSpat): each pair as likely as what it would get up to just now, so the friends are the
+  // ones curled up at night
+  const pairs = []; for (const a of cats) for (const b of cats) if (a.i < b.i && !catFoes(a, b.i)) { const t = CAT_PAIRS[bonded ? bondKind(a.bond[b.i]) : 'plain']; pairs.push({ a, b, t, w: t.reduce((n, p) => n + p[1][part], 0) }); }
+  if (!pairs.length) return null;
   const { a, b, t } = pairs[pickW(pairs.map(p => p.w), rnd)];
   return catMeet(cats, a, b, t, part, w0, CAT_PAIR, rnd, m, hourAt);
 }
@@ -3119,7 +3127,8 @@ function catScene(now = Date.now()) {
 function catSceneAt(now) {
   const cats = mapCats(), m = now / 60000, off = ptOffset(now), hourAt = t => (((t + off) / 60) % 24 + 24) % 24;
   const out = cats.map(cat => ({ cat, ...(catMeal(cat, m, hourAt) || catSpell(cat, m, hourAt)) }));
-  const ev = [catPair(cats, m, hourAt), catSpat(cats, m, hourAt)].find(e => e && e.who.every(c => !out[c.i].meal)); // two together, unless at a meal
+  // two together, unless at a meal; of two meetings at once, the one already under way
+  const ev = [catPair(cats, m, hourAt), catSpat(cats, m, hourAt)].filter(e => e && e.who.every(c => !out[c.i].meal)).sort((a, b) => a.from - b.from)[0];
   if (ev) ev.who.forEach(c => Object.assign(out[c.i], { what: ev.what, from: ev.from, to: ev.to, seed: ev.seed, hour: ev.hour, pair: ev }));
   return out;
 }
@@ -3157,8 +3166,9 @@ function perchOf(p) {
 // Would a part of what a cat is on stand between it and the eye (which looks down the plan's diagonal, rising a unit for each unit
 // it comes nearer on both x and y)? Tested along the cat's middle, just over the top it is on and at most of its height.
 const hiddenBy = (blocks, x, y, z, r, tall) => blocks.some(b => [-0.6, 0, 0.6].some(k => [3, tall].some(dz => { const px = x + k * r, py = y - k * r, t0 = Math.max(b.x0 - px, b.y0 - py, 0), t1 = Math.min(b.x1 - px, b.y1 - py); return t1 > t0 && z + dz + t0 < b.z1 - 0.5; })));
-// (a spot taken by a foe of the cat being placed, h.me, is given a wider berth)
-const takenAt = (h, floor, x, y, z, r) => h.taken.some(t => t.floor === floor && Math.abs(t.z - z) < 12 && Math.hypot(t.x - x, t.y - y) < t.r + r + (h.me && t.cat != null && catFoes(h.me, t.cat) ? CAT_APART : 0));
+// (a spot taken by a foe of the cat being placed, h.me, is given a wider berth, above or below it as well: not on the bed it is
+// under, nor the seat of the couch whose back it is lying along)
+const takenAt = (h, floor, x, y, z, r) => h.taken.some(t => { if (t.floor !== floor) return false; const foe = !!(h.me && t.cat != null && catFoes(h.me, t.cat)); return (foe || Math.abs(t.z - z) < 12) && Math.hypot(t.x - x, t.y - y) < t.r + r + (foe ? CAT_APART : 0); });
 const roomOf = (h, floor, x, y, pad = 0) => h.all.find(r => r.floor === floor && r.kind !== 'outdoor' && x >= r.x + pad && x <= r.x + r.w - pad && y >= r.y + pad && y <= r.y + r.h - pad) || null;
 const floorClear = (h, floor, x, y, r, but = null) => !h.things.some(p => p !== but && p.floor === floor && Math.abs(p.x - x) < p.shape.w / 2 + r && Math.abs(p.y - y) < p.shape.d / 2 + r)
   && !(h.station && h.station.floor === floor && x > h.station.x0 - r && x < h.station.x1 + r && y > h.station.y0 - r && y < h.station.y1 + r) && !takenAt(h, floor, x, y, 0, r);
@@ -3396,7 +3406,7 @@ function catWalk(h, a, b) {
 // A lap of open floor in a room, for what goes round: a rectangle round a spot in it (its middle first, then a few more), the
 // longest that fits, as big as size lets it be; else the longest straight run through one, there and back. pts: its corners in
 // turn; round: it goes round (else back and forth).
-function roomLap(h, room, rnd, size = 1) {
+function roomLap(h, room, rnd, size = 1, round = false) { // round: only a way round, never a straight there and back
   const g = catGrid(h, room.floor); if (!g) return null;
   const k = roomKey(room), inside = (x, y) => { const r = roomOf(h, room.floor, x, y); return r && roomKey(r) === k; };
   let best = null, line = null;
@@ -3407,16 +3417,20 @@ function roomLap(h, room, rnd, size = 1) {
     for (let f = 1; f >= 0.3; f *= 0.85) {
       const hx = hx0 * f, hy = hy0 * f; if (hx < 14 || hy < 14 || (best && 4 * (hx + hy) <= best.n)) break;
       const pts = [[c.x - hx, c.y - hy], [c.x + hx, c.y - hy], [c.x + hx, c.y + hy], [c.x - hx, c.y + hy]];
-      if (pts.every(p => inside(...p)) && pts.every((p, i) => g.clear(...p, ...pts[(i + 1) % 4]))) { best = { n: 4 * (hx + hy), pts, round: true }; break; }
+      if (pts.every(p => inside(...p)) && pts.every((p, i) => g.clear(...p, ...pts[(i + 1) % 4])) && lapFree(h, room.floor, { pts, round: true })) { best = { n: 4 * (hx + hy), pts, round: true }; break; }
     }
     for (const [dx, dy] of [[1, 0], [0, 1]]) { // and the longest straight through it, along or across
       const run = s => { let n = 0; while (n < 40 && g.open(c.x + s * dx * (n + 1) * 6, c.y + s * dy * (n + 1) * 6) && inside(c.x + s * dx * (n + 1) * 6, c.y + s * dy * (n + 1) * 6)) n++; return n * 6 * size; };
-      const p = run(-1), q = run(1); if (p + q >= 48 && (!line || p + q > line.n)) line = { n: p + q, pts: [[c.x - dx * p, c.y - dy * p], [c.x + dx * q, c.y + dy * q]], round: false };
+      const p = run(-1), q = run(1), pts = [[c.x - dx * p, c.y - dy * p], [c.x + dx * q, c.y + dy * q]];
+      if (p + q >= 48 && (!line || p + q > line.n) && lapFree(h, room.floor, { pts, round: false })) line = { n: p + q, pts, round: false };
     }
   }
-  const lap = best && (!line || best.n >= line.n) ? best : line; // a lap round, unless a straight there and back goes further
+  const lap = round ? best : best && (!line || best.n >= line.n) ? best : line; // a lap round, unless a straight there and back goes further
   return lap && { pts: lap.pts, round: lap.round };
 }
+// Whether a way round passes clear of every cat already settled on that floor (by a cat's width; well clear of a foe of the cat
+// that would go round it, h.me)
+const lapFree = (h, floor, lap) => !h.taken.some(t => { if (t.floor !== floor || t.z > 12) return false; const foe = !!(h.me && t.cat != null && catFoes(h.me, t.cat)); return (foe || t.cat != null) && lapGap(lap, t.x, t.y) < t.r + 10 + (foe ? CAT_APART : 0); });
 // The laser dot's dance: a few spots about a room, each reached along and then across, there and back; else a lap
 function dotDance(h, room, rnd) {
   const g = catGrid(h, room.floor); if (!g) return null;
@@ -3431,18 +3445,18 @@ function dotDance(h, room, rnd) {
 }
 // Going round: the segments of one time round a lap (or there and back), at speed (units a second) in pose, resting rest seconds at
 // each corner in restPose; z, how high it goes (on the robot vacuum). With where it starts and the way it first faces.
-function catLoop(lap, room, pose, speed, rest, restPose, z = 0) {
+function catLoop(lap, room, pose, speed, rest, restPose, z = 0, turn = false) { // turn: at each stop, round to face the way it came
   const pts = lap.pts.map(p => [p[0], p[1], z]), way = lap.round ? [...pts, pts[0]] : [...pts, ...pts.slice(0, -1).reverse()], segs = [];
   for (let i = 1; i < way.length; i++) {
     const a = way[i - 1], b = way[i], len = Math.hypot(b[0] - a[0], b[1] - a[1]); if (len < 1) continue;
     const f = facingTo(b[0] - a[0], b[1] - a[1]); segs.push({ a, b, len, d: len / speed, pose, f, gallop: pose === 'run' });
-    if (rest > 0) segs.push({ a: b, b, len: 0, d: rest, pose: restPose, f, rest: true });
+    if (rest > 0) segs.push({ a: b, b, len: 0, d: rest, pose: restPose, f: turn ? OPP[f] : f, rest: true });
   }
   return segs.length ? { segs, start: { floor: room.floor, room, x: pts[0][0], y: pts[0][1], z }, f0: segs[0].f, wait: restPose } : null;
 }
-// A lap's way kept clear of the others' spots: its corners and the middle of each side
+// A lap's way kept clear of the others' spots: points every 20 units or so along it
 function claimLap(h, loop, cat = null) {
-  for (const s of loop.segs) if (!s.rest) for (const k of [0, 0.5]) h.taken.push({ floor: loop.start.floor, x: s.a[0] + (s.b[0] - s.a[0]) * k, y: s.a[1] + (s.b[1] - s.a[1]) * k, z: 0, r: 12, cat });
+  for (const s of loop.segs) if (!s.rest) { const n = Math.max(2, Math.ceil(s.len / 20)); for (let k = 0; k < n; k++) h.taken.push({ floor: loop.start.floor, x: s.a[0] + (s.b[0] - s.a[0]) * k / n, y: s.a[1] + (s.b[1] - s.a[1]) * k / n, z: 0, r: 12, cat }); }
 }
 // How far (x, y) is from a lap's way
 const lapGap = (lap, x, y) => Math.min(...lap.pts.map((p, i) => { const q = lap.pts[(i + 1) % lap.pts.length], dx = q[0] - p[0], dy = q[1] - p[1], l = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((x - p[0]) * dx + (y - p[1]) * dy) / l)); return Math.hypot(p[0] + dx * t - x, p[1] + dy * t - y); }));
@@ -3551,7 +3565,7 @@ function catPlace(h, o) {
     case 'laser': { // someone home with the laser pointer: the red dot darts from spot to spot about a room, the cat a moment behind it
       for (let t = 0; t < 4; t++) {
         const r = roomFor(h, rnd, { living: 3, hall: 2, bed: 1.5, kitchen: 1, bath: 0, closet: 0, garage: 0 }); if (!r) continue;
-        const lap = dotDance(h, r, rnd), loop = lap && catLoop(lap, r, 'run', 80, 0.8, 'pounce'); if (!loop) continue;
+        const lap = dotDance(h, r, rnd), loop = lap && lapFree(h, r.floor, lap) && catLoop(lap, r, 'run', 80, 0.8, 'pounce'); if (!loop || !floorClear(h, r.floor, loop.start.x, loop.start.y, 12)) continue;
         const [fx, fy] = FRONT[loop.f0];
         return put(loop.start, 'pounce', loop.f0, `Chasing the laser dot around the ${r.name}`, { loop, dot: { x: loop.start.x + fx * 1.3 * K, y: loop.start.y + fy * 1.3 * K }, r: 18 });
       }
@@ -3746,12 +3760,14 @@ function catPlacePair(h, ev) {
     const toB = facingTo(ux, uy), toA = OPP[toB];
     if (ev.what === 'wrestle') return [rec(A, a, 'belly', toB, `Wrestling with ${name(B)}`, { cloud: { x: c.x, y: c.y } }), rec(B, b, 'pounce', toA, `Wrestling with ${name(A)}`)];
     if (ev.what === 'chase') { // round the room, the one being chased half a second ahead; a foe being chased turns at each stop and hisses
-      const [p, q, f] = rnd() < 0.5 ? [a, b, toB] : [b, a, toA], lap = roomLap(h, r, rnd, 1), rest = foes ? 0.9 : lap && lap.round ? 0 : 0.4;
-      const loop = lap && catLoop(lap, r, 'run', 80, rest, 'pounce'), flee = foes ? lap && catLoop(lap, r, 'run', 80, rest, 'arch') : loop;
-      return [rec(A, p, 'run', f, `Chasing ${name(B)} around the ${r.name}`, { speed: true, loop }), rec(B, q, 'run', f, `Running from ${name(A)}`, { speed: true, loop: flee, lead: 0.5, ...(foes ? { say: 'hsss!' } : {}) })];
+      // (round and round: there and back, the one in front would turn at the end and run through the other)
+      const [p, q, f] = rnd() < 0.5 ? [a, b, toB] : [b, a, toA], lap = roomLap(h, r, rnd, 1, true), rest = foes ? 0.9 : 0; if (!lap) continue;
+      const loop = lap && catLoop(lap, r, 'run', 80, rest, 'pounce'), flee = foes ? lap && catLoop(lap, r, 'run', 80, rest, 'arch', 0, true) : loop;
+      // a whole stop ahead, so the chaser comes up as it sets off again rather than running into it
+      return [rec(A, p, 'run', f, `Chasing ${name(B)} around the ${r.name}`, { speed: true, loop }), rec(B, q, 'run', f, `Running from ${name(A)}`, { speed: true, loop: flee, lead: rest + 0.5, ...(foes ? { say: 'hsss!' } : {}) })];
     }
-    if (ev.what === 'standoff') return foes // the one being bullied puffed up and hissing, the bully low and staring it down
-      ? [rec(A, a, 'arch', toB, `Hissing at ${name(B)}`, { say: 'hsss!' }), rec(B, b, 'pounce', toA, `Staring ${name(A)} down`)]
+    if (ev.what === 'standoff') return foes // the one being bullied puffed up and hissing, the bully low and staring it down (from the far side, its face to us)
+      ? [rec(A, b, 'arch', toA, `Hissing at ${name(B)}`, { say: 'hsss!' }), rec(B, a, 'pounce', toB, `Staring ${name(A)} down`)]
       : [rec(A, a, 'arch', toB, `Hissing at ${name(B)}`, { say: 'hsss!' }), rec(B, b, 'arch', toA, `In a standoff with ${name(A)}`, { say: 'hsss!', late: true })];
     if (ev.what === 'ambush') { // one low and wiggling, the other looking the other way; then the pounce, and a jump
       const P = isoP(b.x - a.x, b.y - a.y, 0);
@@ -4091,7 +4107,7 @@ function walkerOut(c, w, kind, out, now, vars, cls, data, sfx = '') {
   let fr = '';
   for (const [name, [pose, f]] of frames) { const [fx, fy] = FRONT[f]; fr += `<g data-f="${name}" class="f-${pose}" style="--kx:${f1((fx - fy) * 0.866)};--ky:${f1((fx + fy) * 0.5)}"${name === cur ? '' : ' display="none"'}>${body(pose, f)}</g>`; }
   const P = p ? isoP(p.x, p.y, p.z) : { X: 0, Y: 0 }, Q = p ? isoP(p.x, p.y, 0) : P;
-  const say = kind === 'cat' && c.say ? `<g class="w-say" display="none">${sayBubble(isoP(0, 0, K * 1.85), c.say)}</g>` : '';
+  const say = kind === 'cat' && c.say ? `<g class="w-say" display="none">${sayBubble(isoP(0, 0, K * (c.loop && c.loop.wait === 'arch' ? 2.05 : 1.85)), c.say)}</g>` : ''; // (higher over an arched back)
   const shade = kind === 'cat' ? `<g class="w-shade" transform="translate(${f1(Q.X)},${f1(Q.Y)})"><polygon class="cat-shadow" points="${isoPts(Array.from({ length: 12 }, (_, i) => isoP(SCALE * cat.size * Math.cos(i * Math.PI / 6), SCALE * cat.size * Math.sin(i * Math.PI / 6), 0)))}"/></g>` : '';
   const el = `<g class="${cls} walker" data-walk="${key}"${data} style="${vars}"${p ? '' : ' display="none"'}>${shade}<g class="w-body" transform="translate(${f1(P.X)},${f1(P.Y)})">${fr}${say}</g></g>`;
   const wk = { key, w, kind, say: !!say, K, slots: [], cur, j: 0 }; out.walks.push(wk);
