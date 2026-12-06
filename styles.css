@@ -795,7 +795,8 @@ a.tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .map-wrap.edit .room { cursor: move; }
 .box .ft { fill: var(--model-top); } .box .fx { fill: var(--model-x); } .box .fy { fill: var(--model-y); }
 .wall.int .ft { fill: #dfe7f0; }
-.wall.see { opacity: .32; } /* standing in front of a component it would hide (seeThrough) */
+.wall.see, .wall.see-cat { --fade: .32; } /* standing in front of a component it would hide (seeThrough), or a cat going by (catRun) */
+.wall { opacity: var(--fade); transition: --fade .3s; }
 /* the outer faces of the front walls, lit as the sun (or moon) falls on them: the drawing sets the colours by the time */
 .wall.ext.out-y .fy { fill: var(--out-y, var(--model-y)); } .wall.ext.out-x .fx { fill: var(--out-x, var(--model-x)); }
 .door .sill { stroke: var(--bp-door); stroke-width: 5; stroke-linecap: butt; }
@@ -819,6 +820,18 @@ a.tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .sky-moon .dark { fill: #0b1830; fill-opacity: .6; stroke: rgba(207,224,255,.3); stroke-width: .6; } .sky-moon .lit { fill: #eef2f8; }
 .sheet-title .north { display: inline-flex; align-items: center; gap: 2px; color: #fff; }
 .sheet-title .north i { display: inline-block; flex: none; width: 6px; height: 10px; margin: 0 2px; background: currentColor; clip-path: polygon(50% 0, 100% 100%, 50% 80%, 0 100%); }
+/* What moves on the map moves by these: the cats' keyframes set them, and the rules that run those keyframes build a transform and
+   an opacity from them. An animation of transform or opacity itself would lift each moving piece of a cat into a layer of its own,
+   and then every redraw of the map has to sort the whole drawing into layers again (several times the cost of the redraw); one of
+   these leaves the drawing in one piece. None is inherited, so a piece's own motion never passes down to the pieces inside it. */
+@property --tx { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@property --ty { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@property --tr { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+@property --kw { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+@property --sx { syntax: '<number>'; inherits: false; initial-value: 1; }
+@property --sy { syntax: '<number>'; inherits: false; initial-value: 1; }
+@property --op { syntax: '<number>'; inherits: false; initial-value: 1; }
+@property --fade { syntax: '<number>'; inherits: false; initial-value: 1; }
 /* the cats: each piece takes its colour from the cat (--fur, --mark, --bib…), shaded by which way the face looks */
 .cat { pointer-events: none; } .cat.pet { pointer-events: auto; cursor: pointer; } /* a pet with a page: a click opens its card */
 .cat polygon { --c: var(--fur); stroke: rgba(11,26,46,.3); stroke-width: .4; stroke-linejoin: round; }
@@ -841,72 +854,202 @@ a.tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .cat-roll circle { fill: #f6f3ec; stroke: #b8b2a4; stroke-width: .5; } .cat-roll .hole { fill: #a9a191; stroke: none; }
 .cat-tp { fill: none; stroke: #f6f3ec; stroke-width: 3.4; stroke-linecap: round; opacity: .95; }
 .cat-sun { fill: #ffe9a8; fill-opacity: .38; }
-.cat-zz text { font: 700 7px var(--mono); fill: #fff; opacity: 0; transform-box: fill-box; animation: cat-zz 3.9s ease-out infinite; }
-@keyframes cat-zz { 0% { opacity: 0; transform: translate(0, 0) scale(.7); } 20% { opacity: .9; } 100% { opacity: 0; transform: translate(7px, -16px) scale(1.5); } }
-.cat-heart { font-size: 8px; fill: #ff8fa3; transform-box: fill-box; transform-origin: center; animation: cat-heart 2.6s ease-in-out infinite; }
-@keyframes cat-heart { 0%, 100% { opacity: .55; transform: translateY(0) scale(.9); } 50% { opacity: 1; transform: translateY(-3px) scale(1.1); } }
-.cat-speed { fill: none; stroke: rgba(255,255,255,.75); stroke-width: 1.3; stroke-linecap: round; animation: cat-speed .45s steps(2) infinite; }
-@keyframes cat-speed { 50% { opacity: .35; } }
+.cat-zz text { font: 700 7px var(--mono); fill: #fff; --op: 0; opacity: var(--op); transform-box: fill-box; animation: cat-zz 3.9s ease-out infinite; transform: translate(var(--tx), var(--ty)) scale(var(--sx), var(--sy)); }
+@keyframes cat-zz { 0% { --op: 0; --tx: 0px; --ty: 0px; --sx: .7; --sy: .7; } 20% { --op: .9; } 100% { --op: 0; --tx: 7px; --ty: -16px; --sx: 1.5; --sy: 1.5; } }
+.cat-heart { font-size: 8px; fill: #ff8fa3; transform-box: fill-box; transform-origin: center; animation: cat-heart 2.6s ease-in-out infinite; transform: translate(var(--tx), var(--ty)) scale(var(--sx), var(--sy)); opacity: var(--op); }
+@keyframes cat-heart { 0%, 100% { --op: .55; --ty: 0px; --sx: .9; --sy: .9; } 50% { --op: 1; --ty: -3px; --sx: 1.1; --sy: 1.1; } }
+.cat-speed { fill: none; stroke: rgba(255,255,255,.75); stroke-width: 1.3; stroke-linecap: round; animation: cat-speed .45s steps(2) infinite; opacity: var(--op); }
+@keyframes cat-speed { 50% { --op: .35; } }
 /* what moves with the newer goings-on, set going from --age (seconds into the day, from the clock) so everyone sees it in step:
    kneading paws, a tail chase (the cat drawn each way round in turn, over a turning ring), rolling, a slow blink, eyes under the bed,
    a fly, a bird hopping outside, a mug going over the edge, the water bowl splashing, and the ride on the robot vacuum */
 .cat-swirl, .cat-tailout, .cat-fly, .cat-bird, .cat-fall, .cat-splash, .cat-vac { pointer-events: none; }
-.cat .knead-a, .cat .knead-b { animation: cat-knead .9s ease-in-out infinite; animation-delay: var(--age); }
-.cat .knead-b { animation-delay: calc(var(--age) - .45s); }
-@keyframes cat-knead { 50% { transform: translateY(-1.6px); } }
-.cat-spin { animation: cat-spin 1.2s step-end infinite; }
-@keyframes cat-spin { 0% { opacity: 1; } 25%, 100% { opacity: 0; } }
-.cat-swirl { fill: none; stroke: rgba(255,255,255,.5); stroke-width: 1.1; stroke-dasharray: 5 7; transform-box: fill-box; transform-origin: center; animation: cat-swirl 1.2s linear infinite; animation-delay: var(--age); }
-@keyframes cat-swirl { to { transform: rotate(360deg); } }
-.cat-rolling { transform-box: fill-box; transform-origin: 50% 75%; animation: cat-rolling 1.8s ease-in-out infinite alternate; animation-delay: var(--age); }
-@keyframes cat-rolling { from { transform: rotate(-11deg); } to { transform: rotate(11deg); } }
-.cat-blink .eye { transform-box: fill-box; transform-origin: center; animation: cat-blink 5s ease-in-out infinite; animation-delay: var(--age); }
-@keyframes cat-blink { 0%, 30%, 76%, 100% { transform: scaleY(1); } 44%, 62% { transform: scaleY(.12); } }
+.cat-spin { animation: cat-spin 1.2s step-end infinite; opacity: var(--op); }
+@keyframes cat-spin { 0% { --op: 1; } 25%, 100% { --op: 0; } }
+.cat-swirl { fill: none; stroke: rgba(255,255,255,.5); stroke-width: 1.1; stroke-dasharray: 5 7; transform-box: fill-box; transform-origin: center; animation: cat-swirl 1.2s linear infinite; animation-delay: var(--age); transform: rotate(var(--tr)); }
+@keyframes cat-swirl { to { --tr: 360deg; } }
+.cat-rolling { transform-box: fill-box; transform-origin: 50% 75%; animation: cat-rolling 1.8s ease-in-out infinite alternate; animation-delay: var(--age); transform: rotate(var(--tr)); }
+@keyframes cat-rolling { from { --tr: -11deg; } to { --tr: 11deg; } }
+.cat .cat-blink .eye { transform-box: fill-box; transform-origin: center; animation: cat-blink 5s ease-in-out infinite; animation-delay: var(--age); transform: scale(var(--sx), var(--sy)); }
+@keyframes cat-blink { 0%, 30%, 76%, 100% { --sy: 1; } 44%, 62% { --sy: .12; } }
 .cat-peek .gap { fill: rgba(6,12,24,.82); stroke: none; }
-.cat-peek .eye { stroke: none; transform-box: fill-box; transform-origin: center; animation: cat-peek 4.2s infinite; animation-delay: var(--age); }
-@keyframes cat-peek { 0%, 86%, 100% { transform: scaleY(1); } 91% { transform: scaleY(.1); } }
+.cat.cat-peek .eye { stroke: none; transform-box: fill-box; transform-origin: center; animation: cat-peek 4.2s infinite; animation-delay: var(--age); transform: scale(var(--sx), var(--sy)); }
+@keyframes cat-peek { 0%, 86%, 100% { --sy: 1; } 91% { --sy: .1; } }
 .cat-tailout path { fill: none; stroke: var(--fur); stroke-width: 2.6; stroke-linecap: round; }
 .cat-tailout.mark path { stroke: var(--mark); } .cat-tailout.mark2 path { stroke: var(--mark2); }
-.cat-fly .body { fill: #1d2129; } .cat-fly .wing { fill: rgba(225,238,255,.8); animation: cat-wing .1s steps(2) infinite; }
-.cat-fly .buzz { animation: cat-buzz 2.2s linear infinite; animation-delay: var(--age); }
-@keyframes cat-wing { 50% { opacity: .25; } }
-@keyframes cat-buzz { 0%, 100% { transform: translate(0, 0); } 20% { transform: translate(5px, -3px); } 40% { transform: translate(2px, -7px); } 60% { transform: translate(-4px, -5px); } 80% { transform: translate(-5px, -1px); } }
+.cat-fly .body { fill: #1d2129; } .cat-fly .wing { fill: rgba(225,238,255,.8); animation: cat-wing .1s steps(2) infinite; opacity: var(--op); }
+.cat-fly .buzz { animation: cat-buzz 2.2s linear infinite; animation-delay: var(--age); transform: translate(var(--tx), var(--ty)); }
+@keyframes cat-wing { 50% { --op: .25; } }
+@keyframes cat-buzz { 0%, 100% { --tx: 0px; --ty: 0px; } 20% { --tx: 5px; --ty: -3px; } 40% { --tx: 2px; --ty: -7px; } 60% { --tx: -4px; --ty: -5px; } 80% { --tx: -5px; --ty: -1px; } }
 .cat-bird .shade { fill: rgba(8,20,40,.25); } .cat-bird .body { fill: #7a5a40; } .cat-bird .breast { fill: #d9733f; } .cat-bird .beak { fill: #e8b04a; } .cat-bird .eye { fill: #111; }
 .cat-bird .leg { fill: none; stroke: #5b3d22; stroke-width: .45; }
-.cat-bird .hop { animation: cat-hop 3s ease-in-out infinite; animation-delay: var(--age); }
-@keyframes cat-hop { 0%, 50%, 100% { transform: translate(0, 0); } 58% { transform: translate(1.5px, -3px); } 66%, 80% { transform: translate(3px, 0); } 88% { transform: translate(1.5px, -2.5px); } 96% { transform: translate(0, 0); } }
+.cat-bird .hop { animation: cat-hop 3s ease-in-out infinite; animation-delay: var(--age); transform: translate(var(--tx), var(--ty)); }
+@keyframes cat-hop { 0%, 50%, 100% { --tx: 0px; --ty: 0px; } 58% { --tx: 1.5px; --ty: -3px; } 66%, 80% { --tx: 3px; --ty: 0px; } 88% { --tx: 1.5px; --ty: -2.5px; } 96% { --tx: 0px; --ty: 0px; } }
 .box.cat-mug .ft { fill: #f1f4f8; } .box.cat-mug .fx { fill: #5f8fc9; } .box.cat-mug .fy { fill: #4c78ad; } .box.cat-mug polygon { stroke: rgba(11,26,46,.35); stroke-width: .3; }
-.cat-fall { animation: cat-fall 3.4s infinite; animation-delay: var(--age); }
-@keyframes cat-fall { 0%, 34% { transform: translate(var(--dx), var(--dy)); opacity: 1; animation-timing-function: ease-in; } 52%, 86% { transform: translate(0, 0); opacity: 1; } 100% { transform: translate(0, 0); opacity: 0; } }
-.cat-splash .ring { fill: none; stroke: #e2f4ff; stroke-width: .6; transform-box: fill-box; transform-origin: center; animation: cat-ripple 1.3s ease-out infinite; animation-delay: var(--age); }
+.cat-fall { animation: cat-fall 3.4s infinite; animation-delay: var(--age); transform: translate(var(--tx), var(--ty)); opacity: var(--op); }
+@keyframes cat-fall { 0%, 34% { --tx: var(--dx); --ty: var(--dy); --op: 1; animation-timing-function: ease-in; } 52%, 86% { --tx: 0px; --ty: 0px; --op: 1; } 100% { --tx: 0px; --ty: 0px; --op: 0; } }
+.cat-splash .ring { fill: none; stroke: #e2f4ff; stroke-width: .6; transform-box: fill-box; transform-origin: center; animation: cat-ripple 1.3s ease-out infinite; animation-delay: var(--age); transform: scale(var(--sx), var(--sy)); opacity: var(--op); }
 .cat-splash .ring + .ring { animation-delay: calc(var(--age) - .65s); }
-@keyframes cat-ripple { 0% { transform: scale(.25); opacity: .9; } 100% { transform: scale(1); opacity: 0; } }
-.cat-splash .drop { fill: #9fd3f5; animation: cat-drop 1.1s ease-out infinite; animation-delay: calc(var(--age) + var(--o)); }
-@keyframes cat-drop { 0% { transform: translate(0, 0); opacity: 0; } 15% { opacity: 1; } 50% { transform: translate(calc(var(--jx) * .6), -6px); } 100% { transform: translate(var(--jx), 1px); opacity: 0; } }
-.cat-ride { animation: cat-ride 16s ease-in-out infinite alternate; animation-delay: var(--age); }
-@keyframes cat-ride { 0%, 6% { transform: translate(0, 0); } 94%, 100% { transform: translate(var(--rx), var(--ry)); } }
+@keyframes cat-ripple { 0% { --sx: .25; --sy: .25; --op: .9; } 100% { --sx: 1; --sy: 1; --op: 0; } }
+.cat-splash .drop { fill: #9fd3f5; animation: cat-drop 1.1s ease-out infinite; animation-delay: calc(var(--age) + var(--o)); transform: translate(var(--tx), var(--ty)); opacity: var(--op); }
+@keyframes cat-drop { 0% { --tx: 0px; --ty: 0px; --op: 0; } 15% { --op: 1; } 50% { --tx: calc(var(--jx) * .6); --ty: -6px; } 100% { --tx: var(--jx); --ty: 1px; --op: 0; } }
 .cat-vac .shade { fill: rgba(8,20,40,.22); } .cat-vac .side { fill: #2a2f37; } .cat-vac .top { fill: #3b414b; stroke: rgba(255,255,255,.14); stroke-width: .5; }
-.cat-vac .led { fill: #6fd3ff; animation: cat-led 1.6s ease-in-out infinite; }
-@keyframes cat-led { 50% { opacity: .3; } }
+.cat-vac .led { fill: #6fd3ff; animation: cat-led 1.6s ease-in-out infinite; opacity: var(--op); }
+@keyframes cat-led { 50% { --op: .3; } }
 /* MC's own: a pile of poo that's on fire, its flames flickering (each its own pace, from its base), smoke drifting up off it, and the
    floor lit warm around it */
 .cat-poo, .cat-glow { pointer-events: none; }
 .cat-poo .shade { fill: rgba(8,20,40,.28); }
 .cat-poo .coil { fill: #6e4524; stroke: #3b2310; stroke-width: .4; } .cat-poo .shine { fill: #a06c3c; }
-.cat-poo .flame { transform-box: fill-box; transform-origin: 50% 100%; animation: cat-flame .7s ease-in-out infinite alternate; animation-delay: var(--age); }
+.cat-poo .flame { transform-box: fill-box; transform-origin: 50% 100%; animation: cat-flame .7s ease-in-out infinite alternate; animation-delay: var(--age); transform: scale(var(--sx), var(--sy)) skewX(var(--kw)); }
 .cat-poo .flame.out { fill: #ec4f22; fill-opacity: .92; } .cat-poo .flame.out + .flame.out { animation-delay: calc(var(--age) - .3s); }
 .cat-poo .flame.mid { fill: #ff9d1c; animation-duration: .55s; animation-delay: calc(var(--age) - .2s); }
 .cat-poo .flame.core { fill: #ffe57a; animation-duration: .45s; animation-delay: calc(var(--age) - .1s); }
-@keyframes cat-flame { from { transform: scale(1, 1) skewX(-5deg); } to { transform: scale(.88, 1.15) skewX(6deg); } }
-.cat-poo .smoke { fill: #c3c8cf; opacity: 0; transform-box: fill-box; transform-origin: center; animation: cat-smoke 2.6s ease-out infinite; animation-delay: var(--age); }
+@keyframes cat-flame { from { --sx: 1; --sy: 1; --kw: -5deg; } to { --sx: .88; --sy: 1.15; --kw: 6deg; } }
+.cat-poo .smoke { fill: #c3c8cf; --op: 0; opacity: var(--op); transform-box: fill-box; transform-origin: center; animation: cat-smoke 2.6s ease-out infinite; animation-delay: var(--age); transform: translate(var(--tx), var(--ty)) scale(var(--sx), var(--sy)); }
 .cat-poo .smoke + .smoke { animation-delay: calc(var(--age) - 1.3s); }
-@keyframes cat-smoke { 0% { transform: translate(0, 0) scale(.5); opacity: 0; } 20% { opacity: .55; } 100% { transform: translate(4px, -14px) scale(1.8); opacity: 0; } }
+@keyframes cat-smoke { 0% { --tx: 0px; --ty: 0px; --sx: .5; --sy: .5; --op: 0; } 20% { --op: .55; } 100% { --tx: 4px; --ty: -14px; --sx: 1.8; --sy: 1.8; --op: 0; } }
 .cat-glow { fill: #ffa53a; fill-opacity: .24; animation: cat-glow .6s ease-in-out infinite alternate; animation-delay: var(--age); }
 @keyframes cat-glow { to { fill-opacity: .13; } }
+/* A cat alive: each one breathes (slow and deep asleep), blinks, flicks an ear, looks about now and then and moves its tail, the tip
+   of one lying down and the whole of one held up. Each from --age with --ph, the cat's own offset, so no two fidget together. The
+   moving parts are groups in the model (catSvg) with their pivots set on them; steps keep the breathing to a few redraws a second. */
+.cat .a-breathe { animation: cat-breathe 3.6s steps(6) infinite alternate; animation-delay: calc(var(--age) + var(--ph)); transform: scale(var(--sx), var(--sy)); }
+.cat.zz .a-breathe { animation-duration: 4.8s; animation-name: cat-breathe-deep; }
+@keyframes cat-breathe { to { --sx: 1.012; --sy: 1.03; } }
+@keyframes cat-breathe-deep { to { --sx: 1.03; --sy: 1.06; } }
+.cat .eye { transform-box: fill-box; transform-origin: center; animation: cat-wink 5.3s infinite; animation-delay: calc(var(--age) + var(--ph)); transform: scale(var(--sx), var(--sy)); }
+@keyframes cat-wink { 0%, 94%, 100% { --sy: 1; } 96.5% { --sy: .1; } }
+.cat .a-ear-l { animation: cat-ear-l 7.3s infinite; animation-delay: calc(var(--age) + var(--ph) * 1.3); transform: rotate(var(--tr)); }
+.cat .a-ear-r { animation: cat-ear-r 9.7s infinite; animation-delay: calc(var(--age) + var(--ph) * .7); transform: rotate(var(--tr)); }
+@keyframes cat-ear-l { 0%, 88%, 93%, 100% { --tr: 0deg; } 90% { --tr: -22deg; } 95% { --tr: -10deg; } 97% { --tr: 0deg; } }
+@keyframes cat-ear-r { 0%, 90%, 100% { --tr: 0deg; } 92% { --tr: 20deg; } 94.5% { --tr: 0deg; } }
+.cat .a-head { animation: cat-look 12s ease-in-out infinite; animation-delay: calc(var(--age) + var(--ph) * 2); transform: translate(var(--tx), var(--ty)) rotate(var(--tr)); }
+@keyframes cat-look { 0%, 34%, 52%, 66%, 84%, 100% { --tx: 0px; --ty: 0px; --tr: 0deg; } 40%, 47% { --tx: .5px; --ty: 0px; --tr: 5deg; } 72%, 79% { --tx: -.4px; --ty: 0px; --tr: -4deg; } }
+.cat.zz .a-head { animation: none; }
+.cat .a-tip { animation: cat-tip 4.6s ease-in-out infinite; animation-delay: calc(var(--age) + var(--ph) * 1.7); transform: rotate(var(--tr)); }
+.cat.zz .a-tip { animation-duration: 13s; }
+@keyframes cat-tip { 0%, 62%, 100% { --tr: 0deg; } 72% { --tr: 11deg; } 82% { --tr: -7deg; } 90% { --tr: 3deg; } }
+.cat .a-tail { animation: cat-sway 3.4s ease-in-out infinite alternate; animation-delay: calc(var(--age) + var(--ph)); transform: rotate(var(--tr)); }
+@keyframes cat-sway { from { --tr: -7deg; } to { --tr: 7deg; } }
+.cat .mouth { --c: #5a2830; fill: #5a2830; stroke: none; } .cat .held { --c: #b3b8bf; } .cat .held-tail { --c: #e39aa0; }
+/* walking: the legs in diagonal pairs, one swinging forward (--sa, along --kx/--ky, the frame's forward on the drawing) and lifting
+   (--la) as the other goes back on the ground, then the other way about (catStep sets them as it goes) */
+.walker .a-leg-a { transform: translate(calc(var(--kx) * var(--sa, 0) * 1px), calc((var(--ky) * var(--sa, 0) - var(--la, 0)) * 1px)); }
+.walker .a-leg-b { transform: translate(calc(var(--kx) * var(--sa, 0) * -1px), calc((var(--ky) * var(--sa, 0) * -1 - var(--lb, 0)) * 1px)); }
+/* a walker runs no keyframes of its own: it is drawn afresh every frame as it goes, and they would start over each time it changes
+   pose or passes something; catStep swings its tail in time with its stride */
+.walker, .walker * { animation: none !important; }
+.cat-hold { animation: cat-hold 1s step-end; opacity: var(--op); } /* held back (its duration set on it) until the cat walking over gets there */
+@keyframes cat-hold { from, to { --op: 0; } }
+.cat-gone { animation: cat-gone 1ms step-start forwards; opacity: var(--op); } /* there until its delay (set on it) runs out */
+@keyframes cat-gone { to { --op: 0; visibility: hidden; } }
+.door .leaf { opacity: var(--fade); transition: --fade .35s; } .door.ajar .leaf { --fade: .12; } /* a cat coming through */
+/* what each one is doing, moving to it (--kx/--ky: its forward on the drawing; one with another keeps to --age alone, in step) */
+.cat.do-eat .a-head, .cat.do-snack .a-head { animation: cat-munch .55s ease-in-out infinite alternate; animation-delay: var(--age); transform: translate(var(--tx), var(--ty)) rotate(var(--tr)); }
+.cat.do-drink .a-head { animation: cat-munch .3s ease-in-out infinite alternate; animation-delay: var(--age); transform: translate(var(--tx), var(--ty)) rotate(var(--tr)); }
+@keyframes cat-munch { to { --tx: 0px; --ty: .8px; --tr: 2deg; } }
+.cat.do-wait .a-tip, .cat.do-birds .a-tip, .cat.do-stare .a-tip, .cat.do-supervise .a-tip { animation-duration: 1.5s; }
+.cat.do-groom .a-paw-r { animation: cat-lick 1.2s ease-in-out infinite; animation-delay: var(--age); transform: translate(var(--tx), var(--ty)); }
+.cat.do-groom .a-head, .cat.do-groom2.p-sit .a-head { animation: cat-lickhead 1.2s ease-in-out infinite; animation-delay: var(--age); transform: translate(var(--tx), var(--ty)) rotate(var(--tr)); }
+@keyframes cat-lick { 0%, 100% { --tx: 0px; --ty: 0px; } 50% { --tx: -.5px; --ty: -1.3px; } }
+@keyframes cat-lickhead { 0%, 100% { --tx: 0px; --ty: 0px; --tr: 0deg; } 50% { --tx: 0px; --ty: .7px; --tr: -7deg; } }
+.cat.do-play.p-pounce .a-rump, .cat.do-ambush .a-rump { animation: cat-wiggle 2.4s infinite; animation-delay: var(--age); transform: translate(var(--tx), var(--ty)); }
+@keyframes cat-wiggle { 0%, 8%, 48%, 100% { --tx: 0px; --ty: 0px; } 12%, 20%, 28%, 36%, 44% { --tx: -.7px; --ty: 0px; } 16%, 24%, 32%, 40% { --tx: .7px; --ty: 0px; } }
+.cat.do-play.p-pounce .a-breathe { animation: cat-spring 2.4s infinite; animation-delay: var(--age); transform: translate(var(--tx), var(--ty)); }
+@keyframes cat-spring { 0%, 50%, 100% { --tx: 0px; --ty: 0px; } 58% { --tx: calc(var(--kx) * 3px); --ty: calc(var(--ky) * 3px - 2.5px); } 66%, 84% { --tx: calc(var(--kx) * 4px); --ty: calc(var(--ky) * 4px); } }
+.cat.do-play.p-belly .a-paw-l, .cat.do-play.p-belly .a-paw-r, .cat.do-catnip .a-paw-l, .cat.do-catnip .a-paw-r { animation: cat-bat .5s ease-in-out infinite alternate; animation-delay: var(--age); transform: translate(var(--tx), var(--ty)); }
+.cat.do-play.p-belly .a-paw-r, .cat.do-catnip .a-paw-r { animation-delay: calc(var(--age) - .25s); }
+@keyframes cat-bat { to { --tx: 0px; --ty: -1.3px; } }
+.cat.do-play.p-stand .a-paw-r, .cat.do-fly.p-rear .a-paw-r { animation: cat-swat 1.6s infinite; animation-delay: var(--age); transform: translate(var(--tx), var(--ty)); }
+@keyframes cat-swat { 0%, 55%, 100% { --tx: 0px; --ty: 0px; } 65% { --tx: calc(var(--kx) * 1px); --ty: calc(var(--ky) * 1px - 2.4px); } 72% { --tx: calc(var(--kx) * 2.6px); --ty: calc(var(--ky) * 2.6px); } 82% { --tx: 0px; --ty: 0px; } }
+.cat-toy { animation: cat-toy 2.4s infinite; animation-delay: var(--age); transform: translate(var(--tx), var(--ty)); }
+@keyframes cat-toy { 0%, 60%, 100% { --tx: 0px; --ty: 0px; } 64% { --tx: 1.5px; --ty: -3px; } 70% { --tx: 3px; --ty: 0px; } 74% { --tx: 3.6px; --ty: -.8px; } 78%, 92% { --tx: 4px; --ty: 0px; } }
+.cat.do-stretch .a-rump { animation: cat-stretch 4s ease-in-out infinite; animation-delay: calc(var(--age) + var(--ph)); transform: translate(var(--tx), var(--ty)); }
+.cat.do-stretch .a-head { animation: cat-stretch-head 4s ease-in-out infinite; animation-delay: calc(var(--age) + var(--ph)); transform: translate(var(--tx), var(--ty)) rotate(var(--tr)); }
+@keyframes cat-stretch { 0%, 100% { --tx: 0px; --ty: 0px; } 50% { --tx: 0px; --ty: -1.2px; } }
+@keyframes cat-stretch-head { 0%, 100% { --tx: 0px; --ty: 0px; --tr: 0deg; } 50% { --tx: 0px; --ty: .5px; --tr: -8deg; } }
+.cat.do-box .a-head { animation: cat-duck 6.5s infinite; animation-delay: calc(var(--age) + var(--ph)); transform: translate(var(--tx), var(--ty)); }
+@keyframes cat-duck { 0%, 58%, 94%, 100% { --tx: 0px; --ty: 0px; } 64%, 86% { --tx: 0px; --ty: 3.4px; } 89% { --tx: 0px; --ty: -.6px; } }
+.cat.do-mischief.p-rear .a-paw-l, .cat.do-mischief.p-rear .a-paw-r, .cat.do-litter.p-stand .a-paw-l, .cat.do-litter.p-stand .a-paw-r { animation: cat-scratch .36s ease-in-out infinite alternate; animation-delay: var(--age); transform: translate(var(--tx), var(--ty)); }
+.cat.do-mischief.p-rear .a-paw-r, .cat.do-litter.p-stand .a-paw-r { animation-delay: calc(var(--age) - .18s); }
+@keyframes cat-scratch { to { --tx: 0px; --ty: 1.4px; } }
+.cat.do-knead .a-paw-l, .cat.do-knead .a-paw-r { animation: cat-knead .9s ease-in-out infinite; animation-delay: var(--age); transform: translate(var(--tx), var(--ty)); }
+.cat.do-knead .a-paw-r { animation-delay: calc(var(--age) - .45s); }
+@keyframes cat-knead { 50% { --ty: -1.6px; } }
+.cat.do-fly .a-head { animation: cat-track 2.2s linear infinite; animation-delay: var(--age); transform: translate(var(--tx), var(--ty)) rotate(var(--tr)); }
+@keyframes cat-track { 0%, 100% { --tx: 0px; --ty: 0px; --tr: 0deg; } 20% { --tx: 1px; --ty: -.6px; --tr: 4deg; } 40% { --tx: .4px; --ty: -1.3px; --tr: 0deg; } 60% { --tx: -.8px; --ty: -1px; --tr: -4deg; } 80% { --tx: -1px; --ty: -.2px; --tr: -3deg; } }
+.cat.do-birds .a-head { animation: cat-chatter 4.2s infinite; animation-delay: calc(var(--age) + var(--ph)); transform: translate(var(--tx), var(--ty)); }
+@keyframes cat-chatter { 0%, 14%, 100% { --tx: 0px; --ty: 0px; } 16%, 20%, 24%, 28%, 32% { --tx: 0px; --ty: .5px; } 18%, 22%, 26%, 30% { --tx: 0px; --ty: -.3px; } 34% { --tx: 0px; --ty: 0px; } }
+.cat.do-knock .a-paw-l { animation: cat-knockpaw 3.4s infinite; animation-delay: var(--age); transform: translate(var(--tx), var(--ty)); } /* in time with the mug (cat-fall) */
+@keyframes cat-knockpaw { 0%, 18%, 44%, 100% { --tx: 0px; --ty: 0px; } 25% { --tx: calc(var(--kx) * 1.2px); --ty: calc(var(--ky) * 1.2px - 2.2px); } 33% { --tx: calc(var(--kx) * 2.8px); --ty: calc(var(--ky) * 2.8px - .6px); } }
+.cat.do-knock .a-head { animation: cat-knockhead 3.4s infinite; animation-delay: var(--age); transform: translate(var(--tx), var(--ty)) rotate(var(--tr)); }
+@keyframes cat-knockhead { 0%, 32%, 70%, 100% { --tx: 0px; --ty: 0px; --tr: 0deg; } 40%, 60% { --tx: .4px; --ty: .8px; --tr: 9deg; } }
+.cat.do-splash .a-paw-r { animation: cat-dip 1.3s ease-in-out infinite; animation-delay: var(--age); transform: translate(var(--tx), var(--ty)); } /* in time with the ripples */
+@keyframes cat-dip { 0%, 100% { --tx: 0px; --ty: .6px; } 45% { --tx: calc(var(--kx) * -.8px); --ty: calc(var(--ky) * -.8px - 2px); } }
+.cat.do-catnip .cat-rolling { animation-duration: 1s; }
+.cat.do-watch .a-head, .cat.do-supervise .a-head { animation: cat-watch 7s ease-in-out infinite; animation-delay: calc(var(--age) + var(--ph)); transform: translate(var(--tx), var(--ty)) rotate(var(--tr)); }
+@keyframes cat-watch { 0%, 100% { --tx: 0px; --ty: 0px; --tr: 0deg; } 30%, 45% { --tx: 0px; --ty: 0px; --tr: -6deg; } 70%, 85% { --tx: .3px; --ty: 0px; --tr: 5deg; } }
+.cat.do-wall .a-head { animation: cat-tilt 8s ease-in-out infinite; animation-delay: calc(var(--age) + var(--ph)); transform: rotate(var(--tr)); }
+@keyframes cat-tilt { 0%, 30%, 100% { --tr: 0deg; } 40%, 70% { --tr: -14deg; } }
+.cat.do-yowl .a-head { animation: cat-yowl 4.2s ease-in-out infinite; animation-delay: calc(var(--age) + var(--ph)); transform: translate(var(--tx), var(--ty)) rotate(var(--tr)); } /* with its bubble */
+@keyframes cat-yowl { 0%, 8%, 62%, 100% { --tx: 0px; --ty: 0px; --tr: 0deg; } 16%, 52% { --tx: 0px; --ty: -.8px; --tr: -10deg; } }
+.cat.do-hairball .a-breathe { animation: cat-heave 2.6s ease-in-out 5; animation-delay: var(--el); transform: translate(var(--tx), var(--ty)) scale(var(--sx), var(--sy)); } /* heaving, then it's out */
+.cat.do-hairball .a-head { animation: cat-hack 2.6s ease-in-out 5; animation-delay: var(--el); transform: translate(var(--tx), var(--ty)); }
+@keyframes cat-heave { 0%, 76%, 100% { --tx: 0px; --ty: 0px; --sx: 1; --sy: 1; } 12%, 44% { --tx: 0px; --ty: 0px; --sx: 1.06; --sy: .93; } 28%, 60% { --tx: 0px; --ty: -.4px; --sx: .97; --sy: 1.07; } }
+@keyframes cat-hack { 0%, 76%, 100% { --tx: 0px; --ty: 0px; } 12%, 44% { --tx: calc(var(--kx) * .8px); --ty: calc(var(--ky) * .8px + .8px); } 28%, 60% { --tx: 0px; --ty: -.3px; } }
+.cat.do-hairball .cat-say .pop { animation: cat-say 2.6s 5; animation-delay: var(--el); transform: translate(var(--tx), var(--ty)) scale(var(--sx), var(--sy)); opacity: var(--op); }
+.cat-hairball { animation: cat-appear 13s step-end both; animation-delay: var(--el); opacity: var(--op); }
+@keyframes cat-appear { from { --op: 0; } to { --op: 1; } }
+.cat.do-standoff .a-breathe { animation: cat-puff 1.1s ease-in-out infinite alternate; animation-delay: var(--age); transform: scale(var(--sx), var(--sy)); }
+@keyframes cat-puff { to { --sx: 1.05; --sy: 1.06; } }
+.cat.do-standoff .a-tail { animation: cat-shiver .16s steps(2) infinite; transform: rotate(var(--tr)); }
+@keyframes cat-shiver { 50% { --tr: 3deg; } }
+.cat.do-wrestle .a-breathe { animation: cat-scuffle .26s steps(2) infinite; animation-delay: var(--age); transform: translate(var(--tx), var(--ty)); }
+@keyframes cat-scuffle { 50% { --tx: .7px; --ty: -.6px; } }
+.cat.do-boop .a-head { animation: cat-boop 2.8s ease-in-out infinite; animation-delay: var(--age); transform: translate(var(--tx), var(--ty)); }
+@keyframes cat-boop { 0%, 30%, 80%, 100% { --tx: 0px; --ty: 0px; } 44%, 62% { --tx: calc(var(--kx) * 1.6px); --ty: calc(var(--ky) * 1.6px); } }
+.cat-lunge { animation: cat-lunge 5s infinite; animation-delay: var(--age); transform: translate(var(--tx), var(--ty)); }
+@keyframes cat-lunge { 0%, 58%, 100% { --tx: 0px; --ty: 0px; } 64%, 76% { --tx: var(--lx); --ty: var(--ly); animation-timing-function: ease-in-out; } 94% { --tx: 0px; --ty: 0px; } }
+.cat.do-ambush .a-rump { animation-duration: 5s; }
+.cat-startle { animation: cat-startle 5s infinite; animation-delay: var(--age); transform: translate(var(--tx), var(--ty)); }
+@keyframes cat-startle { 0%, 62%, 100% { --tx: 0px; --ty: 0px; } 66% { --tx: 0px; --ty: -8px; } 71% { --tx: 0px; --ty: -1.5px; } 74% { --tx: 0px; --ty: 0px; } }
+.cat.do-ambush .cat-say .pop { animation: cat-say-bang 5s infinite; animation-delay: var(--age); transform: scale(var(--sx), var(--sy)); opacity: var(--op); }
+@keyframes cat-say-bang { 0%, 63%, 86%, 100% { --op: 0; --sx: .4; --sy: .4; } 67% { --op: 1; --sx: 1.15; --sy: 1.15; } 70%, 82% { --op: 1; --sx: 1; --sy: 1; } }
+/* what goes with them: a litter tray, a paper bag, a laundry basket; litter flying, catnip, a hairball, the laser's dot, motes in
+   the sun, a cloud of dust round a scrap, and what a cat says, in a bubble that pops up and goes */
+.cat-tray polygon, .cat-bag polygon, .cat-basket polygon { stroke: rgba(40,30,20,.45); stroke-width: .4; stroke-linejoin: round; }
+.cat-tray .out.ft { fill: #6f9fcf; } .cat-tray .out.fx { fill: #5a8bbd; } .cat-tray .out.fy { fill: #4b78a8; } .cat-tray .in { fill: #3f6a96; } .cat-tray .in.floor { fill: #ddd2b6; }
+.cat-bag .out.ft { fill: #cfa67a; } .cat-bag .out.fx { fill: #b98f62; } .cat-bag .out.fy { fill: #a67d52; } .cat-bag .in { fill: #6e5134; } .cat-bag .in.floor { fill: #5c4229; }
+.cat-bag { animation: cat-rustle 5.5s infinite; animation-delay: var(--age); transform: skewX(var(--kw)); }
+@keyframes cat-rustle { 0%, 78%, 92%, 100% { --kw: 0deg; } 81% { --kw: 4deg; } 84% { --kw: -3deg; } 87% { --kw: 2deg; } 90% { --kw: -1deg; } }
+.cat-basket .out { fill: #e8eef4; } .cat-basket .out.fy { fill: #ccd6e0; } .cat-basket .out.fx { fill: #dae2ea; } .cat-basket .in { fill: #b7c3cf; } .cat-basket .in.floor { fill: #a8b4c0; }
+.cat-basket .cloth.c1 { fill: #e07a5f; } .cat-basket .cloth.c2 { fill: #81b29a; } .cat-basket .cloth.c3 { fill: #f2cc8f; }
+.cat-kick circle { fill: #d8ccad; --op: 0; opacity: var(--op); animation: cat-kick .9s ease-out infinite; animation-delay: calc(var(--age) + var(--o)); transform: translate(var(--tx), var(--ty)); }
+@keyframes cat-kick { 0% { --tx: 0px; --ty: 0px; --op: 0; } 10% { --op: 1; } 50% { --tx: calc(var(--jx) * .6); --ty: calc(var(--jy) * .6 - 5px); } 100% { --tx: var(--jx); --ty: var(--jy); --op: 0; } }
+.cat-nip { fill: #6aa84f; stroke: #3d6e2c; stroke-width: .25; }
+.cat-hairball .shade { fill: rgba(8,20,40,.25); } .cat-hairball .ball { fill: #6d5c4a; stroke: #3f3225; stroke-width: .35; } .cat-hairball .shine { fill: #9a8670; }
+.cat-laser, .cat-dotwalk { pointer-events: none; } .cat-laser .dot { fill: #ff3030; } .cat-laser .glow { fill: #ff4040; fill-opacity: .35; animation: cat-led .5s ease-in-out infinite; opacity: var(--op); }
+.cat-motes circle { fill: #fff6d6; --op: 0; opacity: var(--op); animation: cat-mote 6.4s ease-in-out infinite; animation-delay: calc(var(--age) + var(--o)); transform: translate(var(--tx), var(--ty)); }
+@keyframes cat-mote { 0% { --tx: 0px; --ty: 0px; --op: 0; } 30% { --op: .9; } 100% { --tx: 3px; --ty: -9px; --op: 0; } }
+.cat-cloud circle { fill: #f3efe6; fill-opacity: .82; stroke: rgba(11,26,46,.3); stroke-width: .5; }
+.cat-cloud .spin { animation: cat-cloud .8s linear infinite; animation-delay: var(--age); transform: rotate(var(--tr)); }
+@keyframes cat-cloud { to { --tr: 360deg; } }
+.cat-cloud .star { font: 700 6px var(--mono); fill: #ffcf4a; stroke: rgba(11,26,46,.5); stroke-width: .3; transform-box: fill-box; transform-origin: center; animation: cat-star .45s steps(2) infinite; animation-delay: var(--age); transform: scale(var(--sx), var(--sy)); opacity: var(--op); }
+.cat-cloud .s2 { animation-delay: calc(var(--age) - .2s); } .cat-cloud .s3 { fill: #fff; font-size: 4.5px; animation-delay: calc(var(--age) - .3s); }
+@keyframes cat-star { 50% { --op: .3; --sx: .7; --sy: .7; } }
+.cat-say { pointer-events: none; }
+.cat-say rect, .cat-say path { fill: #fff; stroke: rgba(11,26,46,.5); stroke-width: .4; stroke-linejoin: round; }
+.cat-say text { font: 700 4.6px var(--mono); fill: #1d2430; text-anchor: middle; }
+.cat-say .pop { --op: 0; opacity: var(--op); transform-box: fill-box; transform-origin: 50% 100%; animation: cat-say 4.2s ease-out infinite; animation-delay: calc(var(--age) + var(--ph)); transform: translate(var(--tx), var(--ty)) scale(var(--sx), var(--sy)); }
+.cat.do-standoff .cat-say .pop { animation-duration: 2.4s; animation-delay: var(--age); } .cat.do-standoff .cat-say.late .pop { animation-delay: calc(var(--age) - 1.2s); }
+.w-say .pop { animation: none; opacity: 1; }
+@keyframes cat-say { 0%, 10% { --op: 0; --tx: 0px; --ty: 0px; --sx: .4; --sy: .4; } 15% { --op: 1; --tx: 0px; --ty: 0px; --sx: 1.12; --sy: 1.12; } 19%, 48% { --op: 1; --tx: 0px; --ty: 0px; --sx: 1; --sy: 1; } 56%, 100% { --op: 0; --tx: 0px; --ty: -2px; --sx: 1; --sy: 1; } }
 @media (prefers-reduced-motion: reduce) {
   .cat-zz text, .cat-heart, .cat-speed { animation: none; } .cat-zz text { opacity: .8; } .cat-zz text + text { display: none; }
-  .cat .knead-a, .cat .knead-b, .cat-spin, .cat-swirl, .cat-rolling, .cat-blink .eye, .cat-peek .eye, .cat-fly .buzz, .cat-fly .wing, .cat-bird .hop, .cat-fall, .cat-splash .ring, .cat-ride, .cat-vac .led, .cat-poo .flame, .cat-glow { animation: none; }
-  .cat-spin ~ .cat-spin, .cat-splash .drop, .cat-poo .smoke { display: none; }
+  .cat *, .cat-spin, .cat-swirl, .cat-rolling, .cat-fly *, .cat-bird *, .cat-fall, .cat-splash *, .cat-vac *, .cat-poo *, .cat-glow, .cat-toy, .cat-bag, .cat-cloud *, .cat-laser *, .cat-hairball, .cat-lunge, .cat-startle { animation: none !important; }
+  .cat-spin ~ .cat-spin, .cat-splash .drop, .cat-poo .smoke, .cat-kick, .cat-motes { display: none; }
+  .cat-say .pop { opacity: 1; }
 }
 .tip-line.cat-doing { color: var(--ink); font-style: italic; }
 .door .hit { fill: transparent; cursor: pointer; }
