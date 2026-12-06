@@ -3004,8 +3004,18 @@ const mapCats = () => {
   if (mapCats.gen === catGen) return mapCats.v;
   const pets = list('assets').filter(a => isPet(a) && COATS[a.coat]).sort(by('id'));
   mapCats.gen = catGen;
-  return mapCats.v = (pets.length ? pets.map(a => ({ ...COATS[a.coat], pet: a, name: a.name, key: catHash(a.id) })) : CATS).map((c, i) => { const r = catRng(c.key ^ 0x5bd1e995); return { ...c, i, likes: { sleep: 0.8 + r() * 0.5, play: 0.6 + r() * 0.9, mischief: 0.5 + r() * 1.1 } }; });
+  const v = (pets.length ? pets.map(a => ({ ...COATS[a.coat], pet: a, name: a.name, key: catHash(a.id) })) : CATS).map((c, i) => { const r = catRng(c.key ^ 0x5bd1e995); return { ...c, i, likes: { sleep: 0.8 + r() * 0.5, play: 0.6 + r() * 0.9, mischief: 0.5 + r() * 1.1 } }; });
+  for (const c of v) c.bond = v.map(d => d === c ? null : catBond(c, d)); // how it gets on with each of the others, by their i
+  // where each eats along the row of bowls: in id order, but with no two foes side by side if a third can sit between them
+  const orders = a => a.length < 2 ? [a] : a.flatMap((x, k) => orders([...a.slice(0, k), ...a.slice(k + 1)]).map(o => [x, ...o]));
+  const clash = o => o.slice(1).filter((c, k) => catFoes(c, o[k].i)).length, seats = v.length > 5 ? [v] : orders(v);
+  seats.reduce((best, o) => clash(o) < clash(best) ? o : best).forEach((c, k) => { c.seat = k; });
+  return mapCats.v = v;
 };
+// How cat a gets on with cat b (CAT_BONDS): 'friends', 'chases' or 'flees' (foes, the first named or the second), or null
+const catBond = (a, b) => { const n = a.name || '', m = b.name || ''; for (const [kind, p, q] of CAT_BONDS) { if (p.test(n) && q.test(m)) return kind === 'foes' ? 'chases' : kind; if (q.test(n) && p.test(m)) return kind === 'foes' ? 'flees' : kind; } return null; };
+const catFoes = (a, j) => a.bond[j] === 'chases' || a.bond[j] === 'flees';
+const bondKind = b => b === 'chases' || b === 'flees' ? 'foes' : b || 'none';
 // Motion held back (the system's reduce-motion setting): nobody walks anywhere, and what is done on the move is drawn standing still
 const catStill = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const PT_PARTS = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Los_Angeles', year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: 'numeric', hourCycle: 'h23' });
@@ -3029,9 +3039,22 @@ const CAT_DOINGS = [
 // only between these hours: birds about, the robot vacuum out, someone home with the laser pointer (a sunbeam waits for the sun to be 10° up)
 const CAT_HOURS = { birds: [7.5, 16.5], ride: [9, 18], supervise: [9, 18], laser: [17, 22.5] };
 const CAT_ONLY = { poo: /^MC$/i }; // only the cat of this name does it: MC, sitting next to a pile of poo that's on fire
-// ...and what two of them do together, the same way (a pile of sleepers may take in a third)
-const CAT_PAIRS = [['pile', [6, 1, 3, 1, 3], [15, 35]], ['groom2', [1, 2, 2, 2, 2], [4, 10]], ['wrestle', [0.3, 2, 1, 2, 1.5], [2, 5]], ['chase', [0.5, 1.5, 0.5, 1.5, 1], [2, 3]], ['boop', [0.5, 1.5, 1.5, 1.5, 1.5], [2, 3]], ['stare', [0.5, 1, 1, 1, 1], [3, 8]],
-  ['standoff', [0.2, 0.6, 0.4, 0.7, 0.7], [1, 3]], ['ambush', [0.2, 1.2, 0.6, 1.2, 1], [2, 4]]];
+// How two of them get on, by name, either way round. Friends curl up together most nights, wash each other, touch noses and
+// play-fight. Foes never do any of that: the first chases the second about and lies in wait for it, the second hisses at the
+// first, and each keeps well away from the other when at its own thing (CAT_APART). Two not named here get on as cats will.
+const CAT_BONDS = [['friends', /^moby$/i, /^murphy$/i], ['foes', /^mc$/i, /^murphy$/i]];
+const CAT_APART = 36; // how much further off than any other cat a foe keeps (plan units: about three feet more)
+// ...and what two of them do together, the same way, by how they get on (a pile of sleepers takes in a third now and then, if it
+// is on good terms with both). In a chase or an ambush between foes the one that does it is the chaser; in a standoff, the hisser.
+const CAT_PAIRS = {
+  friends: [['pile', [20, 2, 4, 2, 10], [25, 45]], ['groom2', [1, 2, 2, 2, 2], [4, 10]], ['wrestle', [0.3, 2, 1, 2, 1.5], [2, 5]], ['chase', [0.2, 1, 0.3, 1, 0.6], [2, 3]],
+    ['boop', [0.5, 1.5, 1.5, 1.5, 1.5], [2, 3]], ['ambush', [0.1, 0.6, 0.3, 0.6, 0.5], [2, 4]]],
+  foes: [['chase', [0.3, 3, 1, 3, 2], [2, 3]], ['standoff', [0.3, 1.5, 1, 1.5, 1.5], [1, 3]], ['ambush', [0.2, 1.2, 0.6, 1.2, 1], [2, 4]], ['stare', [0.3, 1, 1, 1, 1], [3, 8]]],
+  none: [['pile', [3, 1, 2, 1, 2], [15, 35]], ['groom2', [1, 2, 2, 2, 2], [4, 10]], ['wrestle', [0.3, 2, 1, 2, 1.5], [2, 5]], ['chase', [0.5, 1.5, 0.5, 1.5, 1], [2, 3]], ['boop', [0.5, 1.5, 1.5, 1.5, 1.5], [2, 3]],
+    ['stare', [0.5, 1, 1, 1, 1], [3, 8]], ['standoff', [0.2, 0.6, 0.4, 0.7, 0.7], [1, 3]], ['ambush', [0.2, 1.2, 0.6, 1.2, 1], [2, 4]]],
+};
+const CAT_PAIR_ODDS = [0.85, 0.6, 0.6, 0.6, 0.7]; // how likely two meet in a given 45 minutes, by part of the day (most of all at night, to sleep)
+const CAT_SPAT = 20, CAT_SPAT_ODDS = [0.02, 0.25, 0.1, 0.25, 0.18]; // and foes run into each other on a quicker round of their own, most at dawn and dusk
 const CAT_MEALS = [[7, 'breakfast'], [17.5, 'dinner']];
 const CAT_DAY = 180, CAT_PAIR = 45; // a cat's spells are dealt afresh every three hours, each cat from its own minute; two may meet once in 45 minutes
 const CAT_LIKES = { sleep: 'sleep', sunbeam: 'sleep', knead: 'sleep', laundry: 'sleep', sploot: 'sleep', play: 'play', zoomies: 'play', tail: 'play', fly: 'play', roll: 'play', catnip: 'play', laser: 'play', carry: 'play',
@@ -3059,12 +3082,30 @@ function catMeal(cat, m, hourAt) {
 }
 function catPair(cats, m, hourAt) {
   if (cats.length < 2) return null;
-  const w0 = Math.floor(m / CAT_PAIR) * CAT_PAIR, rnd = catRng(w0 * 7 + 4099);
-  if (rnd() > 0.6) return null;
-  const [what, , [lo, hi]] = CAT_PAIRS[pickW(CAT_PAIRS.map(p => p[1][dayPart(hourAt(w0))]), rnd)];
-  const len = Math.round(lo + rnd() * (hi - lo)), from = w0 + Math.floor(rnd() * (CAT_PAIR - len)), i = Math.floor(rnd() * cats.length); let j = Math.floor(rnd() * (cats.length - 1)); if (j >= i) j++;
-  const who = [cats[i], cats[j]]; if (what === 'pile' && cats.length > 2 && rnd() < 0.35) who.push(cats.find(c => !who.includes(c)));
-  return m >= from && m < from + len ? { what, from, to: from + len, seed: rnd() * 2147483647 | 0, who, hour: hourAt(from) } : null;
+  const w0 = Math.floor(m / CAT_PAIR) * CAT_PAIR, rnd = catRng(w0 * 7 + 4099), part = dayPart(hourAt(w0));
+  if (rnd() > CAT_PAIR_ODDS[part]) return null;
+  // which two: each pair as likely as what it would get up to just now, so the friends are the ones curled up at night
+  const pairs = []; for (const a of cats) for (const b of cats) if (a.i < b.i) { const t = CAT_PAIRS[bondKind(a.bond[b.i])]; pairs.push({ a, b, t, w: t.reduce((n, p) => n + p[1][part], 0) }); }
+  const { a, b, t } = pairs[pickW(pairs.map(p => p.w), rnd)];
+  return catMeet(cats, a, b, t, part, w0, CAT_PAIR, rnd, m, hourAt);
+}
+// Foes, besides: in each 20 minutes one may go after the other (a chase, a hiss, an ambush, a stare)
+function catSpat(cats, m, hourAt) {
+  const foes = []; for (const a of cats) for (const b of cats) if (a.i < b.i && catFoes(a, b.i)) foes.push([a, b]); if (!foes.length) return null;
+  const w0 = Math.floor(m / CAT_SPAT) * CAT_SPAT, rnd = catRng(w0 * 13 + 7919), part = dayPart(hourAt(w0));
+  if (rnd() > CAT_SPAT_ODDS[part]) return null;
+  const [a, b] = foes[Math.floor(rnd() * foes.length)];
+  return catMeet(cats, a, b, CAT_PAIRS.foes, part, w0, CAT_SPAT, rnd, m, hourAt);
+}
+// What a and b get up to in the window from w0 (span minutes), from their table t; null if minute m is not in it. Foes the right way
+// round: the chaser first, but the hisser first in a standoff; anyone else either way.
+function catMeet(cats, a, b, t, part, w0, span, rnd, m, hourAt) {
+  const [what, , [lo, hi]] = t[pickW(t.map(p => p[1][part]), rnd)];
+  const len = Math.min(span, Math.round(lo + rnd() * (hi - lo))), from = w0 + Math.floor(rnd() * (span - len)), swap = rnd() < 0.5;
+  const bond = a.bond[b.i], first = bond === 'chases' ? a : bond === 'flees' ? b : null;
+  const who = first ? (what === 'standoff' ? [first === a ? b : a, first] : [first, first === a ? b : a]) : swap ? [b, a] : [a, b];
+  if (what === 'pile' && cats.length > 2 && rnd() < 0.35) { const third = cats.find(c => !who.includes(c) && who.every(w => !catFoes(c, w.i))); if (third) who.push(third); }
+  return m >= from && m < from + len ? { what, from, to: from + len, seed: rnd() * 2147483647 | 0, who, hour: hourAt(from), bond: bondKind(bond) } : null;
 }
 // What every cat is doing at a moment: a meal first, then what it is doing with another, else its own spell. It changes only on the
 // minute, so it is worked out for the middle of each minute and kept (a few dozen minutes of them: catSince looks back).
@@ -3078,8 +3119,8 @@ function catScene(now = Date.now()) {
 function catSceneAt(now) {
   const cats = mapCats(), m = now / 60000, off = ptOffset(now), hourAt = t => (((t + off) / 60) % 24 + 24) % 24;
   const out = cats.map(cat => ({ cat, ...(catMeal(cat, m, hourAt) || catSpell(cat, m, hourAt)) }));
-  const ev = catPair(cats, m, hourAt);
-  if (ev && ev.who.every(c => !out[c.i].meal)) ev.who.forEach(c => Object.assign(out[c.i], { what: ev.what, from: ev.from, to: ev.to, seed: ev.seed, hour: ev.hour, pair: ev }));
+  const ev = [catPair(cats, m, hourAt), catSpat(cats, m, hourAt)].find(e => e && e.who.every(c => !out[c.i].meal)); // two together, unless at a meal
+  if (ev) ev.who.forEach(c => Object.assign(out[c.i], { what: ev.what, from: ev.from, to: ev.to, seed: ev.seed, hour: ev.hour, pair: ev }));
   return out;
 }
 const catSig = scene => scene.map(o => `${o.what}@${o.from}`).join(' ');
@@ -3116,7 +3157,8 @@ function perchOf(p) {
 // Would a part of what a cat is on stand between it and the eye (which looks down the plan's diagonal, rising a unit for each unit
 // it comes nearer on both x and y)? Tested along the cat's middle, just over the top it is on and at most of its height.
 const hiddenBy = (blocks, x, y, z, r, tall) => blocks.some(b => [-0.6, 0, 0.6].some(k => [3, tall].some(dz => { const px = x + k * r, py = y - k * r, t0 = Math.max(b.x0 - px, b.y0 - py, 0), t1 = Math.min(b.x1 - px, b.y1 - py); return t1 > t0 && z + dz + t0 < b.z1 - 0.5; })));
-const takenAt = (h, floor, x, y, z, r) => h.taken.some(t => t.floor === floor && Math.abs(t.z - z) < 12 && Math.hypot(t.x - x, t.y - y) < t.r + r);
+// (a spot taken by a foe of the cat being placed, h.me, is given a wider berth)
+const takenAt = (h, floor, x, y, z, r) => h.taken.some(t => t.floor === floor && Math.abs(t.z - z) < 12 && Math.hypot(t.x - x, t.y - y) < t.r + r + (h.me && t.cat != null && catFoes(h.me, t.cat) ? CAT_APART : 0));
 const roomOf = (h, floor, x, y, pad = 0) => h.all.find(r => r.floor === floor && r.kind !== 'outdoor' && x >= r.x + pad && x <= r.x + r.w - pad && y >= r.y + pad && y <= r.y + r.h - pad) || null;
 const floorClear = (h, floor, x, y, r, but = null) => !h.things.some(p => p !== but && p.floor === floor && Math.abs(p.x - x) < p.shape.w / 2 + r && Math.abs(p.y - y) < p.shape.d / 2 + r)
   && !(h.station && h.station.floor === floor && x > h.station.x0 - r && x < h.station.x1 + r && y > h.station.y0 - r && y < h.station.y1 + r) && !takenAt(h, floor, x, y, 0, r);
@@ -3399,8 +3441,8 @@ function catLoop(lap, room, pose, speed, rest, restPose, z = 0) {
   return segs.length ? { segs, start: { floor: room.floor, room, x: pts[0][0], y: pts[0][1], z }, f0: segs[0].f, wait: restPose } : null;
 }
 // A lap's way kept clear of the others' spots: its corners and the middle of each side
-function claimLap(h, loop) {
-  for (const s of loop.segs) if (!s.rest) for (const k of [0, 0.5]) h.taken.push({ floor: loop.start.floor, x: s.a[0] + (s.b[0] - s.a[0]) * k, y: s.a[1] + (s.b[1] - s.a[1]) * k, z: 0, r: 12 });
+function claimLap(h, loop, cat = null) {
+  for (const s of loop.segs) if (!s.rest) for (const k of [0, 0.5]) h.taken.push({ floor: loop.start.floor, x: s.a[0] + (s.b[0] - s.a[0]) * k, y: s.a[1] + (s.b[1] - s.a[1]) * k, z: 0, r: 12, cat });
 }
 // How far (x, y) is from a lap's way
 const lapGap = (lap, x, y) => Math.min(...lap.pts.map((p, i) => { const q = lap.pts[(i + 1) % lap.pts.length], dx = q[0] - p[0], dy = q[1] - p[1], l = dx * dx + dy * dy || 1, t = Math.max(0, Math.min(1, ((x - p[0]) * dx + (y - p[1]) * dy) / l)); return Math.hypot(p[0] + dx * t - x, p[1] + dy * t - y); }));
@@ -3440,7 +3482,8 @@ function walkerAt(w, T) {
 // ---- one cat at what it is doing: where, which pose and way round, the line its card shows, and what is out with it
 function catPlace(h, o) {
   const rnd = catRng(o.seed ^ o.cat.key), K = SCALE * 1.2 * o.cat.size, part = dayPart(o.hour);
-  const put = (s, pose, facing, text, more = {}) => { h.taken.push({ floor: s.floor, x: s.x, y: s.y, z: s.z || 0, r: more.r || 12 }); if (more.loop) claimLap(h, more.loop); return { cat: o.cat, do: o.what, floor: s.floor, room: s.room, x: s.x, y: s.y, z: s.z || 0, on: s.on || null, pose, facing, shut: false, text, ...more }; };
+  h.me = o.cat; // its spot kept well off a foe's
+  const put = (s, pose, facing, text, more = {}) => { h.taken.push({ floor: s.floor, x: s.x, y: s.y, z: s.z || 0, r: more.r || 12, cat: o.cat.i }); if (more.loop) claimLap(h, more.loop, o.cat.i); return { cat: o.cat, do: o.what, floor: s.floor, room: s.room, x: s.x, y: s.y, z: s.z || 0, on: s.on || null, pose, facing, shut: false, text, ...more }; };
   const any = () => 'snew'[Math.floor(rnd() * 4)], along = s => s.s && s.s.x1 - s.s.x0 > s.s.y1 - s.s.y0 ? (rnd() < 0.5 ? 'e' : 'w') : rnd() < 0.5 ? 'n' : 's';
   const of = (...ks) => h.perches.filter(g => ks.includes(g.kind)), couches = of('couch', 'sectional'), warm = h.perches.filter(g => g.kind === 'dryer' || (g.kind === 'box' && WARM.test(g.p.a.name || '')));
   const floor = (prefs, r = 14) => catFloor(h, rnd, prefs, r), inThe = s => s.room ? ` in the ${s.room.name}` : '';
@@ -3563,7 +3606,7 @@ function catPlace(h, o) {
     case 'drink': case 'snack': case 'eat': case 'wait': {
       const st = h.station; if (!st) break;
       if (o.what === 'wait' && rnd() < 0.35) { const fr = of('fridge').map(g => frontOf(h, g.p, 16)).find(Boolean); if (fr) return put(fr, 'sit', fr.facing, `Staring at the fridge, waiting for ${o.meal}`, { say: 'mrrp?' }); }
-      const b = o.what === 'drink' ? st.bowls[0] : st.bowls[1 + Math.min(o.cat.i, st.bowls.length - 2)], back = o.what === 'wait' ? 0.8 * K + 14 : 0.82 * K - 3;
+      const b = o.what === 'drink' ? st.bowls[0] : st.bowls[1 + Math.min(o.cat.seat, st.bowls.length - 2)], back = o.what === 'wait' ? 0.8 * K + 14 : 0.82 * K - 3;
       const s = { floor: st.floor, room: st.room, x: b.x + st.nx * back, y: b.y + st.ny * back, z: 0 };
       if (o.what === 'drink' && takenAt(h, s.floor, s.x, s.y, 0, 6)) return put({ ...s, x: s.x - Math.abs(st.ny) * 16 + st.nx * 12, y: s.y - Math.abs(st.nx) * 16 + st.ny * 12 }, 'sit', st.facing, 'Waiting for a turn at the water bowl');
       return put(s, o.what === 'wait' ? 'sit' : 'crouch', st.facing, { eat: `Eating ${o.meal}`, wait: `Waiting for ${o.meal}`, snack: 'Having a snack', drink: 'Having a drink of water' }[o.what], { shut: o.what !== 'wait', r: 8, say: o.what === 'wait' && rnd() < 0.6 ? 'mrrp?' : null });
@@ -3667,8 +3710,9 @@ function catPlace(h, o) {
 }
 // ---- two (or three) at something together; null when the house has no room for it, and they go about their own business instead
 function catPlacePair(h, ev) {
-  const rnd = catRng(ev.seed), who = ev.who, part = dayPart(ev.hour), name = c => c.name || 'another cat', others = c => who.filter(x => x !== c).map(name).join(' and ');
-  const rec = (c, s, pose, facing, text, more = {}) => { h.taken.push({ floor: s.floor, x: s.x, y: s.y, z: s.z || 0, r: 12 }); if (more.loop) claimLap(h, more.loop); return { cat: c, do: ev.what, floor: s.floor, room: s.room, x: s.x, y: s.y, z: s.z || 0, on: s.on || null, pose, facing, shut: false, text, ...more }; };
+  const rnd = catRng(ev.seed), who = ev.who, part = dayPart(ev.hour), name = c => c.name || 'another cat', others = c => who.filter(x => x !== c).map(name).join(' and '), foes = ev.bond === 'foes';
+  h.me = null; // the two are set where they are meant to be, foes or not
+  const rec = (c, s, pose, facing, text, more = {}) => { h.taken.push({ floor: s.floor, x: s.x, y: s.y, z: s.z || 0, r: 12, cat: c.i }); if (more.loop) claimLap(h, more.loop, c.i); return { cat: c, do: ev.what, floor: s.floor, room: s.room, x: s.x, y: s.y, z: s.z || 0, on: s.on || null, pose, facing, shut: false, text, ...more }; };
   if (ev.what === 'pile' || ev.what === 'groom2') { // side by side on the bed, the couch, or a floor
     const sep = 15, n = who.length - 1, opts = [[h.perches.filter(g => g.kind === 'bed'), part === 0 ? 5 : 2, ['bed']], [h.perches.filter(g => g.kind === 'couch' || g.kind === 'sectional'), part === 0 ? 1 : 3, ['seat']]].filter(x => x[0].length);
     let spots = null, where = '';
@@ -3685,7 +3729,10 @@ function catPlacePair(h, ev) {
       const more = beside(s1, sep, n, rnd, (x, y) => roomOf(h, s1.floor, x, y, 14) ? 0 : null); if (more) { spots = [s1, ...more]; where = ` in the ${s1.room.name}`; }
     }
     if (!spots) return null;
-    if (ev.what === 'pile') { const f0 = 'snew'[Math.floor(rnd() * 4)]; return who.map((c, i) => rec(c, spots[i], 'curl', i % 2 ? OPP[f0] : f0, `Curled up with ${others(c)}${where}`, { shut: true, zz: i === 0 })); }
+    if (ev.what === 'pile') { // friends snuggle
+      const f0 = 'snew'[Math.floor(rnd() * 4)], snug = who.every(a => who.every(b => a === b || a.bond[b.i] === 'friends'));
+      return who.map((c, i) => rec(c, spots[i], 'curl', i % 2 ? OPP[f0] : f0, `${snug ? 'Snuggled' : 'Curled'} up with ${others(c)}${where}`, { shut: true, zz: i === 0 }));
+    }
     const [A, B] = who, [dx, dy] = spots[1].dir;
     return [rec(A, spots[0], 'sit', facingTo(dx, dy), `Grooming ${name(B)}${where}`, { heart: true }), rec(B, spots[1], 'loaf', facingTo(-dy, dx), `Being groomed by ${name(A)}${where}`, { shut: true })];
   }
@@ -3698,14 +3745,17 @@ function catPlacePair(h, ev) {
     if (!roomOf(h, r.floor, a.x, a.y, 14) || !roomOf(h, r.floor, b.x, b.y, 14)) continue;
     const toB = facingTo(ux, uy), toA = OPP[toB];
     if (ev.what === 'wrestle') return [rec(A, a, 'belly', toB, `Wrestling with ${name(B)}`, { cloud: { x: c.x, y: c.y } }), rec(B, b, 'pounce', toA, `Wrestling with ${name(A)}`)];
-    if (ev.what === 'chase') { // round the room, the one being chased half a second ahead
-      const [p, q, f] = rnd() < 0.5 ? [a, b, toB] : [b, a, toA], lap = roomLap(h, r, rnd, 1), loop = lap && catLoop(lap, r, 'run', 80, lap.round ? 0 : 0.4, 'pounce');
-      return [rec(A, p, 'run', f, `Chasing ${name(B)} around the ${r.name}`, { speed: true, loop }), rec(B, q, 'run', f, `Running from ${name(A)}`, { speed: true, loop, lead: 0.5 })];
+    if (ev.what === 'chase') { // round the room, the one being chased half a second ahead; a foe being chased turns at each stop and hisses
+      const [p, q, f] = rnd() < 0.5 ? [a, b, toB] : [b, a, toA], lap = roomLap(h, r, rnd, 1), rest = foes ? 0.9 : lap && lap.round ? 0 : 0.4;
+      const loop = lap && catLoop(lap, r, 'run', 80, rest, 'pounce'), flee = foes ? lap && catLoop(lap, r, 'run', 80, rest, 'arch') : loop;
+      return [rec(A, p, 'run', f, `Chasing ${name(B)} around the ${r.name}`, { speed: true, loop }), rec(B, q, 'run', f, `Running from ${name(A)}`, { speed: true, loop: flee, lead: 0.5, ...(foes ? { say: 'hsss!' } : {}) })];
     }
-    if (ev.what === 'standoff') return [rec(A, a, 'arch', toB, `Hissing at ${name(B)}`, { say: 'hsss!' }), rec(B, b, 'arch', toA, `In a standoff with ${name(A)}`, { say: 'hsss!', late: true })];
+    if (ev.what === 'standoff') return foes // the one being bullied puffed up and hissing, the bully low and staring it down
+      ? [rec(A, a, 'arch', toB, `Hissing at ${name(B)}`, { say: 'hsss!' }), rec(B, b, 'pounce', toA, `Staring ${name(A)} down`)]
+      : [rec(A, a, 'arch', toB, `Hissing at ${name(B)}`, { say: 'hsss!' }), rec(B, b, 'arch', toA, `In a standoff with ${name(A)}`, { say: 'hsss!', late: true })];
     if (ev.what === 'ambush') { // one low and wiggling, the other looking the other way; then the pounce, and a jump
       const P = isoP(b.x - a.x, b.y - a.y, 0);
-      return [rec(A, a, 'pounce', toB, `Lying in wait for ${name(B)}`, { lunge: { X: P.X * 0.55, Y: P.Y * 0.55 } }), rec(B, b, 'sit', toB, `About to be ambushed by ${name(A)}`, { say: '!', startle: true })];
+      return [rec(A, a, 'pounce', toB, `Lying in wait for ${name(B)}`, { lunge: { X: P.X * 0.55, Y: P.Y * 0.55 } }), rec(B, b, 'sit', toB, `About to be ambushed by ${name(A)}`, { say: foes ? 'hsss!' : '!', startle: true })];
     }
     if (ev.what === 'boop') return [rec(A, a, 'stand', toB, `Touching noses with ${name(B)}`, { heart: true }), rec(B, b, 'stand', toA, `Touching noses with ${name(A)}`)];
     return [rec(A, a, 'sit', toB, `Having a staring contest with ${name(B)}`), rec(B, b, 'sit', toA, `Having a staring contest with ${name(A)}`)];
