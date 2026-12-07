@@ -147,8 +147,8 @@ h1, h2, h3 { font-family: var(--display); font-weight: 600; letter-spacing: -.01
   .fab:hover { background: var(--accent-ink); }
   .fab:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
   .fab svg { width: 26px; height: 26px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; }
-  .fab { transition: transform .2s ease, opacity .2s ease, visibility 0s; }
-  .fab-away .fab { transform: translateY(24px) scale(.6); opacity: 0; visibility: hidden; transition: transform .2s ease, opacity .2s ease, visibility 0s .2s; } /* rows' Done pass under its spot while a list scrolls down */
+  .fab { transition: transform .2s ease, opacity .2s ease; }
+  .fab-away .fab:not(:focus-visible) { transform: translateY(24px) scale(.6); opacity: 0; pointer-events: none; } /* rows' Done pass under its spot while a list scrolls down; still in the tab order and to a screen reader, and back in view when tabbed to */
 }
 /* More: a sheet from the bottom edge, one row per section */
 .more-sheet { margin: auto 0 0; width: 100%; max-width: 100%; max-height: calc(100dvh - 48px); border-radius: 16px 16px 0 0; border-width: 1px 0 0; overflow: auto; overscroll-behavior: contain; }
