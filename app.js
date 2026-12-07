@@ -1088,7 +1088,7 @@ function schedule(id) {
 function schedRow(s, shown = '') {
   const [lbl, cls] = dueText(s); const mi = s.lastMiles != null && s.lastMiles !== '' ? `${miles(s.lastMiles)} mi` : '';
   const last = s.lastDone ? `last ${fmtDate(s.lastDone)}${mi ? ` at ${mi}` : ''}` : mi ? `last at ${mi}` : '';
-  return `<li><a class="t" href="#/schedule/${s.id}">${esc(s.task)}<span class="sub"><span class="${cls}">${esc(lbl)}</span>${[shown && s.asset === shown ? '' : assetName(s.asset) || s.area || '', intervalText(s), last].filter(Boolean).map(x => ` · ${esc(x)}`).join('')}</span>${intervalBar(s)}</a>${laterMenu(s)}${doneBtn(s)}</li>`;
+  return `<li><a class="t" href="#/schedule/${s.id}">${esc(s.task)}<span class="sub"><span class="${cls}">${esc(lbl)}</span>${[shown && s.asset === shown ? '' : assetName(s.asset) || s.area || '', intervalText(s), last].filter(Boolean).map(x => ` · ${esc(x)}`).join('')}</span>${intervalBar(s, cls)}</a>${laterMenu(s)}${doneBtn(s)}</li>`;
 }
 // Skip and snooze move a task's date without logging anything. Skip: one interval on from the date it has. Snooze: a week or a
 // month on from that date, or from today when the date is already past, so a snoozed task is not still overdue. A snooze that lands
@@ -1440,7 +1440,7 @@ function assetDetail(id) {
   if (pet) props.splice(0, props.length, ...[['Area', chip(a.area)], ['Right now', doing ? `<a href="#/map" data-action="map-goto" data-floor="${esc(doing.floor)}" data-focus="${esc(doing.room ? roomKey(doing.room) : '')}">${esc(doing.text)}</a>` : ''], ['Species', esc(a.type)], ['Breed', esc(a.make)], ['Coat', esc(a.coat)], ['Sex', esc(a.sex)], ['Age', (() => { const age = ageOf(a); return age ? `${ageText(age)} · ${esc(age.since)}` : ''; })()], ['Weight', esc(a.weight)], ['Microchip', esc(a.chip)], ['Vet', esc(a.contact)], ['Vet bills', spent ? money(spent) : '']].filter(([, v]) => v));
   // Status first on each row's sub line (rows wrap), so on a phone the task name keeps the width and the status is never cut off.
   const schedHtml = `<div class="section"><h2>${car ? 'Service intervals' : pet ? 'Care schedule' : 'Schedule'}</h2>
-          <div class="card">${sched.length ? `<ul class="rows wrap intervals">${sched.map(s => { const [lbl, cls] = dueText(s); return `<li><a class="t" href="#/schedule/${s.id}">${esc(s.task)}<span class="sub"><span class="${cls}">${esc(lbl)}</span> · ${onPart(s) ? `${esc(assetName(s.asset))} · ` : ''}${esc(intervalText(s))}${s.lastDone ? ` · last ${fmtDate(s.lastDone)}` : ''}${s.lastMiles != null && s.lastMiles !== '' ? ` at ${miles(s.lastMiles)} mi` : ''}</span>${intervalBar(s)}</a>${doneBtn(s)}</li>`; }).join('')}</ul>` : `<div class="empty">${pet ? 'Nothing scheduled: add the yearly check-up, vaccines, flea and tick treatment.' : 'Nothing scheduled for this.'}</div>`}</div></div>`;
+          <div class="card">${sched.length ? `<ul class="rows wrap intervals">${sched.map(s => { const [lbl, cls] = dueText(s); return `<li><a class="t" href="#/schedule/${s.id}">${esc(s.task)}<span class="sub"><span class="${cls}">${esc(lbl)}</span> · ${onPart(s) ? `${esc(assetName(s.asset))} · ` : ''}${esc(intervalText(s))}${s.lastDone ? ` · last ${fmtDate(s.lastDone)}` : ''}${s.lastMiles != null && s.lastMiles !== '' ? ` at ${miles(s.lastMiles)} mi` : ''}</span>${intervalBar(s, cls)}</a>${doneBtn(s)}</li>`; }).join('')}</ul>` : `<div class="empty">${pet ? 'Nothing scheduled: add the yearly check-up, vaccines, flea and tick treatment.' : 'Nothing scheduled for this.'}</div>`}</div></div>`;
   const todosHtml = open.length ? `<div class="section"><h2>Open to-dos</h2><div class="card"><ul class="rows">${open.map(todoRow).join('')}</ul></div></div>` : '';
   const historyHtml = `<details class="section svc" ${svcOpen() ? 'open' : ''}><summary><h2>${pet ? 'Vet history' : 'Service history'} <span class="more" id="svc-count">${history.length}</span></h2></summary>
           ${car && history.length > 1 ? `<input type="search" class="svc-search" data-svc-filter="${id}" placeholder="Search: oil, tires, 2024, >90k" value="${esc((state.filters.svc || {})[id] || '')}" aria-label="Search service history">` : ''}
@@ -2213,14 +2213,16 @@ const doneBtn = (s, cls = 'btn small') => {
   if (i.eff == null && i.needsOdometer && isCar(car)) return btn('Add reading…', 'odo-go', `data-id="${car.id}" ${kf}`, cls + ' ghost');
   return btn(isCar(car) || i.everyMiles ? 'Done…' : 'Done', 'complete', `data-id="${s.id}" ${kf}`, cls);
 };
-// How far through its interval a task is (the larger of time and miles), for the thin bar under a car's service rows.
-function intervalBar(s) {
+// The thin bar under a task's row: its fill is how far through its interval the task is (the larger of time and miles, the miles
+// projected at the car's pace since the last reading, as dueInfo does); its colour is the row's due label's, so it agrees with the
+// label and the group the row is in (cls: dueText's class, which both callers already have).
+function intervalBar(s, cls = dueText(s)[1]) {
   const i = dueInfo(s); const fr = [];
   if (s.lastDone && s.every && s.unit !== 'miles') { const total = daysBetween(s.lastDone, s.nextDue > s.lastDone && parseDate(s.nextDue) ? s.nextDue : addInterval(s.lastDone, Number(s.every), s.unit || 'months')); if (total > 0) fr.push(-daysUntil(s.lastDone) / total); } // to the next due date, which a skip or snooze may have moved
-  if (i.everyMiles && i.odo && s.lastMiles != null && s.lastMiles !== '') fr.push((i.odo.miles - Number(s.lastMiles)) / i.everyMiles);
+  if (i.everyMiles && i.odo && s.lastMiles != null && s.lastMiles !== '') fr.push((i.odo.miles + i.odo.perDay * i.odo.since - Number(s.lastMiles)) / i.everyMiles);
   if (!fr.length) return '';
   const f = Math.max(0, Math.min(1.15, Math.max(...fr)));
-  return `<span class="ibar ${f >= 1 ? 'over' : f >= .8 ? 'soon' : ''}"><i style="width:${Math.min(100, f * 100).toFixed(0)}%"></i></span>`;
+  return `<span class="ibar ${/\bover\b/.test(cls) ? 'over' : /\bdue\b/.test(cls) ? 'soon' : ''}"><i style="width:${Math.min(100, f * 100).toFixed(0)}%"></i></span>`;
 }
 function assetStatus(id) {
   const all = list('schedule').filter(s => s.asset === id).map(s => ({ s, i: dueInfo(s) }));
