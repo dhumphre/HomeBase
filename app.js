@@ -526,8 +526,14 @@ function saveScroll() {
   const ks = Object.keys(m.at); for (const k of ks.slice(0, Math.max(0, ks.length - 80))) delete m.at[k]; // the last 80 entries are plenty
   try { sessionStorage.setItem('hb.scroll', JSON.stringify(m.at)); } catch {}
 }
-const applyScroll = () => { const m = scrollMemo; if (m.pending == null || (m.pending && !state.ready)) return; const y = m.pending; m.pending = null; window.scrollTo(0, y); };
+const applyScroll = () => { const m = scrollMemo; if (m.pending == null || (m.pending && !state.ready)) return; const y = m.pending; m.pending = null; window.scrollTo(0, y); fabAway.y = scrollY; };
 addEventListener('scroll', () => { if (!scrollMemo.t) scrollMemo.t = setTimeout(() => { scrollMemo.t = 0; saveScroll(); }, 200); }, { passive: true });
+// The phone's round + steps aside while the page scrolls down (rows' Done and ⋯ pass under its spot) and is back on the way up,
+// near the top and on every new page. A position brought back by Back or a reload (applyScroll) counts as where it starts, not as
+// scrolling down.
+const fabAway = { y: 0 };
+addEventListener('scroll', () => { const y = Math.max(0, scrollY), d = y - fabAway.y; if (Math.abs(d) < 6) return; $('#app').classList.toggle('fab-away', d > 0 && y > 80); fabAway.y = y; }, { passive: true });
+addEventListener('hashchange', () => { $('#app').classList.remove('fab-away'); fabAway.y = scrollY; });
 addEventListener('pagehide', () => { noteLate(); saveScroll(); }); // a word still waiting for its write is kept for the reload
 // What render() does last: the tab's title, the hash's filters and, once, the scroll a move brought back.
 function settleRoute(view, id) {
@@ -749,7 +755,7 @@ window.addEventListener('hashchange', () => { const d = $('#more-sheet'); if (d.
 matchMedia('(min-width: 761px)').addEventListener('change', e => { const d = $('#more-sheet'); if (e.matches && d.open) d.close(); });
 // How far the phone's fixed foot reaches up into the window: the tab bar, and the round + standing over its right end (0 where
 // neither shows). Whatever opens or scrolls into view near the bottom (a row's ⋯ menu, the map's cards) stops above it.
-function bottomCover() { let top = innerHeight; for (const el of [$('#tabbar'), $('#fab')]) { const r = el && el.getBoundingClientRect(); if (r && r.height) top = Math.min(top, r.top); } return Math.max(0, innerHeight - top); }
+function bottomCover() { let c = 0; for (const el of [$('#tabbar'), $('#fab')]) if (el && el.offsetHeight) c = Math.max(c, parseFloat(getComputedStyle(el).bottom) + el.offsetHeight); return c; } // where each rests: the + counts while stepped aside, as it comes back
 
 // G then a section's letter goes there: the sidebar's mono letters, and H for Home (whose mark is ⌂). Taken from NAV, so a section
 // added there gets its key. G arms for 1.5 s and lights the letters; the next key goes, or disarms and then does what it always
