@@ -148,7 +148,8 @@ export const keyPath = process.env.HB_SERVICE_ACCOUNT || join(homedir(), '.homeb
 export const uid = () => randomUUID().replace(/-/g, '').slice(0, 20);
 const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 export const today = () => ymd(new Date());
-export const addInterval = (s, n, unit) => { const d = new Date(`${s}T12:00:00`); if (unit === 'weeks') d.setDate(d.getDate() + 7 * n); else if (unit === 'years') d.setFullYear(d.getFullYear() + n); else d.setMonth(d.getMonth() + n); return ymd(d); };
+// Months and years keep the day of the month, or take the month's last day when it is shorter (Jan 31 + 1 month = Feb 28), as the site does
+export const addInterval = (s, n, unit) => { const d = new Date(`${s}T12:00:00`); if (unit === 'weeks') { d.setDate(d.getDate() + 7 * n); return ymd(d); } const day = d.getDate(); d.setDate(1); d.setMonth(d.getMonth() + (unit === 'years' ? 12 * n : n)); d.setDate(Math.min(day, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate())); return ymd(d); };
 export const addDays = (s, n) => { const d = new Date(`${s}T12:00:00`); d.setDate(d.getDate() + n); return ymd(d); };
 export const daysBetween = (a, b) => Math.round((new Date(`${b}T12:00:00`) - new Date(`${a}T12:00:00`)) / 864e5);
 export const daysUntil = s => s ? daysBetween(today(), s) : null;
@@ -337,7 +338,7 @@ export async function addSchedule({ task, asset, every, unit, everyMiles, lastMi
   if (u === 'miles') { em = em ?? n; n = null; u = null; }
   if (n == null && em == null) n = 12;
   const a = await findAsset(asset);
-  return create('schedule', { task, area: area || (a ? a.area : null) || 'House', asset: a ? a.id : null, every: n, unit: u || 'months', everyMiles: em, lastMiles: lm, nextDue: nextDue || null, lastDone: lastDone || null, season: season || null, notes: notes || null });
+  return create('schedule', { task, area: area || (a ? a.area : null) || 'House', asset: a ? a.id : null, every: n, unit: u || 'months', everyMiles: em, lastMiles: lm, nextDue: nextDue || (n && isYmd(lastDone) ? addInterval(lastDone, n, u || 'months') : null), lastDone: lastDone || null, season: season || null, notes: notes || null }); // a last-done date and an interval give the next date, as on the site
 }
 
 export async function layout() { await init(); return (await mapRef().get()).data() || { floors: [{ id: 'main', name: 'Main floor' }], rooms: [], doors: [] }; }

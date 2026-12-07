@@ -148,7 +148,8 @@ export const today = (tz: string): string => {
   const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date()).map(x => [x.type, x.value]));
   return `${p.year}-${p.month}-${p.day}`;
 };
-export const addInterval = (s: string, n: number, unit: string): string => { const d = new Date(`${s}T12:00:00`); if (unit === 'weeks') d.setDate(d.getDate() + 7 * n); else if (unit === 'years') d.setFullYear(d.getFullYear() + n); else d.setMonth(d.getMonth() + n); return ymd(d); };
+// Months and years keep the day of the month, or take the month's last day when it is shorter (Jan 31 + 1 month = Feb 28), as the site does
+export const addInterval = (s: string, n: number, unit: string): string => { const d = new Date(`${s}T12:00:00`); if (unit === 'weeks') { d.setDate(d.getDate() + 7 * n); return ymd(d); } const day = d.getDate(); d.setDate(1); d.setMonth(d.getMonth() + (unit === 'years' ? 12 * n : n)); d.setDate(Math.min(day, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate())); return ymd(d); };
 export const addDays = (s: string, n: number): string => { const d = new Date(`${s}T12:00:00`); d.setDate(d.getDate() + n); return ymd(d); };
 export const daysBetween = (a: string, b: string): number => Math.round((new Date(`${b}T12:00:00`).getTime() - new Date(`${a}T12:00:00`).getTime()) / 864e5);
 export const daysUntil = (s: unknown, tz: string): number | null => s ? daysBetween(today(tz), String(s)) : null;
@@ -357,7 +358,7 @@ export class HomeBase {
     if (u === 'miles') { em = em ?? n; n = null; u = null; }
     if (n == null && em == null) n = 12;
     const a = await this.findAsset(asset);
-    return this.create('schedule', { task, area: area || (a ? a.area : null) || 'House', asset: a ? a.id : null, every: n, unit: u || 'months', everyMiles: em, lastMiles: lm, nextDue: nextDue || null, lastDone: lastDone || null, season: season || null, notes: notes || null });
+    return this.create('schedule', { task, area: area || (a ? a.area : null) || 'House', asset: a ? a.id : null, every: n, unit: u || 'months', everyMiles: em, lastMiles: lm, nextDue: nextDue || (n && isYmd(lastDone) ? addInterval(String(lastDone), n, u || 'months') : null), lastDone: lastDone || null, season: season || null, notes: notes || null }); // a last-done date and an interval give the next date, as on the site
   }
 
   async layout(): Promise<Layout> { return (await this.db.get(`users/${this.owner}/map/layout`) as Layout | null) || { floors: [{ id: 'main', name: 'Main floor' }], rooms: [], doors: [] }; }
