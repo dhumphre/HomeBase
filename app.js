@@ -573,8 +573,15 @@ const NAV = [
 ];
 
 // ---------------------------------------------------------------- render
+// A list's search box redraws its list once typing pauses, not on every key (input handler below): each redraw rebuilds the page
+// before the letter can show, which on a phone with a long log lags well behind the typing. Never mid-press, so a click begun on
+// the list as it was shown still lands; down: when a press began (one held a second is let go, in case its pointerup never came).
+const typed = { t: 0, down: 0 };
+for (const [ev, v] of [['pointerdown', 1], ['pointerup', 0], ['pointercancel', 0]]) addEventListener(ev, () => { typed.down = v && performance.now(); }, true);
+function typedRender() { typed.t = typed.down && performance.now() - typed.down < 1000 ? setTimeout(typedRender, 50) : 0; if (!typed.t) render(); }
 let drawnDay = ''; // the day the page was last drawn for: due labels, overdue groups and the nav badges all count from it
 function render() {
+  clearTimeout(typed.t); typed.t = 0; // any redraw shows the latest words, so a search box's waiting one is not needed
   for (const k in DATE_FMT) delete DATE_FMT[k]; // date formats are rebuilt each draw, in the device's time zone now
   const appEl = $('#app');
   if (!state.user) { if (!authed) return; appEl.dataset.state = 'out'; $('#landing').hidden = false; $('#shell').hidden = true; return; }
@@ -5682,11 +5689,14 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('input', e => {
   const i = e.target.closest('input[data-filter]'); if (!i) return;
-  (state.filters[i.dataset.filter] ||= {})[i.dataset.key] = i.value; render(); // render keeps the box focused, caret and all
+  (state.filters[i.dataset.filter] ||= {})[i.dataset.key] = i.value; // noted at once: the hash, Back and a live redraw use it
+  clearTimeout(hashSync.t); hashSync.t = setTimeout(syncHash, 400); // armed here too, so leaving the box before the redraw still writes the hash
+  clearTimeout(typed.t); typed.t = setTimeout(typedRender, 120); // the list follows once typing pauses; render keeps the box focused, caret and all
 });
 document.addEventListener('change', e => { const s = e.target.closest && e.target.closest('select[data-filter]'); if (s) { (state.filters[s.dataset.filter] ||= {})[s.dataset.key] = s.value; render(); } }); // a filter's select, such as Schedule's asset
 document.addEventListener('change', e => { if (e.target.dataset.action === 'import' && e.target.files[0]) importJSON(e.target.files[0]); });
 document.addEventListener('keydown', e => {
+  if (e.key === 'Enter' && typed.t && e.target.matches && e.target.matches('input[data-filter]')) render(); // a phone's Search key: the results at once
   if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('label.btn')) { const inp = e.target.querySelector('input[type="file"]'); if (inp) { e.preventDefault(); inp.click(); } }
   if (e.key === 'Enter' && e.target.dataset && e.target.dataset.action === 'home-map') { e.preventDefault(); e.target.click(); }
   if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && e.target.id === 'page-editor') { e.preventDefault(); $('[data-action="save-page"]').click(); }
