@@ -2849,6 +2849,7 @@ function depthSort(ents) {
   const sx = b => [b[0] - b[3], b[2] - b[1]]; // across the screen, X goes with x - y
   for (let i = 0; i < n; i++) { const A = by[i].box; if (!A) continue; const a = sx(A);
     for (let j = 0; j < n; j++) { const B = by[j].box; if (i === j || !B || !inFront(B, A)) continue; const b = sx(B); if (a[1] <= b[0] || b[1] <= a[0]) continue; after[i].push(j); need[j]++; } }
+  const host = new Map(by.map((e, i) => [e.aid, i]).filter(([a]) => a != null)); by.forEach((e, i) => { const j = e.over != null ? host.get(e.over) : undefined; if (j != null) { after[j].push(i); need[i]++; } }); // a cat on a thing is drawn after it (it has no box of its own, so this makes no ring)
   const out = [], done = new Uint8Array(n);
   for (let c = 0; c < n; c++) {
     let i = 0; while (i < n && (done[i] || need[i])) i++;
@@ -2946,7 +2947,7 @@ function isoSvg(rooms, doors, placed, bgData, summary = new Map(), opts = {}) {
     const h = w.dir === 'h', o = WALL_EXT / 2, rx = h ? w.w * 0.8 : 36, ry = h ? 36 : w.w * 0.8;
     pools.push(`<ellipse cx="${f1(h ? w.x : w.x + o)}" cy="${f1(h ? w.y + o : w.y)}" rx="${f1(rx)}" ry="${f1(ry)}"/>`);
   }
-  for (const p of placed) { const { w, d, h } = p.shape; ents.push({ d: p.x + p.y, k: 1, html: isoObject(p, ed), box: [p.x - w / 2, p.y - d / 2, p.x + w / 2, p.y + d / 2], eye: [isoP(p.x, p.y, p.z0 + h), isoP(p.x, p.y, p.z0 + h / 2)], rim: [[p.x - w / 2, p.y - d / 2], [p.x + w / 2, p.y - d / 2], [p.x + w / 2, p.y + d / 2], [p.x - w / 2, p.y + d / 2]].flatMap(([x, y]) => [isoP(x, y, p.z0 + h), isoP(x, y, p.z0 + h / 2)]) }); if (!opts.mini) { const T = isoP(p.x, p.y, p.z0 + thingTop(p) + 4); pins.push(thingPin(p.a, T.X, T.Y)); } }
+  for (const p of placed) { const { w, d, h } = p.shape; ents.push({ d: p.x + p.y, k: 1, aid: p.a.id, html: isoObject(p, ed), box: [p.x - w / 2, p.y - d / 2, p.x + w / 2, p.y + d / 2], eye: [isoP(p.x, p.y, p.z0 + h), isoP(p.x, p.y, p.z0 + h / 2)], rim: [[p.x - w / 2, p.y - d / 2], [p.x + w / 2, p.y - d / 2], [p.x + w / 2, p.y + d / 2], [p.x - w / 2, p.y + d / 2]].flatMap(([x, y]) => [isoP(x, y, p.z0 + h), isoP(x, y, p.z0 + h / 2)]) }); if (!opts.mini) { const T = isoP(p.x, p.y, p.z0 + thingTop(p) + 4); pins.push(thingPin(p.a, T.X, T.Y)); } }
   if (!ed) { const cats = catsOn(indoor); flat.push(...cats.flat); ents.push(...cats.ents); catWalks.set(svgId, cats.walks); } else catWalks.delete(svgId);
   seeThrough(ents); ents.splice(0, ents.length, ...depthSort(ents));
   // editing: over everything, a resize handle at the selected room piece's front corner (the one nearest the viewer, as Plan's sits
@@ -3243,6 +3244,13 @@ function armSide(h, p, gap, rnd) {
   const [W, D] = modelWD(p.shape), sec = p.shape.kind === 'sectional', side = sec ? (p.shape.left ? 1 : -1) : rnd() < 0.5 ? -1 : 1, [x, y] = planPt(p, side * (W / 2 + gap), sec ? -D / 2 + ft(1.9) : 0);
   const [dx, dy] = (UV_TURN[p.shape.facing] || UV_TURN.s)(-side, 0), room = roomOf(h, p.floor, x, y, 6);
   return room && floorClear(h, p.floor, x, y, 7, p) ? { floor: p.floor, room, x, y, z: 0, facing: facingTo(dx, dy) } : null;
+}
+// would anything on the floor stand between a cat at s and the eye (the back of a rack that faces away, the fridge beside it, a couch's far arm)?
+const behindIt = (h, s, tall = 22) => hiddenBy(h.things.filter(q => q.floor === s.floor).flatMap(q => q.shape.kind === 'couch' || q.shape.kind === 'sectional' || q.shape.kind === 'bed' ? furnBoxes(q.shape).map(b => planBox(b, q)) : [{ x0: q.x - q.shape.w / 2, x1: q.x + q.shape.w / 2, y0: q.y - q.shape.d / 2, y1: q.y + q.shape.d / 2, z1: (q.z0 || 0) + q.shape.h }]), s.x, s.y, 0, 0, tall);
+// beside a thing, looking at it: the first of the spots (u, v about it, as its model has them) that is clear, in its room and in view
+function besideIt(h, p, spots) {
+  for (const [u, v] of spots) { const [x, y] = planPt(p, u, v), room = roomOf(h, p.floor, x, y, 6); if (!room || roomKey(room) !== roomKey(p.room) || !floorClear(h, p.floor, x, y, 7, p)) continue; const s = { floor: p.floor, room, x, y, z: 0, facing: facingTo(p.x - x, p.y - y) }; if (!behindIt(h, s)) return s; }
+  return null;
 }
 // By each shut door (a wide opening is no door to wait at), on each indoor side of it, gap in from the wall, looking at it
 function doorSides(h, gap) {
@@ -3646,13 +3654,14 @@ function catPlace(h, o) {
         ...warm.filter(g => g.kind === 'box').map(g => [0.8, () => perchSpot(h, g, rnd, ['top'], 9, 14), s => put(s, 'loaf', any(), `Sitting on the ${g.noun}, where it's warm`)]),
         ...of('washer', 'dryer').map(g => [0.4, () => perchSpot(h, g, rnd, ['top'], 9, 20), s => put(s, 'sit', any(), `Sitting on the ${g.noun}`)]),
         ...of('bed').map(g => [0.7, () => perchSpot(h, g, rnd, ['pillow'], 8, 10), s => put(s, 'curl', any(), 'Hogging the pillows', { shut: true, zz: true })]),
-        ...couches.map(g => [1.5, () => armSide(h, g.p, 0.48 * K, rnd), s => put(s, 'rear', s.facing, `Scratching the ${g.noun}`, { r: 8 })]),
-        ...h.things.filter(p => p.shape.kind === 'shelf').map(p => [1, () => frontOf(h, p, 0.48 * K, 7), s => put(s, 'rear', s.facing, `Pawing at the ${nounOf(p.a)}`, { r: 8 })]),
+        // rearing up at a thing, on a side of it the eye can see (a sofa's either arm or a sectional's free one, else its back; a rack's front or an end)
+        ...couches.map(g => [1.5, () => { const [W, D] = modelWD(g.p.shape), e = W / 2 + 0.48 * K, arm = g.p.shape.kind === 'sectional' ? [[(g.p.shape.left ? 1 : -1) * e, -D / 2 + ft(1.9)]] : rnd() < 0.5 ? [[-e, 0], [e, 0]] : [[e, 0], [-e, 0]]; return besideIt(h, g.p, [...arm, [(rnd() - 0.5) * W * 0.6, -D / 2 - 0.48 * K]]); }, s => put(s, 'rear', s.facing, `Scratching the ${g.noun}`, { r: 8 })]),
+        ...h.things.filter(p => p.shape.kind === 'shelf').map(p => [1, () => { const [W, D] = modelWD(p.shape), g = 0.48 * K, e = rnd() < 0.5 ? 1 : -1; return besideIt(h, p, [[0, D / 2 + g], [e * (W / 2 + g), 0], [-e * (W / 2 + g), 0]]); }, s => put(s, 'rear', s.facing, `Pawing at the ${nounOf(p.a)}`, { r: 8 })]),
         ...h.rooms.filter(r => roomLike(r, 'bath')).map(r => [0.8, () => floorSpot(h, r, rnd, 20, 24), s => {
           const facing = any(), [fx, fy] = FRONT[facing], at = (f, l) => [s.x + fx * f * K - fy * l * K, s.y + fy * f * K + fx * l * K], [rx, ry] = at(1.3, 0), [cx, cy] = at(0.6, 0.8), [ex, ey] = at(-1.9, -0.5);
           return put(s, rnd() < 0.5 ? 'belly' : 'pounce', facing, `Unrolling the toilet paper in the ${r.name}`, { tp: { rx, ry, cx, cy, ex, ey }, r: 20 });
         }]),
-        ...doorSides(h, 0.5 * K).map(d => [0.4, () => floorClear(h, d.floor, d.x, d.y, 7) ? d : null, s => put(s, 'rear', s.facing, s.other ? `Scratching at the door to the ${s.other.name}` : 'Scratching at the door to go out', { r: 8 })]),
+        ...doorSides(h, 0.5 * K).filter(d => d.facing === 'n' || d.facing === 'w').map(d => [0.8, () => floorClear(h, d.floor, d.x, d.y, 7) ? d : null, s => put(s, 'rear', s.facing, s.other ? `Scratching at the door to the ${s.other.name}` : 'Scratching at the door to go out', { r: 8 })]), // the side nearer the eye: on the other, the door and its wall hide the cat
         ...h.rooms.filter(r => roomLike(r, 'garage')).map(r => [0.5, () => floorSpot(h, r, rnd, 14), s => put(s, 'stand', any(), `Sneaking around the ${r.name}`)])]);
       if (s) return s;
       break;
@@ -4070,7 +4079,7 @@ function catDraw(c, out, now, moving) {
     if (c.startle) body = `<g class="cat-startle">${body}</g>`;
     const B = isoP(x, y, z), html = `<g class="${cls}"${data} style="${here}">${ring}<g class="a-breathe" style="transform-origin:${f1(B.X)}px ${f1(B.Y)}px">${body}</g>${signs}</g>`;
     if (c.ride) mine.ents.push({ d, k, html: `<g class="cat-ride">${vacSvg(x, y)}${html}</g>` }); // held back from moving: on the robot vacuum, standing
-    else { const eye = box ? [isoP(x, y, z + K * 0.9), isoP(x, y, z + K * 0.4)] : undefined; mine.ents.push({ d, k, box, html, eye, rim: eye }); } // a wall in front of it goes see-through (seeThrough)
+    else { const eye = box ? [isoP(x, y, z + K * 0.9), isoP(x, y, z + K * 0.4)] : undefined; mine.ents.push({ d, k, box, html, eye, rim: eye, over: c.on ? c.on.a.id : undefined }); } // a wall in front of it goes see-through (seeThrough); on a thing, it is drawn after it (depthSort)
     if (c.toy) mine.ents.push({ d: c.toy.x + c.toy.y, k: 0.7, html: timed(toySvg(c.toy.kind, c.toy.x, c.toy.y)) });
     if (c.fly) { const [fx, fy] = FRONT[c.facing], P = isoP(x + fx * 0.8 * K, y + fy * 0.8 * K, z + (c.pose === 'rear' ? 2 : 1.7) * K); mine.ents.push({ d, k: k + 0.02, html: timed(flySvg(P)) }); }
     if (c.bird) mine.ents.push({ d: c.bird.x + c.bird.y, k: 0.7, html: timed(birdSvg(c.bird.x, c.bird.y)) });
