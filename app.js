@@ -2531,7 +2531,8 @@ function map() {
   const bg = m.bg[floor.id] ? `<image href="${m.bg[floor.id]}" x="0" y="0" width="${MAP_W}" height="${MAP_H}" preserveAspectRatio="xMidYMid meet" class="bgimg"/>` : '';
   const iso = mapState.view === 'iso'; // editing works in either view (3D maps the pointer back onto the plan: bindMap's pt)
 
-  const floorTabs = `<div class="seg">${m.floors.map(f => `<button type="button" aria-pressed="${f.id === floor.id}" data-action="map-floor" data-id="${f.id}">${esc(f.name)}</button>`).join('')}</div>`;
+  // a floor switcher only with a second floor to switch to (one floor's name is on the title block; Edit layout adds floors)
+  const floorTabs = m.floors.length < 2 ? '' : `<div class="seg">${m.floors.map(f => `<button type="button" aria-pressed="${f.id === floor.id}" data-action="map-floor" data-id="${f.id}">${esc(f.name)}</button>`).join('')}</div>`;
   const viewTabs = `<div class="seg"><button type="button" aria-pressed="${iso}" data-action="map-view" data-value="iso" data-keep-focus="map-view:iso">3D</button><button type="button" aria-pressed="${!iso}" data-action="map-view" data-value="plan" data-keep-focus="map-view:plan">Plan</button></div>${edit ? '' : `<div class="seg"><button type="button" aria-pressed="${labels}" data-action="map-labels" data-keep-focus="map-labels">Labels</button></div>`}`; // data-keep-focus: pressed from the keyboard, the rebuilt button keeps it
   const statusRows = placed.map(({ a, n }) => ({ a, n, st: assetStatusDeep(a.id) }));
   const worstRow = statusRows.filter(r => needsLook(r.st.cls)).sort((x, y) => WORST.indexOf(x.st.cls) - WORST.indexOf(y.st.cls))[0];
