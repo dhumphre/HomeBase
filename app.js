@@ -4185,13 +4185,22 @@ function catRun() {
     }
   }
   catRun.live = live; catRun.doors = doors; catRun.walls = walls;
+  catView.disconnect(); catRun.off = false; for (const id of catWalks.keys()) catView.observe(document.getElementById(id)); // the new drawing watched, the old one let go; on screen until it says not
   if (live.length && !catRun.raf) catRun.raf = requestAnimationFrame(catFrame);
 }
+// A drawing scrolled off the screen (Home scrolled down to its lists, the Map's list on a phone) is not kept going: its walkers stop
+// and its cats' motions are not moved on until it is back. Where they are comes from the clock, so they pick up where they'd be.
+const catView = new IntersectionObserver(es => {
+  for (const e of es) e.target.catOff = !e.isIntersecting;
+  catRun.off = ![...catWalks.keys()].some(id => { const s = document.getElementById(id); return s && !s.catOff; });
+  if (!catRun.off && (catRun.live || []).length && !catRun.raf) catRun.raf = requestAnimationFrame(catFrame);
+}, { rootMargin: '100px' });
 // A walker is put where it is at most about sixty times a second (a faster screen would only draw it more often), and thirty on a
 // phone or tablet, where each drawing of the map costs more and the battery runs down: where it is comes from the clock, not from
 // how many frames there have been, so it goes at the same pace either way.
 const CAT_GAP = matchMedia('(pointer: coarse)').matches ? 28 : 12;
 function catFrame(now) {
+  if (catRun.off) { catRun.raf = 0; return; } // off the screen: catView starts it again
   if (now - (catRun.at || 0) < CAT_GAP) { catRun.raf = requestAnimationFrame(catFrame); return; }
   catRun.raf = 0; catRun.at = now; const T = Date.now(), ajar = new Set(), see = new Set(); let more = false;
   for (const r of catRun.live) if (r.el.isConnected && catStep(r, T, ajar)) { more = true; for (const w of r.see || []) see.add(w); }
@@ -4240,18 +4249,19 @@ document.addEventListener('animationstart', e => {
 });
 function catBeatOn() { // while a walker is going, its frames carry the beat, so that one drawing does for both
   catBeat.timer = 0; if (!catBeat.all.size) return;
-  if (!document.hidden && !catRun.raf) catBeatStep();
+  if (!document.hidden && !catRun.raf) catBeatStep(catRun.off);
   catBeat.timer = setTimeout(catBeatOn, document.hidden ? 1000 : CAT_BEAT);
 }
-function catBeatStep() {
+function catBeatStep(still) { // still: the drawing is off the screen, so what has just started is paused (a redraw starts them all) but nothing is moved on
   const tl = document.timeline.currentTime, fresh = []; catBeat.at = performance.now();
   for (const a of catBeat.all) {
+    if (still && a.off != null) { const el = a.effect && a.effect.target; if (!el || !el.isConnected) catBeat.all.delete(a); continue; } // already paused: left be (its playState would have every style worked out)
     const st = a.playState, el = a.effect && a.effect.target;
     if (st === 'idle' || !el || !el.isConnected) catBeat.all.delete(a); // gone with its drawing
     else if (st === 'running') { a.off = a.currentTime - tl; fresh.push(a); } // where it is against the page's clock, kept from now on
   }
   for (const a of fresh) a.pause();
-  for (const a of catBeat.all) if (a.off != null) a.currentTime = tl + a.off;
+  if (!still) for (const a of catBeat.all) if (a.off != null) a.currentTime = tl + a.off;
 }
 // Every component is modelled in its own frame (u across, v along, the front at +v) as a list of faces, then turned to face shape.facing
 // and projected; only faces that look toward the camera are drawn, in the order listed, shaded by which way they look.
