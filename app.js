@@ -4451,7 +4451,7 @@ function bindMap() {
   let shownRoom = null;
   const showRoom = key => { if (key === shownRoom) return; shownRoom = key; mapState.hoverRoom = key; svg.querySelectorAll('[data-focus].show').forEach(l => l.classList.remove('show')); if (key) svg.querySelectorAll(`[data-focus="${CSS.escape(key)}"]`).forEach(l => l.classList.add('show')); roomHud(svg); };
   const card = $('#map-card'), side = card.closest('.map-side'); // side: the rail, when the card stands in it in place of the list
-  const light = id => { svg.querySelectorAll('.lit').forEach(m => m.classList.remove('lit')); if (id) svg.querySelectorAll(`[data-asset="${id}"]`).forEach(mk => mk.classList.add('lit')); };
+  const light = id => { svg.querySelectorAll('[data-asset].lit').forEach(m => m.classList.remove('lit')); if (id) svg.querySelectorAll(`[data-asset="${id}"]`).forEach(mk => mk.classList.add('lit')); }; // things only: the moon's bright face is a .lit too
   // select a component: open its card, light where it stands (its host, if it is docked), and optionally bring the camera to it.
   // how: set when a click or key opened it, so focus moves into the card (and back on close) and the camera clears the card;
   // a rebuild restoring the card passes none
@@ -4630,8 +4630,12 @@ function bindMap() {
   }
   for (const el of svg.querySelectorAll('.rlabel, .plabel')) getComputedStyle(el).opacity; wrap.classList.remove('fitting'); // the names' styles settle before transitions come back
   bindEdit(svg, wrap);
-  // hovering a row in the side list lights its marker
-  wrap.parentElement.addEventListener('pointerover', e => { const li = e.target.closest('[data-hl]'); if (!li && mapState.sel) { const a = store.assets[mapState.sel]; light(a ? (hostOf(a) || a).id : null); return; } light(li ? li.dataset.hl : null); });
+  // pointing at or tabbing to a row in the side list lights its thing; off the rows, the picked thing's host (or nothing) stays lit
+  const selHost = () => { const a = store.assets[mapState.sel]; return a ? (hostOf(a) || a).id : null; };
+  const lightRow = el => { const li = el.closest('[data-hl]'); light(li ? li.dataset.hl : selHost()); };
+  wrap.parentElement.addEventListener('pointerover', e => lightRow(e.target));
+  wrap.parentElement.addEventListener('focusin', e => { if (e.target.closest('[data-hl]')) lightRow(e.target); });
+  wrap.parentElement.addEventListener('focusout', e => { const to = e.relatedTarget; if (e.target.closest('[data-hl]') && !(to && to.closest && to.closest('[data-hl]'))) light(selHost()); });
 }
 
 // ---- camera: the SVG viewBox is the camera. Zoom around the cursor (wheel or pinch), drag to pan, click a room name to frame it.
