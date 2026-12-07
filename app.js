@@ -717,19 +717,22 @@ const setHtml = (el, h) => {
 };
 const moreExpanded = () => { const b = $('#tabbar [data-action="more"]'); if (b) b.setAttribute('aria-expanded', $('#more-sheet').open); }; // set outside the markup, so opening does not rewrite the bar
 function renderNav() {
-  const openTodos = list('todos').filter(t => t.status !== 'done').length;
+  const todoOpen = list('todos').filter(t => t.status !== 'done'), openTodos = todoOpen.length, lateTodos = todoOpen.filter(t => daysUntil(t.due) < 0).length; // undated: null, never late
   let dueSoon = 0, overdue = 0; for (const s of list('schedule')) { const n = dueInfo(s).eff; if (n != null && n <= 30) { dueSoon++; if (n < 0) overdue++; } }
   const cur = state.route.view, toBuy = list('spices').filter(s => spiceBuy(spiceState(s))).length; // running low or out
   const sec = cur === 'meds' ? 'assets' : cur; // Medications has no link of its own: it lives under Assets, as a pet's do
+  // A count is red while anything in it is overdue, and is spelled out for screen readers, in the sidebar and the tab bar alike
+  const late = v => v === 'schedule' ? overdue : v === 'todos' ? lateTodos : 0;
+  const say = (v, label, n) => !n ? '' : v === 'todos' ? `${label}, ${n} open${lateTodos ? `, ${lateTodos} overdue` : ''}` : v === 'spices' ? `${label}, ${n} to buy` : `${label}, ${n} due within 30 days${overdue ? `, ${overdue} overdue` : ''}`;
   setHtml($('#nav'), NAV.map(([v, label, k]) => {
-    const count = v === 'todos' ? openTodos : v === 'schedule' ? dueSoon : v === 'spices' ? toBuy : 0;
-    return `<a href="#/${v === 'home' ? '' : v}" ${sec === v || (cur === 'costs' && v === 'log') ? 'aria-current="page"' : ''}><span class="k"${goKey(v, k) ? ` data-go="${goKey(v, k)}"` : ''}>${k}</span>${label}${count ? `<span class="count">${count}</span>` : ''}</a>`;
+    const count = v === 'todos' ? openTodos : v === 'schedule' ? dueSoon : v === 'spices' ? toBuy : 0, s = say(v, label, count);
+    // the link is named by its label (and count): the key letter beside it is for the G shortcut, which shows it on its own
+    return `<a href="#/${v === 'home' ? '' : v}" ${sec === v || (cur === 'costs' && v === 'log') ? 'aria-current="page"' : ''}${s ? ` aria-label="${s}"` : ''}><span class="k" aria-hidden="true"${goKey(v, k) ? ` data-go="${goKey(v, k)}"` : ''}>${k}</span>${label}${count ? `<span class="count${late(v) ? ' over' : ''}">${count}</span>` : ''}</a>`;
   }).join(''));
-  // Tab bar: the count rides on the icon (red while anything is overdue) and is spelled out for screen readers.
+  // Tab bar: the count rides on the icon.
   setHtml($('#tabbar'), TABS.map(v => {
-    const n = v === 'todos' ? openTodos : v === 'schedule' ? dueSoon : 0, label = navLabel(v);
-    const say = !n ? '' : v === 'todos' ? `${label}, ${n} open` : `${label}, ${n} due within 30 days${overdue ? `, ${overdue} overdue` : ''}`;
-    return `<a href="#/${v === 'home' ? '' : v}" ${cur === v ? 'aria-current="page"' : ''}${say ? ` aria-label="${say}"` : ''}><span class="ti">${navIco(v)}${n ? `<span class="count${v === 'schedule' && overdue ? ' over' : ''}">${n}</span>` : ''}</span><span class="tl">${label}</span></a>`;
+    const n = v === 'todos' ? openTodos : v === 'schedule' ? dueSoon : 0, label = navLabel(v), s = say(v, label, n);
+    return `<a href="#/${v === 'home' ? '' : v}" ${cur === v ? 'aria-current="page"' : ''}${s ? ` aria-label="${s}"` : ''}><span class="ti">${navIco(v)}${n ? `<span class="count${late(v) ? ' over' : ''}">${n}</span>` : ''}</span><span class="tl">${label}</span></a>`;
   }).join('') + `<button type="button" data-action="more" aria-haspopup="dialog" ${MORE.includes(sec) ? `aria-current="true" aria-label="More (current: ${navLabel(sec)})"` : ''}><span class="ti">${navIco('more')}</span><span class="tl">More</span></button>`);
   setHtml($('#more-list'), MORE.map(v => { const n = store[v] ? list(v).length : 0; return `<a href="#/${v}" ${sec === v ? 'aria-current="page"' : ''}>${navIco(v)}<span class="t">${navLabel(v)}</span>${n ? `<span class="m">${n}</span>` : ''}</a>`; }).join(''));
   moreExpanded();

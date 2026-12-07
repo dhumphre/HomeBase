@@ -113,6 +113,7 @@ h1, h2, h3 { font-family: var(--display); font-weight: 600; letter-spacing: -.01
 .go-armed .nav a .k:not([data-go]) { opacity: .4; }
 .nav a .count { margin-left: auto; font-family: var(--mono); font-size: 11.5px; color: var(--ink-3); background: var(--surface-2); padding: 1px 7px; border-radius: 9px; }
 .nav a[aria-current="page"] .count { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent-ink); }
+.nav a .count.over { background: var(--danger-soft); color: var(--danger); } /* something in it is overdue: red, as on the phone's tab bar, also on its own page */
 .sidebar-foot { margin-top: auto; display: flex; flex-direction: column; gap: 12px; }
 .sidebar-foot .keys-link { align-self: flex-start; display: inline-flex; align-items: center; gap: 8px; color: var(--ink-3); font-size: 13px; }
 .sidebar-foot .keys-link:hover { color: var(--ink-2); text-decoration: none; } /* over .link's accent and underline: a quiet line under + New */
