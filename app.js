@@ -121,29 +121,30 @@ const GAME_STATUS = ['Playing', 'Backlog', 'Finished', 'Dropped'];
 const GAME_RELEASED = '\\d{4}(-(0[1-9]|1[0-2])(-(0[1-9]|[12]\\d|3[01]))?)?';
 const SCHEMA = {
   // g: the small heading an asset field sits under in the editor, in the order groups lists them
+  // on a pet (area Pets, not part of something): noPet fields hide while empty, and petL / petPh are the names the pet's page uses
   assets: { one: 'Asset', many: 'Assets', title: 'name', blurb: 'A furnace, a car, a mower: anything you maintain.', groups: ['Basics', 'Where it is', 'Purchase and life', 'Reference', 'Notes'], fields: [
     { k: 'name', l: 'Name', t: 'text', req: true, wide: true, g: 'Basics' },
     { k: 'area', l: 'Area', t: 'select', opts: AREAS, g: 'Basics' },
-    { k: 'room', l: 'Room on the map', t: 'room', g: 'Where it is' },
+    { k: 'room', l: 'Room on the map', t: 'room', noPet: true, g: 'Where it is' },
     { k: 'parent', l: 'Installed in / part of', t: 'asset', g: 'Where it is' },
     { k: 'facing', l: 'Facing', t: 'facing', g: 'Where it is' },
-    { k: 'type', l: 'Type', t: 'text', ph: 'Furnace, water heater, sedan', g: 'Basics' },
-    { k: 'make', l: 'Make / model', t: 'text', g: 'Basics' },
-    { k: 'serial', l: 'Serial / VIN', t: 'text', wide: true, g: 'Reference' },
-    { k: 'year', l: 'Year', t: 'number', g: 'Basics' },
+    { k: 'type', l: 'Type', t: 'text', ph: 'Furnace, water heater, sedan', petL: 'Species', petPh: 'Cat, dog', g: 'Basics' },
+    { k: 'make', l: 'Make / model', t: 'text', petL: 'Breed', g: 'Basics' },
+    { k: 'serial', l: 'Serial / VIN', t: 'text', wide: true, noPet: true, g: 'Reference' },
+    { k: 'year', l: 'Year', t: 'number', noPet: true, g: 'Basics' },
     { k: 'color', l: 'Color', t: 'text', ph: 'White, khaki, silver', car: true, g: 'Basics' },
     { k: 'born', l: 'Born', t: 'date', pet: true, g: 'Basics' },
     { k: 'sex', l: 'Sex', t: 'select', opts: ['', 'Female', 'Male'], pet: true, g: 'Basics' },
     { k: 'weight', l: 'Weight', t: 'text', ph: '11.4 lb', pet: true, g: 'Basics' },
     { k: 'coat', l: 'Coat (a cat with one walks the map)', t: 'select', opts: ['', ...Object.keys(COATS)], pet: true, g: 'Basics' },
     { k: 'chip', l: 'Microchip', t: 'text', pet: true, wide: true, g: 'Reference' },
-    { k: 'purchased', l: 'Purchased', t: 'date', g: 'Purchase and life' },
-    { k: 'life', l: 'Typical life (years)', t: 'number', ph: 'blank: typical for its kind', g: 'Purchase and life' },
+    { k: 'purchased', l: 'Purchased', t: 'date', petL: 'Here since', g: 'Purchase and life' },
+    { k: 'life', l: 'Typical life (years)', t: 'number', ph: 'blank: typical for its kind', noPet: true, g: 'Purchase and life' },
     { k: 'odometer', l: 'Odometer (mi)', t: 'number', car: true, min: 1, g: 'Purchase and life' },
     { k: 'odometerOn', l: 'Odometer read on', t: 'date', car: true, g: 'Purchase and life' },
-    { k: 'specs', l: 'Specs', t: 'long', ph: 'Filter size, oil spec, tire size', wide: true, g: 'Reference' },
-    { k: 'contact', l: 'Contact', t: 'text', ph: 'Plumber, dealer, warranty line', wide: true, g: 'Reference' },
-    { k: 'manual', l: 'Manual URL', t: 'url', wide: true, g: 'Reference' },
+    { k: 'specs', l: 'Specs', t: 'long', ph: 'Filter size, oil spec, tire size', petPh: 'Food, litter, collar size', wide: true, g: 'Reference' },
+    { k: 'contact', l: 'Contact', t: 'text', ph: 'Plumber, dealer, warranty line', petL: 'Vet', petPh: 'Clinic and phone', wide: true, g: 'Reference' },
+    { k: 'manual', l: 'Manual URL', t: 'url', wide: true, noPet: true, g: 'Reference' },
     { k: 'notes', l: 'Notes (markdown)', t: 'md', wide: true, g: 'Notes' } ] },
   log: { one: 'Log entry', many: 'Maintenance log', title: 'item', blurb: 'Something you did or had done.', fields: [
     { k: 'item', l: 'What was done', t: 'text', req: true, wide: true },
@@ -5066,7 +5067,10 @@ function openEditor(coll, data = {}, presets = {}) {
     else if (f.t === 'long') input = `<textarea id="${id}" name="${f.k}" class="grow" rows="2" spellcheck="false" ${f.ph ? `placeholder="${esc(f.ph)}"` : ''}>${esc(v)}</textarea>`; // plain text that may run to lines (Specs): grows with it
     else if (f.t === 'tags') input = tagsBox(id, f, v); // a game's platforms or services: ticks, and a box for more
     else input = `<input id="${id}" name="${f.k}" type="${f.t === 'md' ? 'text' : f.t}" value="${esc(v)}" ${f.req ? 'required' : ''} ${f.ph ? `placeholder="${esc(f.ph)}"` : ''} ${f.pat ? `pattern="${esc(f.pat)}" title="${esc(f.patMsg || '')}"` : ''} ${f.t === 'number' ? `step="${f.step ?? 'any'}" inputmode="decimal"${f.min != null ? ` min="${f.min}"` : ''}${f.max != null ? ` max="${f.max}"` : ''}` : ''}>`; // pat: the form will not save what does not fit (a game's Released)
-    return `<div class="field ${f.wide ? 'wide' : ''} ${f.car ? 'car-only' : ''} ${f.pet ? 'pet-only' : ''} ${f.t === 'md' ? 'md-field' : ''}"><label for="${f.t === 'asset' ? `${id}-q` : id}"${f.t === 'tags' ? ` id="${id}-l"` : ''}${solo ? ' class="vh"' : ''}>${esc(f.l)}</label>${input}</div>`; // an asset field's label names its text box; a list field's names its ticks too
+    // a house-only field hides on a pet unless it already holds something, decided here so it never vanishes while being cleared
+    const held = f.t === 'room' ? !!roomValue(data) : v !== '' && v != null;
+    const petNames = f.petL || f.petPh ? ` data-l="${esc(f.l)}" data-pet-l="${esc(f.petL || f.l)}"${f.petPh ? ` data-ph="${esc(f.ph || '')}" data-pet-ph="${esc(f.petPh)}"` : ''}` : ''; // syncCar swaps these in and out
+    return `<div class="field ${f.wide ? 'wide' : ''} ${f.car ? 'car-only' : ''} ${f.pet ? 'pet-only' : ''} ${f.noPet && !held ? 'not-pet' : ''} ${f.t === 'md' ? 'md-field' : ''}"${petNames}><label for="${f.t === 'asset' ? `${id}-q` : id}"${f.t === 'tags' ? ` id="${id}-l"` : ''}${solo ? ' class="vh"' : ''}>${esc(f.l)}</label>${input}</div>`; // an asset field's label names its text box; a list field's names its ticks too
   };
   // under headings: a field with no (known) group still shows, under More, or saving would look for an input that is not there;
   // a heading over a single field reads that field's label, so "(markdown)" stays in sight
@@ -5078,7 +5082,9 @@ function openEditor(coll, data = {}, presets = {}) {
     const notACar = (chosen && !isCar(chosen)) || !!(pa && pa.value); // a part of a car, or anything installed in something, has no odometer of its own
     const holds = [...fields.querySelectorAll('.car-only input')].some(i => i.value !== '');
     fields.classList.toggle('car', !!(isCar(chosen) || (ar && ar.value === 'Car' && !notACar) || holds));
-    fields.classList.toggle('pet', !!((ar && ar.value === 'Pets' && !(pa && pa.value)) || [...fields.querySelectorAll('.pet-only input, .pet-only select')].some(i => i.value !== ''))); }; // a pet's own fields: born, sex, weight, coat, microchip
+    const pet = !!((ar && ar.value === 'Pets' && !(pa && pa.value)) || [...fields.querySelectorAll('.pet-only input, .pet-only select')].some(i => i.value !== ''));
+    fields.classList.toggle('pet', pet); // a pet's own fields: born, sex, weight, coat, microchip
+    for (const d of fields.querySelectorAll('[data-pet-l]')) { d.querySelector('label').textContent = pet ? d.dataset.petL : d.dataset.l; const i = d.querySelector('input, textarea'); if (i && d.dataset.petPh) i.placeholder = pet ? d.dataset.petPh : d.dataset.ph; } }; // and the pet page's names: Species, Breed, Vet
   fields._syncCar = syncCar; if (!fields._carBound) { fields._carBound = true; fields.addEventListener('change', e => { if (e.target.id === 'f-area' || e.target.id === 'f-asset' || e.target.id === 'f-parent') fields._syncCar(); }); } syncCar(); // #editor-fields outlives every editor: bound once, to the open one's check
   const dlg = $('#editor');
   dlg.dataset.coll = coll; dlg.dataset.id = data.id || '';
