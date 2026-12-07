@@ -1216,20 +1216,21 @@ document.addEventListener('click', e => {
 function todos(id) {
   if (id) return detail('todos', id);
   const f = state.filters.todos || {};
-  let rows = list('todos');
+  const all = list('todos'), allOpen = all.filter(t => t.status !== 'done').length; let rows = all;
   if (f.area) rows = rows.filter(r => r.area === f.area);
-  if (f.q) rows = rows.filter(r => `${r.name} ${r.notes || ''}`.toLowerCase().includes(f.q.toLowerCase()));
+  if (f.q) rows = rows.filter(r => `${r.name} ${r.notes || ''} ${assetName(r.asset) || r.area || ''}`.toLowerCase().includes(f.q.toLowerCase())); // what its row shows: the thing it is for, or its area
   const open = rows.filter(t => t.status !== 'done').sort(todoOrder);
   // Done: the day each was done first (or with none, the day it was last saved), so a later edit does not bring an old one to the top.
   // The latest 25 show; the rest fold under "N older", still on the page (Prev and Next on a to-do step through them too).
   const doneKey = t => parseDate(t.doneOn) ? t.doneOn : t.updated ? ymd(new Date(t.updated)) : '';
   const allDone = rows.filter(t => t.status === 'done').sort((a, b) => doneKey(b).localeCompare(doneKey(a)) || (b.updated || 0) - (a.updated || 0)), done = allDone.slice(0, 25);
   return `
-    ${head('To-dos', { eyebrow: `${open.length} open`, actions: btn('+ To-do', 'new', 'data-coll="todos"', 'btn primary small') })}
+    ${head('To-dos', { eyebrow: `${open.length === allOpen ? '' : `${open.length} of `}${allOpen} open`, actions: btn('+ To-do', 'new', 'data-coll="todos"', 'btn primary small') })}
     ${toolbar('todos', f)}
-    <div class="card">${open.length ? `<ul class="rows">${open.map(todoRow).join('')}</ul>` : `<div class="empty">Nothing open.</div>`}</div>
+    <div class="card">${open.length ? `<ul class="rows">${open.map(todoRow).join('')}</ul>` : allOpen && (f.q || f.area) ? `<div class="empty">No open to-dos match.<div class="row" style="margin-top:10px">${btn('Show all to-dos', 'todos-clear')}</div></div>` : `<div class="empty">Nothing open.</div>`}</div>
     ${done.length ? `<div class="section todo-done"><h2>Done <span class="n">${allDone.length}</span></h2><div class="card"><ul class="rows">${done.map(todoRow).join('')}</ul>${allDone.length > done.length ? `<details class="setup-more" data-keep="todos-done"><summary>${allDone.length - done.length} older</summary><ul class="rows">${allDone.slice(done.length).map(todoRow).join('')}</ul></details>` : ''}</div></div>` : ''}`;
 }
+document.addEventListener('click', e => { if (e.target.closest('[data-action="todos-clear"]')) { state.filters.todos = {}; render(); } }); // area and search, all a to-do filter has
 
 // ----- spices
 // A jar is replaced by the date printed on it, or with none printed, the day it was bought plus its category's shelf life
