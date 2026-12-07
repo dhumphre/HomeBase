@@ -39,11 +39,14 @@ const NUM = new Intl.NumberFormat(); const miles = n => NUM.format(Number(n)); /
 // Months and years stay inside the month they land in: Jan 31 + 1 month is Feb 28 (not Mar 3, as setMonth would make it), and
 // Feb 29 + 1 year is Feb 28
 const addInterval = (s, n, unit) => { const d = parseDate(s) || parseDate(today()); if (unit === 'weeks') { d.setDate(d.getDate() + 7 * n); return ymd(d); } const day = d.getDate(); d.setDate(1); d.setMonth(d.getMonth() + (unit === 'years' ? 12 * n : n)); d.setDate(Math.min(day, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate())); return ymd(d); };
+// A number from a record, or null when it is blank or not a number ('$45', '45,000', which the connector's generic tools can store):
+// shown as nothing, not $NaN or NaN mi, and a junk lastMiles is no baseline, as the connector reads it too
+const finiteOf = v => { const n = v == null || v === '' ? NaN : Number(v); return Number.isFinite(n) ? n : null; };
 const USD = new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD', minimumFractionDigits: 0, maximumFractionDigits: 0 }); // both set: older Safari throws on a maximum under the currency's 2
 const USD_CENTS = new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 });
 // Totals are in whole dollars. exact: one entry's own cost, to the cent when it has cents ($79.99, $186.50, but $245), so it can be
 // checked against the receipt
-const money = (n, exact) => { if (n == null || n === '') return ''; const v = Number(n); return (exact && Math.round(v * 100) % 100 ? USD_CENTS : USD).format(v); };
+const money = (n, exact) => { const v = finiteOf(n); return v == null ? '' : (exact && Math.round(v * 100) % 100 ? USD_CENTS : USD).format(v); };
 const slugify = s => String(s || '').toLowerCase().normalize('NFKD').replace(/[^\w\s-]/g, '').trim().replace(/[\s_]+/g, '-').replace(/-+/g, '-').slice(0, 80) || 'page';
 const dueLabel = s => { const n = daysUntil(s); if (n == null) return ['', 'm']; if (n < 0) return [`${-n}d overdue`, 'm over']; if (n === 0) return ['today', 'm due']; if (n <= 30) return [`in ${n}d`, 'm due']; return [fmtDate(s), 'm']; };
 const by = (k, dir = 1) => (a, b) => ((a[k] ?? '') > (b[k] ?? '') ? 1 : (a[k] ?? '') < (b[k] ?? '') ? -1 : 0) * dir;
@@ -826,7 +829,7 @@ function home() {
         ${todos.length ? `<ul class="rows">${todos.map(todoRow).join('')}</ul>` : `<div class="empty">No open to-dos.</div>`}
       </section>
       <section class="card hc k-log">${hcHead('log', 'Recent work', '<a class="more" href="#/log?" aria-label="All logged work">all</a>')}
-        ${recent.length ? `<ul class="rows wrap">${recent.map(l => `<li>${dateStub(l.date)}<a class="t" href="#/log/${l.id}">${esc(l.item)}<span class="sub">${esc(assetName(l.asset) || l.area || '')}${l.cost ? ' · ' + money(l.cost, true) : ''}</span></a></li>`).join('')}</ul>` : `<div class="empty">No work logged yet.</div>`}
+        ${recent.length ? `<ul class="rows wrap">${recent.map(l => `<li>${dateStub(l.date)}<a class="t" href="#/log/${l.id}">${esc(l.item)}<span class="sub">${esc(assetName(l.asset) || l.area || '')}${logCost(l) ? ' · ' + money(l.cost, true) : ''}</span></a></li>`).join('')}</ul>` : `<div class="empty">No work logged yet.</div>`}
       </section>
       <section class="card hc k-projects">${hcHead('projects', 'Projects', '<a class="more" href="#/projects" aria-label="All projects">all</a>')}
         ${projects.length ? `<ul class="rows">${projects.map(p => `<li><a class="t" href="#/projects/${p.id}">${esc(p.name)}<span class="sub">${esc(p.summary || '')}</span></a>${chip(p.status)}${p.liveUrl ? `<a class="m" href="${esc(p.liveUrl)}" target="_blank" rel="noopener">open ↗</a>` : ''}</li>`).join('')}</ul>` : `<div class="empty">No live projects.</div>`}
@@ -905,7 +908,7 @@ const LOG_NOBY = '-';
 const logNarrow = matchMedia('(max-width: 1100px)');
 logNarrow.addEventListener('change', () => { if (state.user && state.route.view === 'log' && !state.route.id) render(); }); // crossing the line swaps table and rows
 const logYear = r => { const d = parseDate(r.date); return d ? String(d.getFullYear()) : ''; }; // '' = undated
-const logMi = r => { const n = Number(r.mileage); return r.mileage != null && r.mileage !== '' && Number.isFinite(n) ? n : null; };
+const logMi = r => finiteOf(r.mileage);
 const logDay = r => { const d = parseDate(r.date); return d ? dfmt('md', MD).format(d) : '<span class="undated">undated</span>'; }; // the year is the group's
 function log(id) {
   if (id) return detail('log', id);
@@ -964,7 +967,7 @@ document.addEventListener('click', e => { const el = e.target.closest('[data-act
 // thing it is installed in (the row the Assets page gives it), whose row unfolds to its parts. Biggest first; asset rows past
 // COST_TOP fold under "Show all". Every row is a link to the Log filtered to it (the listener below); amounts as the Log's money().
 const COST_UNDATED = '-', COST_TOP = 8;
-const logCost = r => { const n = Number(r.cost); return r.cost != null && r.cost !== '' && Number.isFinite(n) ? n : null; }; // null: no cost given (0 is one)
+const logCost = r => finiteOf(r.cost); // null: no cost given (0 is one)
 const topAsset = a => { for (let i = 0; a && !isTopAsset(a) && i < 12; i++) a = store.assets[a.parent]; return a; };
 const costYearLabel = y => y === COST_UNDATED ? 'Undated' : y;
 function costs() {
@@ -1097,7 +1100,7 @@ function schedule(id) {
 // the car page shows and, for a task with a date, the skip/snooze menu beside Done. shown: the asset the list is filtered to, not
 // repeated on every row (a part's name still is).
 function schedRow(s, shown = '') {
-  const [lbl, cls] = dueText(s); const mi = s.lastMiles != null && s.lastMiles !== '' ? `${miles(s.lastMiles)} mi` : '';
+  const [lbl, cls] = dueText(s); const mi = finiteOf(s.lastMiles) != null ? `${miles(s.lastMiles)} mi` : '';
   const last = s.lastDone ? `last ${fmtDate(s.lastDone)}${mi ? ` at ${mi}` : ''}` : mi ? `last at ${mi}` : '';
   return `<li><a class="t" href="#/schedule/${s.id}">${esc(s.task)}<span class="sub"><span class="${cls}">${esc(lbl)}</span>${[shown && s.asset === shown ? '' : assetName(s.asset) || s.area || '', intervalText(s), last].filter(Boolean).map(x => ` · ${esc(x)}`).join('')}</span>${intervalBar(s, cls)}</a>${laterMenu(s)}${doneBtn(s)}</li>`;
 }
@@ -1166,7 +1169,7 @@ function icsFile() {
     // By miles, "over" is known only when the last reading is past the interval; when miles were left then but the pace says the day
     // has come, the task goes on today as "about now", still an estimate (the Schedule row says "due about now (est.)").
     const est = i.basis === 'miles', over = i.eff < 0, milesOver = est && i.milesLeft < 0, day = over ? t0 : est ? addDays(t0, i.eff) : s.nextDue, where = assetName(s.asset) || s.area || '';
-    const iv = intervalText(s), mi = s.lastMiles != null && s.lastMiles !== '' ? ` at ${miles(s.lastMiles)} mi` : '', last = s.lastDone ? `Last done ${longDate(s.lastDone)}${mi}` : mi ? `Last done${mi}` : '';
+    const iv = intervalText(s), mi = finiteOf(s.lastMiles) != null ? ` at ${miles(s.lastMiles)} mi` : '', last = s.lastDone ? `Last done ${longDate(s.lastDone)}${mi}` : mi ? `Last done${mi}` : '';
     const reading = est ? `the last odometer reading (${miles(i.odo.miles)} mi on ${longDate(i.odo.on)})` : '', pace = est ? `the car’s pace (about ${miles(Math.round(i.odo.perDay))} mi a day${i.odo.estimated ? ', a guess until there are more readings' : ''})` : '';
     const when = milesOver ? `${miles(-i.milesLeft)} mi over by ${reading}: overdue, so it is on today.`
       : est ? `About ${miles(i.milesLeft)} mi were left at ${reading}. ${over ? `By ${pace} it is due about now, so it is on today. ` : ''}The date is an estimate from ${over ? 'that pace' : pace}.`
@@ -1451,11 +1454,11 @@ function assetDetail(id) {
   if (pet) props.splice(0, props.length, ...[['Area', chip(a.area)], ['Right now', doing ? `<a href="#/map" data-action="map-goto" data-floor="${esc(doing.floor)}" data-focus="${esc(doing.room ? roomKey(doing.room) : '')}">${esc(doing.text)}</a>` : ''], ['Species', esc(a.type)], ['Breed', esc(a.make)], ['Coat', esc(a.coat)], ['Sex', esc(a.sex)], ['Age', (() => { const age = ageOf(a); return age ? `${ageText(age)} · ${esc(age.since)}` : ''; })()], ['Weight', esc(a.weight)], ['Microchip', esc(a.chip)], ['Vet', esc(a.contact)], ['Vet bills', spent ? money(spent) : '']].filter(([, v]) => v));
   // Status first on each row's sub line (rows wrap), so on a phone the task name keeps the width and the status is never cut off.
   const schedHtml = `<div class="section"><h2>${car ? 'Service intervals' : pet ? 'Care schedule' : 'Schedule'}</h2>
-          <div class="card">${sched.length ? `<ul class="rows wrap intervals">${sched.map(s => { const [lbl, cls] = dueText(s); return `<li><a class="t" href="#/schedule/${s.id}">${esc(s.task)}<span class="sub"><span class="${cls}">${esc(lbl)}</span> · ${onPart(s) ? `${esc(assetName(s.asset))} · ` : ''}${esc(intervalText(s))}${s.lastDone ? ` · last ${fmtDate(s.lastDone)}` : ''}${s.lastMiles != null && s.lastMiles !== '' ? ` at ${miles(s.lastMiles)} mi` : ''}</span>${intervalBar(s, cls)}</a>${doneBtn(s)}</li>`; }).join('')}</ul>` : `<div class="empty">${pet ? 'Nothing scheduled: add the yearly check-up, vaccines, flea and tick treatment.' : 'Nothing scheduled for this.'}</div>`}</div></div>`;
+          <div class="card">${sched.length ? `<ul class="rows wrap intervals">${sched.map(s => { const [lbl, cls] = dueText(s); return `<li><a class="t" href="#/schedule/${s.id}">${esc(s.task)}<span class="sub"><span class="${cls}">${esc(lbl)}</span> · ${onPart(s) ? `${esc(assetName(s.asset))} · ` : ''}${esc(intervalText(s))}${s.lastDone ? ` · last ${fmtDate(s.lastDone)}` : ''}${finiteOf(s.lastMiles) != null ? ` at ${miles(s.lastMiles)} mi` : ''}</span>${intervalBar(s, cls)}</a>${doneBtn(s)}</li>`; }).join('')}</ul>` : `<div class="empty">${pet ? 'Nothing scheduled: add the yearly check-up, vaccines, flea and tick treatment.' : 'Nothing scheduled for this.'}</div>`}</div></div>`;
   const todosHtml = open.length ? `<div class="section"><h2>Open to-dos</h2><div class="card"><ul class="rows">${open.map(todoRow).join('')}</ul></div></div>` : '';
   const historyHtml = `<details class="section svc" ${svcOpen() ? 'open' : ''}><summary><h2>${pet ? 'Vet history' : 'Service history'} <span class="more" id="svc-count">${history.length}</span></h2></summary>
           ${car && history.length > 1 ? `<input type="search" class="svc-search" data-svc-filter="${id}" placeholder="Search: oil, tires, 2024, >90k" value="${esc((state.filters.svc || {})[id] || '')}" aria-label="Search service history">` : ''}
-          <div class="card">${history.length ? `<ul class="rows" id="svc-rows">${history.map(l => `<li data-q="${esc(svcText(l))}" data-cost="${Number(l.cost) || 0}" data-mi="${esc(l.mileage ?? '')}"><a class="t" href="#/log/${l.id}">${esc(l.item)}<span class="sub">${[onPart(l) ? assetName(l.asset) : '', l.doneBy || '', l.mileage ? `${miles(l.mileage)} mi` : ''].filter(Boolean).map(esc).join(' · ')}</span></a><span class="m">${money(l.cost, true)}</span><span class="m">${fmtDate(l.date)}</span></li>`).join('')}</ul><div class="empty" id="svc-none" hidden>No service matches that.</div>` : `<div class="empty">${pet ? 'No visits logged yet. Each visit can carry its own notes, cost and files.' : 'No work logged for this yet.'}</div>`}</div></details>`;
+          <div class="card">${history.length ? `<ul class="rows" id="svc-rows">${history.map(l => `<li data-q="${esc(svcText(l))}" data-cost="${Number(l.cost) || 0}" data-mi="${esc(l.mileage ?? '')}"><a class="t" href="#/log/${l.id}">${esc(l.item)}<span class="sub">${[onPart(l) ? assetName(l.asset) : '', l.doneBy || '', logMi(l) ? `${miles(l.mileage)} mi` : ''].filter(Boolean).map(esc).join(' · ')}</span></a><span class="m">${money(l.cost, true)}</span><span class="m">${fmtDate(l.date)}</span></li>`).join('')}</ul><div class="empty" id="svc-none" hidden>No service matches that.</div>` : `<div class="empty">${pet ? 'No visits logged yet. Each visit can carry its own notes, cost and files.' : 'No work logged for this yet.'}</div>`}</div></details>`;
   // A car's notes are mostly links to manuals, read once in a while: they go last, under a heading. Anything else keeps its notes on top.
   const notesHtml = !a.notes ? '' : car ? `<div class="section"><h2>Notes</h2><div class="page-body prose">${md(a.notes)}</div></div>` : `<div class="page-body prose">${md(a.notes)}</div>`;
   // What is installed in it, one row each with its status dot (the worst of the part and anything inside it), linking to the part.
@@ -1811,9 +1814,9 @@ function detail(coll, id) {
   const s = SCHEMA[coll];
   if (!d) return head('Not found', { crumbs: `<a href="#/${coll}">${s.many}</a>` });
   const title = d[s.title];
-  const rows = s.fields.filter(f => f.k !== s.title && f.t !== 'md' && d[f.k] !== undefined && d[f.k] !== '' && d[f.k] !== null && !(f.t === 'tags' && !gameList(d, f.k).length)).map(f => {
+  const rows = s.fields.filter(f => f.k !== s.title && f.t !== 'md' && d[f.k] !== undefined && d[f.k] !== '' && d[f.k] !== null && !Number.isNaN(d[f.k]) && !(f.t === 'tags' && !gameList(d, f.k).length)).map(f => {
     let v = d[f.k];
-    if (f.show) v = f.show(v); else if (f.t === 'tags') v = `<span class="chips">${gameList(d, f.k).map(x => `<span class="chip">${esc(x)}</span>`).join(' ')}</span>`; else if (f.t === 'asset') v = assetLink(v) || '<span class="m">deleted asset</span>'; else if (f.t === 'date') v = fmtDate(v); else if (f.k === 'cost') v = money(v, true); else if (['mileage', 'everyMiles', 'lastMiles'].includes(f.k)) v = miles(v) + ' mi'; else if (f.t === 'select') v = chip(v); else v = esc(v);
+    if (f.show) v = f.show(v); else if (f.t === 'tags') v = `<span class="chips">${gameList(d, f.k).map(x => `<span class="chip">${esc(x)}</span>`).join(' ')}</span>`; else if (f.t === 'asset') v = assetLink(v) || '<span class="m">deleted asset</span>'; else if (f.t === 'date') v = fmtDate(v); else if (f.k === 'cost') v = money(v, true) || esc(v); else if (['mileage', 'everyMiles', 'lastMiles'].includes(f.k)) v = finiteOf(v) == null ? esc(v) : miles(v) + ' mi'; // junk ('$45', '45,000') as it is stored, so Edit can put it right else if (f.t === 'select') v = chip(v); else v = esc(v);
     return [f.l, v];
   });
   if (coll === 'schedule') { // Every, Unit and Or every (miles) read as one line, as the Schedule row says it ("every month or 6,000 mi")
@@ -2150,7 +2153,7 @@ function dueInfo(s) {
   if (everyMiles) {
     const odo = s.asset ? odometerOf(s.asset) : null; i.odo = odo;
     if (!odo) i.needsOdometer = true;
-    else if (s.lastMiles == null || s.lastMiles === '') i.needsBaseline = true;
+    else if (finiteOf(s.lastMiles) == null) i.needsBaseline = true;
     else { i.milesLeft = Math.round(Number(s.lastMiles) + everyMiles - odo.miles); i.estDays = Math.round(i.milesLeft / odo.perDay - odo.since); if (i.milesLeft < 0) i.estDays = Math.min(i.estDays, -1); if (i.eff == null || i.estDays < i.eff) { i.eff = i.estDays; i.basis = 'miles'; } } // the reading is as of its date; the car has kept driving since
   }
   return i;
@@ -2213,7 +2216,7 @@ function dueText(s) {
 // Nothing to go on: no due estimate by date or by miles, and no baseline to count from: a mileage task on a car with a reading but
 // no last-done mileage (needsBaseline), or a task with an interval that was never done at all. A task with no interval is not one
 // (a last-done date would still give it no due date), nor a task with a baseline whose car only lacks a reading (doneBtn).
-const hasBase = s => !!s.lastDone || (s.lastMiles != null && s.lastMiles !== '');
+const hasBase = s => !!s.lastDone || finiteOf(s.lastMiles) != null;
 const noBasis = (s, i = dueInfo(s)) => i.eff == null && (i.needsBaseline || (!hasBase(s) && (!!i.everyMiles || !!Number(s.every))));
 const intervalText = s => { const parts = []; if (s.every && s.unit !== 'miles') { const u = s.unit || 'months'; parts.push(Number(s.every) === 1 ? `every ${u.replace(/s$/, '')}` : `every ${s.every} ${u}`); } const i = dueInfo(s); if (i.everyMiles) parts.push(`${parts.length ? 'or ' : 'every '}${miles(i.everyMiles)} mi`); return parts.join(' ') || 'no interval'; }; // one of a unit reads "every month", not "every 1 months"
 // The Done button for a task row. Whenever a task has a due estimate (by date or by miles, overdue or not) it is Done: one tap for
@@ -2234,7 +2237,7 @@ const doneBtn = (s, cls = 'btn small') => {
 function intervalBar(s, cls = dueText(s)[1]) {
   const i = dueInfo(s); const fr = [];
   if (s.lastDone && s.every && s.unit !== 'miles') { const total = daysBetween(s.lastDone, s.nextDue > s.lastDone && parseDate(s.nextDue) ? s.nextDue : addInterval(s.lastDone, Number(s.every), s.unit || 'months')); if (total > 0) fr.push(-daysUntil(s.lastDone) / total); } // to the next due date, which a skip or snooze may have moved
-  if (i.everyMiles && i.odo && s.lastMiles != null && s.lastMiles !== '') fr.push((i.odo.miles + i.odo.perDay * i.odo.since - Number(s.lastMiles)) / i.everyMiles);
+  if (i.everyMiles && i.odo && finiteOf(s.lastMiles) != null) fr.push((i.odo.miles + i.odo.perDay * i.odo.since - Number(s.lastMiles)) / i.everyMiles);
   if (!fr.length) return '';
   const f = Math.max(0, Math.min(1.15, Math.max(...fr)));
   return `<span class="ibar ${/\bover\b/.test(cls) ? 'over' : /\bdue\b/.test(cls) ? 'soon' : ''}"><i style="width:${Math.min(100, f * 100).toFixed(0)}%"></i></span>`;
@@ -5045,7 +5048,7 @@ function countsField() {
   const say = t => {
     const date = dt && parseDate(dt.value) ? dt.value : null, mi = mt && Number(mt.value) > 0 && $('#editor-fields').classList.contains('car') ? Number(mt.value) : null, f = movesTask(t, date, mi);
     if (f.date || f.mi) return `Saving also marks this task done, counted from this entry’s ${f.date && f.mi ? 'date and mileage' : f.date ? 'date' : 'mileage'}.`;
-    const last = [t.lastDone ? fmtDate(t.lastDone) : '', t.lastMiles != null && t.lastMiles !== '' ? `${miles(t.lastMiles)} mi` : ''].filter(Boolean).join(' at ');
+    const last = [t.lastDone ? fmtDate(t.lastDone) : '', finiteOf(t.lastMiles) != null ? `${miles(t.lastMiles)} mi` : ''].filter(Boolean).join(' at ');
     return last ? `It was last done later (${last}), so saving links this entry to it and leaves its due date as it is.` : 'Saving links this entry to the task; with no date or reading it moves nothing.';
   };
   const note = () => { const t = store.schedule[sel.value]; fieldNote(sel, t ? say(t) : '', 'muted'); };
@@ -5481,7 +5484,7 @@ async function rollSchedule(s, entry, confirmed = false, back = true) { // confi
   if (fwd.date) { next.lastDone = date; next.nextDue = s.every && s.unit !== 'miles' ? addInterval(date, Number(s.every), s.unit || 'months') : null; }
   if (mi != null && sameCar && fwd.mi) next.lastMiles = mi; // a baseline only makes sense on the task's own car
   if (!back && !fwd.date && !(mi != null && sameCar && fwd.mi)) { // older on both counts: the entry is linked (submit) and the task stays put
-    const last = [s.lastDone ? fmtDate(s.lastDone) : '', s.lastMiles != null && s.lastMiles !== '' ? `${miles(s.lastMiles)} mi` : ''].filter(Boolean).join(' at ');
+    const last = [s.lastDone ? fmtDate(s.lastDone) : '', finiteOf(s.lastMiles) != null ? `${miles(s.lastMiles)} mi` : ''].filter(Boolean).join(' at ');
     toast(`Logged “${entry.item}”, linked to “${s.task}”${last ? `, which already counts from later work (${last})` : ''}`); return;
   }
   const was = { task: store.schedule[s.id] || s, car: carId && store.assets[carId], log: entry.id, read: mi != null && { mi, date } }; // for Undo, before anything moves
