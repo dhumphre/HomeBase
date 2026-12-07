@@ -228,6 +228,7 @@ export async function list(c, filters = {}) {
 
 // ---- Car math, shared with the site (app.js mirrors these exactly) ----
 const isYmd = s => /^\d{4}-\d{2}-\d{2}$/.test(String(s || ''));
+const realYmd = s => isYmd(s) && ymd(new Date(`${s}T12:00:00`)) === s; // a real calendar day, not only its shape
 const posMiles = v => { const n = v == null || v === '' ? NaN : Number(v); return Number.isFinite(n) && n > 0 ? n : null; }; // a usable odometer value, else null
 const everyMilesOf = s => Number(s.everyMiles != null && s.everyMiles !== '' ? s.everyMiles : s.unit === 'miles' ? s.every : null) || null; // unit 'miles' is the legacy spelling of everyMiles
 const baseline = s => s.lastMiles == null || s.lastMiles === '' ? NaN : Number(s.lastMiles); // the odometer when the task was last done; NaN when unknown or junk
@@ -337,6 +338,7 @@ export async function addSchedule({ task, asset, every, unit, everyMiles, lastMi
   let u = unit || null, n = positive(every, 'every', u === 'miles' ? 'miles' : u || 'months'), em = positive(everyMiles, 'everyMiles'); const lm = positive(lastMiles, 'lastMiles');
   if (u === 'miles') { em = em ?? n; n = null; u = null; }
   if (n == null && em == null) n = 12;
+  for (const [k, v] of [['lastDone', lastDone], ['nextDue', nextDue]]) if (v && !realYmd(v)) throw new Error(`${k} must be a real date, YYYY-MM-DD, not "${v}".`);
   const a = await findAsset(asset);
   return create('schedule', { task, area: area || (a ? a.area : null) || 'House', asset: a ? a.id : null, every: n, unit: u || 'months', everyMiles: em, lastMiles: lm, nextDue: nextDue || (n && isYmd(lastDone) ? addInterval(lastDone, n, u || 'months') : null), lastDone: lastDone || null, season: season || null, notes: notes || null }); // a last-done date and an interval give the next date, as on the site
 }
