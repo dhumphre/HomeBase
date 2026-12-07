@@ -5794,7 +5794,7 @@ document.addEventListener('input', e => {
 document.addEventListener('change', e => { const s = e.target.closest && e.target.closest('select[data-filter]'); if (s) { (state.filters[s.dataset.filter] ||= {})[s.dataset.key] = s.value; render(); } }); // a filter's select, such as Schedule's asset
 document.addEventListener('change', e => { if (e.target.dataset.action === 'import' && e.target.files[0]) importJSON(e.target.files[0]); });
 document.addEventListener('keydown', e => {
-  if (e.key === 'Enter' && typed.t && e.target.matches && e.target.matches('input[data-filter]')) render(); // a phone's Search key: the results at once
+  if ((e.key === 'Enter' || e.key === 'Tab') && typed.t && e.target.matches && e.target.matches('input[data-filter]')) render(); // Enter, a phone's Search key: the results at once; Tab: the list redrawn while the box still has focus, or the late redraw would drop the control Tab moved to
   if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('label.btn')) { const inp = e.target.querySelector('input[type="file"]'); if (inp) { e.preventDefault(); inp.click(); } }
   if (e.key === 'Enter' && e.target.dataset && e.target.dataset.action === 'home-map') { e.preventDefault(); e.target.click(); }
   if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && e.target.id === 'page-editor') { e.preventDefault(); $('[data-action="save-page"]').click(); }
