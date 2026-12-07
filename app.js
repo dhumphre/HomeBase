@@ -40,7 +40,10 @@ const NUM = new Intl.NumberFormat(); const miles = n => NUM.format(Number(n)); /
 // Feb 29 + 1 year is Feb 28
 const addInterval = (s, n, unit) => { const d = parseDate(s) || parseDate(today()); if (unit === 'weeks') { d.setDate(d.getDate() + 7 * n); return ymd(d); } const day = d.getDate(); d.setDate(1); d.setMonth(d.getMonth() + (unit === 'years' ? 12 * n : n)); d.setDate(Math.min(day, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate())); return ymd(d); };
 const USD = new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD', minimumFractionDigits: 0, maximumFractionDigits: 0 }); // both set: older Safari throws on a maximum under the currency's 2
-const money = n => n == null || n === '' ? '' : USD.format(Number(n));
+const USD_CENTS = new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 });
+// Totals are in whole dollars. exact: one entry's own cost, to the cent when it has cents ($79.99, $186.50, but $245), so it can be
+// checked against the receipt
+const money = (n, exact) => { if (n == null || n === '') return ''; const v = Number(n); return (exact && Math.round(v * 100) % 100 ? USD_CENTS : USD).format(v); };
 const slugify = s => String(s || '').toLowerCase().normalize('NFKD').replace(/[^\w\s-]/g, '').trim().replace(/[\s_]+/g, '-').replace(/-+/g, '-').slice(0, 80) || 'page';
 const dueLabel = s => { const n = daysUntil(s); if (n == null) return ['', 'm']; if (n < 0) return [`${-n}d overdue`, 'm over']; if (n === 0) return ['today', 'm due']; if (n <= 30) return [`in ${n}d`, 'm due']; return [fmtDate(s), 'm']; };
 const by = (k, dir = 1) => (a, b) => ((a[k] ?? '') > (b[k] ?? '') ? 1 : (a[k] ?? '') < (b[k] ?? '') ? -1 : 0) * dir;
@@ -823,7 +826,7 @@ function home() {
         ${todos.length ? `<ul class="rows">${todos.map(todoRow).join('')}</ul>` : `<div class="empty">No open to-dos.</div>`}
       </section>
       <section class="card hc k-log">${hcHead('log', 'Recent work', '<a class="more" href="#/log?" aria-label="All logged work">all</a>')}
-        ${recent.length ? `<ul class="rows wrap">${recent.map(l => `<li>${dateStub(l.date)}<a class="t" href="#/log/${l.id}">${esc(l.item)}<span class="sub">${esc(assetName(l.asset) || l.area || '')}${l.cost ? ' · ' + money(l.cost) : ''}</span></a></li>`).join('')}</ul>` : `<div class="empty">No work logged yet.</div>`}
+        ${recent.length ? `<ul class="rows wrap">${recent.map(l => `<li>${dateStub(l.date)}<a class="t" href="#/log/${l.id}">${esc(l.item)}<span class="sub">${esc(assetName(l.asset) || l.area || '')}${l.cost ? ' · ' + money(l.cost, true) : ''}</span></a></li>`).join('')}</ul>` : `<div class="empty">No work logged yet.</div>`}
       </section>
       <section class="card hc k-projects">${hcHead('projects', 'Projects', '<a class="more" href="#/projects" aria-label="All projects">all</a>')}
         ${projects.length ? `<ul class="rows">${projects.map(p => `<li><a class="t" href="#/projects/${p.id}">${esc(p.name)}<span class="sub">${esc(p.summary || '')}</span></a>${chip(p.status)}${p.liveUrl ? `<a class="m" href="${esc(p.liveUrl)}" target="_blank" rel="noopener">open ↗</a>` : ''}</li>`).join('')}</ul>` : `<div class="empty">No live projects.</div>`}
@@ -936,7 +939,7 @@ function logTable(groups, yrNote, odo) {
   const cols = odo ? 6 : 5;
   return `<div class="card table-wrap"><table class="table log-table"><thead><tr><th>Date</th><th>What</th>${odo ? '<th class="num">Odometer</th>' : ''}<th>Asset</th><th>By</th><th class="num">Cost</th></tr></thead>
     ${groups.map(g => `<tbody><tr class="log-yr"><th colspan="${cols}" scope="rowgroup">${g.y || 'Undated'} <span class="n">${yrNote(g)}</span></th></tr>
-      ${g.rows.map(r => { const note = plainText(r.notes), mi = logMi(r); return `<tr data-row-href="#/log/${r.id}"><td class="num">${logDay(r)}</td><td class="what"><a href="#/log/${r.id}">${esc(r.item)}</a>${note ? `<div class="note">${esc(note)}</div>` : ''}</td>${odo ? `<td class="num">${mi != null ? `${miles(mi)} mi` : ''}</td>` : ''}<td class="asset"${assetName(r.asset) ? ` title="${esc(assetName(r.asset))}"` : ''}>${assetLink(r.asset) || chip(r.area)}</td><td class="by">${esc(r.doneBy || '')}</td><td class="num">${money(r.cost)}</td></tr>`; }).join('')}</tbody>`).join('')}
+      ${g.rows.map(r => { const note = plainText(r.notes), mi = logMi(r); return `<tr data-row-href="#/log/${r.id}"><td class="num">${logDay(r)}</td><td class="what"><a href="#/log/${r.id}">${esc(r.item)}</a>${note ? `<div class="note">${esc(note)}</div>` : ''}</td>${odo ? `<td class="num">${mi != null ? `${miles(mi)} mi` : ''}</td>` : ''}<td class="asset"${assetName(r.asset) ? ` title="${esc(assetName(r.asset))}"` : ''}>${assetLink(r.asset) || chip(r.area)}</td><td class="by">${esc(r.doneBy || '')}</td><td class="num">${money(r.cost, true)}</td></tr>`; }).join('')}</tbody>`).join('')}
   </table></div>`;
 }
 // A stacked row for a phone: the title (the link), then date, mileage, asset and who on one wrapping line, then the notes; cost at
@@ -944,7 +947,7 @@ function logTable(groups, yrNote, odo) {
 function logItem(r, shown = '') {
   const note = plainText(r.notes), mi = logMi(r);
   const meta = [`<span class="m">${logDay(r)}</span>`, mi != null && `<span class="m">${miles(mi)} mi</span>`, esc(shown && r.asset === shown ? '' : assetName(r.asset) || r.area || ''), esc(r.doneBy || '')].filter(Boolean).join(' · '); // date and miles in mono, names in the body face (narrower)
-  return `<li data-row-href="#/log/${r.id}"><div class="t"><a href="#/log/${r.id}">${esc(r.item)}</a><span class="sub">${meta}</span>${note ? `<span class="note">${esc(note)}</span>` : ''}</div>${r.cost ? `<span class="m">${money(r.cost)}</span>` : ''}</li>`;
+  return `<li data-row-href="#/log/${r.id}"><div class="t"><a href="#/log/${r.id}">${esc(r.item)}</a><span class="sub">${meta}</span>${note ? `<span class="note">${esc(note)}</span>` : ''}</div>${logCost(r) != null ? `<span class="m">${money(r.cost, true)}</span>` : ''}</li>`; // a $0 cost shows, as in the table
 }
 // A log row opens its entry wherever it is clicked. The title stays the link that the keyboard, a middle click and Ctrl+click use;
 // a click on another link (the asset) goes there, and one that ends a text selection is left alone so the notes can be copied.
@@ -1452,7 +1455,7 @@ function assetDetail(id) {
   const todosHtml = open.length ? `<div class="section"><h2>Open to-dos</h2><div class="card"><ul class="rows">${open.map(todoRow).join('')}</ul></div></div>` : '';
   const historyHtml = `<details class="section svc" ${svcOpen() ? 'open' : ''}><summary><h2>${pet ? 'Vet history' : 'Service history'} <span class="more" id="svc-count">${history.length}</span></h2></summary>
           ${car && history.length > 1 ? `<input type="search" class="svc-search" data-svc-filter="${id}" placeholder="Search: oil, tires, 2024, >90k" value="${esc((state.filters.svc || {})[id] || '')}" aria-label="Search service history">` : ''}
-          <div class="card">${history.length ? `<ul class="rows" id="svc-rows">${history.map(l => `<li data-q="${esc(svcText(l))}" data-cost="${Number(l.cost) || 0}" data-mi="${esc(l.mileage ?? '')}"><a class="t" href="#/log/${l.id}">${esc(l.item)}<span class="sub">${[onPart(l) ? assetName(l.asset) : '', l.doneBy || '', l.mileage ? `${miles(l.mileage)} mi` : ''].filter(Boolean).map(esc).join(' · ')}</span></a><span class="m">${money(l.cost)}</span><span class="m">${fmtDate(l.date)}</span></li>`).join('')}</ul><div class="empty" id="svc-none" hidden>No service matches that.</div>` : `<div class="empty">${pet ? 'No visits logged yet. Each visit can carry its own notes, cost and files.' : 'No work logged for this yet.'}</div>`}</div></details>`;
+          <div class="card">${history.length ? `<ul class="rows" id="svc-rows">${history.map(l => `<li data-q="${esc(svcText(l))}" data-cost="${Number(l.cost) || 0}" data-mi="${esc(l.mileage ?? '')}"><a class="t" href="#/log/${l.id}">${esc(l.item)}<span class="sub">${[onPart(l) ? assetName(l.asset) : '', l.doneBy || '', l.mileage ? `${miles(l.mileage)} mi` : ''].filter(Boolean).map(esc).join(' · ')}</span></a><span class="m">${money(l.cost, true)}</span><span class="m">${fmtDate(l.date)}</span></li>`).join('')}</ul><div class="empty" id="svc-none" hidden>No service matches that.</div>` : `<div class="empty">${pet ? 'No visits logged yet. Each visit can carry its own notes, cost and files.' : 'No work logged for this yet.'}</div>`}</div></details>`;
   // A car's notes are mostly links to manuals, read once in a while: they go last, under a heading. Anything else keeps its notes on top.
   const notesHtml = !a.notes ? '' : car ? `<div class="section"><h2>Notes</h2><div class="page-body prose">${md(a.notes)}</div></div>` : `<div class="page-body prose">${md(a.notes)}</div>`;
   // What is installed in it, one row each with its status dot (the worst of the part and anything inside it), linking to the part.
@@ -1810,7 +1813,7 @@ function detail(coll, id) {
   const title = d[s.title];
   const rows = s.fields.filter(f => f.k !== s.title && f.t !== 'md' && d[f.k] !== undefined && d[f.k] !== '' && d[f.k] !== null && !(f.t === 'tags' && !gameList(d, f.k).length)).map(f => {
     let v = d[f.k];
-    if (f.show) v = f.show(v); else if (f.t === 'tags') v = `<span class="chips">${gameList(d, f.k).map(x => `<span class="chip">${esc(x)}</span>`).join(' ')}</span>`; else if (f.t === 'asset') v = assetLink(v) || '<span class="m">deleted asset</span>'; else if (f.t === 'date') v = fmtDate(v); else if (f.k === 'cost') v = money(v); else if (['mileage', 'everyMiles', 'lastMiles'].includes(f.k)) v = miles(v) + ' mi'; else if (f.t === 'select') v = chip(v); else v = esc(v);
+    if (f.show) v = f.show(v); else if (f.t === 'tags') v = `<span class="chips">${gameList(d, f.k).map(x => `<span class="chip">${esc(x)}</span>`).join(' ')}</span>`; else if (f.t === 'asset') v = assetLink(v) || '<span class="m">deleted asset</span>'; else if (f.t === 'date') v = fmtDate(v); else if (f.k === 'cost') v = money(v, true); else if (['mileage', 'everyMiles', 'lastMiles'].includes(f.k)) v = miles(v) + ' mi'; else if (f.t === 'select') v = chip(v); else v = esc(v);
     return [f.l, v];
   });
   if (coll === 'schedule') { // Every, Unit and Or every (miles) read as one line, as the Schedule row says it ("every month or 6,000 mi")
@@ -5833,7 +5836,7 @@ function finderSearch() {
     };
     other('todos', 'To-dos', '☐', 'name', x => [x.status, assetName(x.asset), x.due && `due ${fmtDate(x.due)}`].filter(Boolean).join(' · '), x => [x.notes, x.area]);
     other('schedule', 'Schedule', '↻', 'task', x => [assetName(x.asset), intervalText(x), x.nextDue && `next ${fmtDate(x.nextDue)}`].filter(Boolean).join(' · '), x => [x.notes, x.area]);
-    other('log', 'Log', '✓', 'item', x => [fmtDate(x.date), assetName(x.asset), x.cost ? money(x.cost) : ''].filter(Boolean).join(' · '), x => [x.notes, x.area, x.doneBy]);
+    other('log', 'Log', '✓', 'item', x => [fmtDate(x.date), assetName(x.asset), x.cost ? money(x.cost, true) : ''].filter(Boolean).join(' · '), x => [x.notes, x.area, x.doneBy]);
     if (!scope) {
       other('meds', 'Medications', '💊', 'name', x => [assetName(x.asset), x.dose, x.freq].filter(Boolean).join(' · '), x => [x.reason, x.by, x.notes]);
       other('spices', 'Spices', '🧂', 'name', x => [spiceLabel(x)[0], x.where].filter(Boolean).join(' · '), x => [x.category, x.where, x.notes]);
