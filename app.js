@@ -2091,7 +2091,21 @@ function resolvePlaced(floorId) {
     }
     for (; i < queue.length; i++) { const r = pieces[0]; out.push({ a: queue[i].a, shape: queue[i].shape, x: Math.round(r.x + r.w / 2 + (i % 3) * 6), y: Math.round(r.y + r.h / 2 + (i % 3) * 6), auto: true, crowded: true }); }
   }
+  if (out.some(p => p.shape.wall && p.x != null)) { const walls = wallPieces(rooms.filter(r => r.kind !== 'outdoor'), []); for (const p of out) if (p.shape.wall && p.x != null) hangOnWall(p, walls); }
   return out;
+}
+// A TV whose type says it hangs on the wall goes flat against the wall behind it, when one stands within a foot or so of its back
+// (or a little into it), and is drawn hung there (shape.mount: that wall's height and thickness; objectFaces). With none, it stands.
+function hangOnWall(p, walls) {
+  const { w, d, facing } = p.shape, ns = facing === 's' || facing === 'n', sgn = facing === 's' || facing === 'e' ? 1 : -1, back = ns ? p.y - sgn * d / 2 : p.x - sgn * w / 2; let best = null;
+  for (const q of walls) {
+    if (q.horiz !== ns) continue; const along = ns ? p.x : p.y, ends = ns ? [q.x0, q.x1] : [q.y0, q.y1]; if (along < Math.min(...ends) || along > Math.max(...ends)) continue;
+    const face = (ns ? q.y0 : q.x0) + sgn * q.t / 2, gap = (back - face) * sgn; // how far its back stands out from the wall's face
+    if (gap >= -q.t && gap <= 14 && (!best || Math.abs(gap) < Math.abs(best.gap))) best = { q, face, gap };
+  }
+  if (!best) return;
+  if (ns) p.y = best.face + sgn * d / 2; else p.x = best.face + sgn * w / 2;
+  p.shape = { ...p.shape, mount: { h: best.q.h, t: best.q.t } };
 }
 const WORST = ['over', 'soon', 'todo', 'ok', 'none'];
 // Per room: how many components and the worst status among them, for the badge under the room name.
@@ -2389,7 +2403,7 @@ function assetShape(a, room = null) {
   // A size set on the component itself (map.w across, map.d deep, as it faces, map.h tall, in map units) wins over its kind's: a long
   // shelf, a wide bench, a low cubby unit
   const own = k => { const v = a.map ? Number(a.map[k]) : NaN; return v > 0 ? Math.round(v) : null; }; const sw = own('w') ?? ft(sh.w), sd = own('d') ?? ft(sh.d);
-  return { ...sh, w: across ? sd : sw, d: across ? sw : sd, h: own('h') ?? ft(sh.h), facing, icon: assetIcon(a), left: sh.kind === 'sectional' && /\bleft\b|\blaf\b/i.test(t) };
+  return { ...sh, w: across ? sd : sw, d: across ? sw : sd, h: own('h') ?? ft(sh.h), facing, icon: assetIcon(a), left: sh.kind === 'sectional' && /\bleft\b|\blaf\b/i.test(t), wall: sh.kind === 'tv' && /\bwall[- ]?(mount|hung)|\bon the wall\b/i.test(t) };
 }
 // What a component keeps of its map record when it moves: the way it faces and any size set on it
 const keepOnMove = m => m ? Object.fromEntries(['facing', 'w', 'd', 'h'].filter(k => m[k] != null && m[k] !== '').map(k => [k, m[k]])) : {};
@@ -4411,6 +4425,10 @@ function isoOrder(boxes, facing) {
   while (W.length) { let i = W.findIndex(A => !W.some(B => B !== A && before(B, A))); if (i < 0) i = W.reduce((m, A, j) => mid(A) < mid(W[m]) ? j : m, 0); out.push(W.splice(i, 1)[0].b); }
   return out;
 }
+// A TV's screen in its own frame: the front face's v and how high the screen runs. One hung on a wall (shape.mount) is thin and flush
+// with it, up off the floor with its foot just over where the inside walls are cut; one on its stand is deeper and stands low.
+const TV_UP = ISO_L + 3;
+const tvScreen = s => { const d = s.facing === 'e' || s.facing === 'w' ? s.w : s.d; return s.mount ? { v: -d / 2 + d * 0.45, z0: TV_UP, z1: TV_UP + s.h - ft(0.25) } : { v: -d / 2 + d * 0.7, z0: ft(0.25), z1: s.h }; };
 // Appliances and furniture: the front (controls, door, screen) is at +v.
 function objectFaces(shape, hasTv) {
   const { kind, h } = shape; const across = shape.facing === 'e' || shape.facing === 'w'; const w = across ? shape.d : shape.w, d = across ? shape.w : shape.d;
@@ -4422,7 +4440,12 @@ function objectFaces(shape, hasTv) {
   else if (kind === 'shelf') { faceBox(faces, u0, v0, u1, v1, 0, h, 'cabinet'); for (const k of [0.2, 0.4, 0.6, 0.8]) faces.push({ cls: 'seam', n: [0, 1, 0], pts: [[u0, v1 + 0.5, h * k - 0.4], [u1, v1 + 0.5, h * k - 0.4], [u1, v1 + 0.5, h * k + 0.4], [u0, v1 + 0.5, h * k + 0.4]] }); }
   else if (kind === 'range') { faceBox(faces, u0, v0, u1, v1, 0, h, 'appliance'); for (const [du, dv] of [[-0.22, -0.22], [0.22, -0.22], [-0.22, 0.22], [0.22, 0.22]]) faceRing(faces, du * w, dv * d, w * 0.13, h + 0.5, 'burner'); }
   else if (kind === 'fan') { faceBox(faces, u0, v0, u1, v1, 0, h, 'appliance'); faceRing(faces, 0, 0, w * 0.36, h + 0.5, 'burner'); }
-  else if (kind === 'tv') { faceBox(faces, -w * 0.18, v0, w * 0.18, v1, 0, ft(0.25), 'strip'); faceBox(faces, u0, v0, u1, v0 + d * 0.7, ft(0.25), h, 'screen'); }
+  else if (kind === 'tv') {
+    const sc = tvScreen(shape), m = shape.mount;
+    if (!m) faceBox(faces, -w * 0.18, v0, w * 0.18, v1, 0, ft(0.25), 'strip'); // its stand
+    else if (m.h < sc.z1 + 4) faceBox(faces, u0 - 4, v0 - m.t, u1 + 4, v0, m.h, sc.z1 + 4, 'panel'); // the wall it hangs on, where the drawing cuts that wall lower than the TV
+    faceBox(faces, u0, v0, u1, sc.v, sc.z0, sc.z1, 'screen');
+  }
   else if (kind === 'console') {
     faceBox(faces, u0, v0, u1, v1, 0, h, 'cabinet');
     for (const du of [-w / 6, w / 6]) faces.push({ cls: 'seam', n: [0, 1, 0], pts: [[du - 0.4, v1 + 0.5, ft(0.2)], [du + 0.4, v1 + 0.5, ft(0.2)], [du + 0.4, v1 + 0.5, h - ft(0.2)], [du - 0.4, v1 + 0.5, h - ft(0.2)]] });
@@ -4445,8 +4468,8 @@ function baseZOf(p) { const r = p.a.map.room ? mapData().rooms.find(x => x.floor
 // The pins' layer keeps them one size on screen: --pscale is the drawing units per screen pixel with the viewBox at v. The camera
 // sets it at each frame it moves, and a resize of the drawing sets it again (bindCamera).
 const pinScale = (svg, v = vbOf(svg), box = svg.getBoundingClientRect()) => { const g = svg.querySelector('.thing-pins'); if (g) g.style.setProperty('--pscale', (1 / (Math.min(box.width / v.w, box.height / v.h) || 1)).toFixed(3)); };
-// How high a thing's model stands: its own height, and a docked TV on a console.
-const thingTop = p => p.shape.h + (p.shape.kind === 'console' && parts(p.a.id).some(c => assetShape(c).kind === 'tv') ? ft(3.2) : 0);
+// How high a thing's model stands: its own height, and a docked TV on a console; a TV hung on a wall, the top of the wall behind it.
+const thingTop = p => p.shape.mount ? tvScreen(p.shape).z1 + 4 : p.shape.h + (p.shape.kind === 'console' && parts(p.a.id).some(c => assetShape(c).kind === 'tv') ? ft(3.2) : 0);
 // A pin with its point at (X, Y), over a thing, on the layer of pins over everything else (.thing-pins): shown only while the thing
 // is picked or its row in the list is pointed at, the same size on screen at any zoom (pinScale), and never in the pointer's way
 // (styles.css). It carries the thing's id, so light() lights it with the thing.
@@ -4628,14 +4651,14 @@ function artFlip() {
 function isoObject({ a, x, y, auto, n, shape, z0 = 0 }, ed = null) {
   const st = assetStatusDeep(a.id); const { kind, w, d, h } = shape;
   const x0 = x - w / 2, x1 = x + w / 2, y0 = y - d / 2, y1 = y + d / 2;
-  const hasTv = kind === 'console' && st.parts.some(c => assetShape(c).kind === 'tv'); const top = h + (hasTv ? ft(3.2) : 0);
+  const hasTv = kind === 'console' && st.parts.some(c => assetShape(c).kind === 'tv'); const top = shape.mount ? tvScreen(shape).z1 + 4 : h + (hasTv ? ft(3.2) : 0);
   let parts = '';
   if (kind === 'cyl') { // a tank: a 14-sided prism, each side shaded by where it faces
     const N = 14, r = w / 2; let side = ''; const cap = [];
     for (let i = 0; i < N; i++) { const t0 = i / N * 2 * Math.PI, t1 = (i + 1) / N * 2 * Math.PI; const nx = Math.cos((t0 + t1) / 2), ny = Math.sin((t0 + t1) / 2); cap.push(isoP(x + r * Math.cos(t0), y + r * Math.sin(t0), z0 + h)); if (nx + ny > 0) { const p0 = [x + r * Math.cos(t0), y + r * Math.sin(t0)], p1 = [x + r * Math.cos(t1), y + r * Math.sin(t1)]; side += `<polygon style="fill:color-mix(in srgb, var(--model-x) ${Math.round((nx + 1) * 50)}%, var(--model-y))" points="${isoPts([isoP(p0[0], p0[1], z0), isoP(p1[0], p1[1], z0), isoP(p1[0], p1[1], z0 + h), isoP(p0[0], p0[1], z0 + h)])}"/>`; } }
     parts = `<g class="tank">${side}<polygon class="ft" points="${isoPts(cap)}"/></g>`;
   } else parts = renderFaces(objectFaces(shape, hasTv), x, y, z0, shape.facing);
-  if (kind === 'tv' && frameTv(a)) { const across = shape.facing === 'e' || shape.facing === 'w', fw = across ? d : w, fd = across ? w : d; parts += tvArt(a, x, y, z0, shape.facing, fw / 2, fd * 0.2, ft(0.25), h); } // the screen's face, as objectFaces has it
+  if (kind === 'tv' && frameTv(a)) { const across = shape.facing === 'e' || shape.facing === 'w', fw = across ? d : w, sc = tvScreen(shape); parts += tvArt(a, x, y, z0, shape.facing, fw / 2, sc.v, sc.z0, sc.z1); } // the screen's face, as objectFaces has it
   else if (hasTv) { const tv = st.parts.find(c => assetShape(c).kind === 'tv'); if (frameTv(tv)) { const tw = Math.min((shape.facing === 'e' || shape.facing === 'w' ? d : w) * 0.9, ft(4.8)); parts += tvArt(tv, x, y, z0, shape.facing, tw / 2, ft(0.2), h + ft(0.25), h + ft(0.25) + ft(2.9)); } } // a Frame on a console
   if (kind === 'box' || kind === 'bin') { const size = Math.max(11, Math.min(30, Math.min(w, d) * 0.6)); const G = isoP(x, y, z0 + h); parts += `<text class="glyph" x="${f1(G.X)}" y="${f1(G.Y + size * 0.36)}" text-anchor="middle" font-size="${size}">${shape.icon}</text>`; }
   if (ed) parts += `<polyline class="front" points="${isoPts(frontChevron(x, y, w, d, shape.facing).map(([u, v]) => isoP(u, v, z0 + top + 1)))}"/>`; // editing: which way it faces, on its top

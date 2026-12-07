@@ -1186,6 +1186,8 @@ select.mini { font: 500 12px var(--body); padding: 4px 6px; border-radius: 8px; 
 .obj .burner.ft { fill: #2a3c55; }
 .obj .seam.fx, .obj .seam.fy { fill: #7d93ae; }
 .obj .screen.fy { fill: #16243a; } .obj .screen.fx { fill: #2b3b55; } .obj .screen.ft { fill: #3a4d6a; }
+/* The piece of wall a hung TV is on (objectFaces), where the drawing cuts that wall lower: coloured as the wall, and the pointer goes through it */
+.obj .panel.ft { fill: #dfe7f0; } .obj .panel { pointer-events: none; }
 /* A Frame TV's picture (tvArt): the next one fades in over the last, under a faint sheen of glass. It takes no pointer: the TV does */
 .tv-art { pointer-events: none; } .tv-art .art-glass { fill: #fff; fill-opacity: .07; }
 .tv-art .art-pic.fresh { animation: art-in 1.4s ease-out; }
