@@ -4780,7 +4780,7 @@ function setCam(svg, wrap, cam, animate = true) {
   fitLabels(svg, wrap, ppu);
   wrap.querySelector('.map-reset').hidden = !cam || (pad > 0 && cam.w >= base.w - 0.5); roomHud(svg); // at 1x beside a floating card the floor is only slid over for the card: no more floor to show. The title's room goes with the pin dropped above (focusRoom pins it again)
   const apply = v => { svg.setAttribute('viewBox', `${v.x.toFixed(1)} ${v.y.toFixed(1)} ${v.w.toFixed(1)} ${v.h.toFixed(1)}`); pinScale(svg, v, box); };
-  if (!animate || matchMedia('(prefers-reduced-motion: reduce)').matches) { apply(target); return; }
+  if (!animate || matchMedia('(prefers-reduced-motion: reduce)').matches) { cancelAnimationFrame(mapState.anim); apply(target); return; } // a slide still running would carry on over this camera
   const t0 = performance.now(); cancelAnimationFrame(mapState.anim);
   const step = now => { const t = Math.min(1, (now - t0) / 240), e = 1 - Math.pow(1 - t, 3); apply({ x: from.x + (target.x - from.x) * e, y: from.y + (target.y - from.y) * e, w: from.w + (target.w - from.w) * e, h: from.h + (target.h - from.h) * e }); if (t < 1) mapState.anim = requestAnimationFrame(step); };
   mapState.anim = requestAnimationFrame(step);
@@ -5058,7 +5058,7 @@ document.addEventListener('click', async e => {
   else if (a === 'map-tool') { const v = el.dataset.value; mapState.tool = v === 'select' || mapState.tool === v ? null : v; mapState.placing = null; if (mapState.tool) mapState.selected = mapState.thing = null; render(); } // the active tool again is Select; another tool puts the room card away; focus stays on the tool (refocusTool)
   else if (a === 'map-view') { // zoomed in, the other view frames the same room, or the picked thing if it is on screen
     const svg = $('#map-svg'), pin = svg && svg.querySelector('[data-focus].pin'), sel = store.assets[mapState.sel], mk = sel && svg && svg.querySelector(`.marker[data-asset="${CSS.escape((hostOf(sel) || sel).id)}"]`);
-    if (mapState.mode === 'view' && mapState.cam) {
+    if (mapState.mode === 'view' && mapState.cam && mapState.cam.w < mapState.base.w - 0.5) { // only a real zoom: the 1x slide beside a floating card is still the whole floor
       if (pin) mapState.focus = pin.dataset.focus; // a pinned name means the camera is exactly that room's frame (setCam drops the pin on any other move)
       else if (mk) { const r = mk.getBoundingClientRect(), w = svg.parentElement.getBoundingClientRect(); if (r.right > w.left && r.left < w.right && r.bottom > w.top && r.top < w.bottom) mapState.focusAsset = sel.id; }
     }
