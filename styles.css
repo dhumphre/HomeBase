@@ -1164,7 +1164,7 @@ select.mini { font: 500 12px var(--body); padding: 4px 6px; border-radius: 8px; 
 .marker .foot-ring { fill: none; pointer-events: none; } .marker.lit .foot-ring { stroke: #fff; stroke-width: 2.5; } /* picked, or its row pointed at in the list: a white ring round it */
 /* and a pin over it (thingPin), its dot in the thing's status colour; hidden on every other thing, so nothing stands over the drawing */
 .thing-pin { display: none; pointer-events: none; }
-.thing-pin.lit, .marker.lit .thing-pin { display: inline; }
+.thing-pin.lit { display: inline; }
 .thing-pin .pin-in { transform-box: view-box; transform-origin: 0 0; transform: scale(var(--pscale, 1)); }
 .thing-pin path { fill: #fff; stroke: #0b1a2e; stroke-width: 1.5; stroke-linejoin: round; }
 .thing-pin circle { fill: var(--bp-none); } .thing-pin.ok circle { fill: var(--bp-ok); } .thing-pin.soon circle { fill: var(--bp-soon); } .thing-pin.over circle { fill: var(--bp-over); } .thing-pin.todo circle { fill: var(--bp-todo); }
