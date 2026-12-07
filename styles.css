@@ -796,6 +796,7 @@ a.tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .box .ft { fill: var(--model-top); } .box .fx { fill: var(--model-x); } .box .fy { fill: var(--model-y); }
 .wall.int .ft { fill: #dfe7f0; }
 .wall.see, .wall.see-cat { --fade: .32; } /* standing in front of a component it would hide (seeThrough), or a cat going by (catRun) */
+.map-wrap:not(.edit) :is(.wall.see, .wall.see-cat) { pointer-events: none; } /* and the pointer goes through it, to point at or tap what it would hide */
 .wall { opacity: var(--fade); transition: --fade .3s; }
 /* the outer faces of the front walls, lit as the sun (or moon) falls on them: the drawing sets the colours by the time */
 .wall.ext.out-y .fy { fill: var(--out-y, var(--model-y)); } .wall.ext.out-x .fx { fill: var(--out-x, var(--model-x)); }
@@ -1119,6 +1120,7 @@ select.mini { font: 500 12px var(--body); padding: 4px 6px; border-radius: 8px; 
 .obj .pad { fill: var(--bp-none); fill-opacity: .12; stroke: var(--bp-none); stroke-width: 1.5; stroke-dasharray: 5 3; }
 .obj.ok .pad { fill: var(--bp-ok); stroke: var(--bp-ok); } .obj.soon .pad { fill: var(--bp-soon); stroke: var(--bp-soon); } .obj.over .pad { fill: var(--bp-over); stroke: var(--bp-over); animation: padpulse 1.6s ease-in-out infinite; } .obj.todo .pad { fill: var(--bp-todo); stroke: var(--bp-todo); }
 .obj:hover .pad, .obj.lit .pad, .obj.hov .pad { stroke-width: 3; fill-opacity: .32; stroke-dasharray: none; }
+.obj.lit .pad { fill: #fff; stroke: #fff; fill-opacity: .3; stroke-width: 3.5; } /* picked, or its row pointed at in the list: white under it, whatever its status */
 @keyframes padpulse { 50% { fill-opacity: .4; } }
 /* a car in its paint (--paint on the marker, from the asset's Color; without one, the model's own grey-blue): lit from above, the
    side toward the light a shade down, the other in shadow; a hairline of darker paint keeps a white car's panels apart */
@@ -1159,6 +1161,13 @@ select.mini { font: 500 12px var(--body); padding: 4px 6px; border-radius: 8px; 
 .marker .foot { fill: #fff; fill-opacity: .92; stroke: var(--bp-none); stroke-width: 2.5; }
 .marker.ok .foot { stroke: var(--bp-ok); } .marker.soon .foot { stroke: var(--bp-soon); } .marker.over .foot { stroke: var(--bp-over); } .marker.todo .foot { stroke: var(--bp-todo); }
 .marker:hover .foot, .marker.lit .foot { stroke-width: 4; }
+.marker .foot-ring { fill: none; pointer-events: none; } .marker.lit .foot-ring { stroke: #fff; stroke-width: 2.5; } /* picked, or its row pointed at in the list: a white ring round it */
+/* and a pin over it (thingPin), its dot in the thing's status colour; hidden on every other thing, so nothing stands over the drawing */
+.thing-pin { display: none; pointer-events: none; }
+.thing-pin.lit, .marker.lit .thing-pin { display: inline; }
+.thing-pin .pin-in { transform-box: view-box; transform-origin: 0 0; transform: scale(var(--pscale, 1)); }
+.thing-pin path { fill: #fff; stroke: #0b1a2e; stroke-width: 1.5; stroke-linejoin: round; }
+.thing-pin circle { fill: var(--bp-none); } .thing-pin.ok circle { fill: var(--bp-ok); } .thing-pin.soon circle { fill: var(--bp-soon); } .thing-pin.over circle { fill: var(--bp-over); } .thing-pin.todo circle { fill: var(--bp-todo); }
 .room .floor.outdoor { fill: rgba(255,255,255,.07); stroke: rgba(255,255,255,.4); stroke-width: 1.2; stroke-dasharray: 6 4; }
 .map-wrap.iso .room .floor.outdoor { stroke-dasharray: none; stroke: rgba(255,255,255,.3); }
 .room .wall.curb { stroke: rgba(255,255,255,.45); stroke-width: 2; stroke-dasharray: 6 4; }
