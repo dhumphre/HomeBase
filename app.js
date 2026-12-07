@@ -4921,6 +4921,7 @@ function bindCamera(svg, wrap) {
   });
   svg.addEventListener('pointermove', e => {
     if (!pointers.has(e.pointerId)) return;
+    if (!e.buttons) { end(e); return; } // let go off the drawing, so its pointerup never came here: forget the press, or a plain hover would pan and hold every redraw
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
     const grab = () => { for (const id of pointers.keys()) try { svg.setPointerCapture(id); } catch {} mapState.gesture = svg; }; // captured, so its pointerup comes here: redraws wait for it (render)
     if (pinch && pointers.size === 2) { const [a, b] = [...pointers.values()]; const d = Math.hypot(a.x - b.x, a.y - b.y); if (d > 0 && pinch.d > 0) zoomAt((a.x + b.x) / 2, (a.y + b.y) / 2, d / pinch.d); pinch.d = d; if (!mapState.panned) grab(); mapState.panned = true; return; }
