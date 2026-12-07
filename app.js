@@ -2575,7 +2575,7 @@ function map() {
     <div class="map-layout ${edit ? '' : 'railed'}">
       <div class="map-wrap ${edit ? 'edit' : ''} ${placingAsset || mapState.tool === 'door' || mapState.tool === 'wide' || mapState.tool === 'window' ? 'placing' : ''} ${iso ? 'iso' : 'plan'} ${labels ? 'labels' : ''}"${iso && !edit ? ` style="${skyAt(Date.now(), m.north).sheet}"` : ''}>
         ${edit ? editTools(placingAsset, thingP && thingP.a) : ''}
-        ${iso ? isoSvg(rooms, doors, placed, m.bg[floor.id], summary, edit ? { edit: { sel: sel && sel.id, thing: thingP && thingP.a.id } } : {}) : planSvg}
+        ${iso ? isoSvg(rooms, doors, placed, m.bg[floor.id], summary, edit ? { edit: { sel: sel && sel.id, thing: thingP && thingP.a.id } } : { under: below < 110 }) : planSvg}
         <div class="map-tip" id="map-tip" hidden></div>
         ${rail ? '' : cardEl}${sel ? roomCard(sel, groups.get(roomKey(sel)) || [sel]) : thingP ? thingCard(thingP) : ''}
         <button type="button" class="btn small map-reset" data-action="map-reset" hidden>Whole floor</button>
@@ -2948,7 +2948,8 @@ function isoSvg(rooms, doors, placed, bgData, summary = new Map(), opts = {}) {
   const handles = ed ? rooms.filter(r => r.id === ed.sel).map(r => { const c = isoP(r.x + r.w, r.y + r.h, r.kind === 'outdoor' ? -SLAB : 0); return `<g class="rhandle" data-handle="${r.id}" data-at="${f1(c.X)},${f1(c.Y)}" transform="translate(${f1(c.X)},${f1(c.Y)})"><circle class="handle" r="${matchMedia('(hover: none)').matches ? 10 : 6}"/></g>`; }).join('')
     + (() => { const p = ed.thing && placed.find(q => q.a.id === ed.thing); if (!p) return ''; const c = isoP(p.x + p.shape.w / 2 + 4, p.y + p.shape.d / 2 + 4, p.z0); return turnHandle(p.a.id, c.X, c.Y, 0, 22); })() : '';
   const plane = 'matrix(0.866,0.5,-0.866,0.5,0,0)';
-  return `<svg id="${svgId}"${sky ? ` style="${sky.vars}"` : ''} viewBox="${minX.toFixed(0)} ${minY.toFixed(0)} ${(maxX - minX).toFixed(0)} ${(maxY - minY).toFixed(0)}" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  // under: the title block stands under the drawing (below the rail width), so the model sits at the bottom of a taller box, as Plan does
+  return `<svg id="${svgId}"${sky ? ` style="${sky.vars}"` : ''}${opts.under ? ' preserveAspectRatio="xMidYMax meet"' : ''} viewBox="${minX.toFixed(0)} ${minY.toFixed(0)} ${(maxX - minX).toFixed(0)} ${(maxY - minY).toFixed(0)}" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
       <defs>
         <pattern id="grid${sfx}" width="${SNAP * 5}" height="${SNAP * 5}" patternUnits="userSpaceOnUse"><path d="M ${SNAP * 5} 0 L 0 0 0 ${SNAP * 5}" class="gridline"/></pattern>
         <pattern id="grid2${sfx}" width="${SNAP * 10}" height="${SNAP * 10}" patternUnits="userSpaceOnUse"><path d="M ${SNAP * 10} 0 L 0 0 0 ${SNAP * 10}" class="gridline major"/></pattern>
