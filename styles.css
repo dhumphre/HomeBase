@@ -204,6 +204,7 @@ h1, h2, h3 { font-family: var(--display); font-weight: 600; letter-spacing: -.01
 .card > header h2 { font-size: 15px; font-weight: 600; }
 .card > header .more { margin-left: auto; font-family: var(--mono); font-size: 12px; }
 .card .empty { padding: 18px 16px; color: var(--ink-3); font-size: 13.5px; }
+.no-notes { margin: 0 0 16px; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; color: var(--ink-3); font-size: 13.5px; } /* a record's page with no notes: one quiet line, and a way to add them */
 /* Home's cards (.hc): a line icon on a tinted badge and a faint wash of the same hue across the header, one hue per card, so
    each is told apart at a glance. --k is the hue's ink, --k-soft its tint. Due soon is red, amber or moss by what it holds. */
 .card.hc { --k: var(--ink-2); --k-soft: var(--surface-2); }

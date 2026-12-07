@@ -1523,7 +1523,7 @@ function meds(id) {
   const { cur, past } = medLists(list('meds'));
   const card = (label, rows) => rows.length ? `<section class="card"><header><h2>${label} <span class="n">${rows.length}</span></h2></header><ul class="rows wrap">${rows.map(m => medRow(m, true)).join('')}</ul></section>` : '';
   return `${head('Medications', { crumbs: '<a href="#/assets">Assets</a>', eyebrow: `${cur.length} current`, actions: btn('+ Medication', 'new', 'data-coll="meds"', 'btn primary small') })}
-    ${cur.length || past.length ? `<div class="grid">${card('Current', cur)}${card('Finished', past)}</div>` : `<div class="card"><div class="empty">No medications yet. Add a pet under Assets (area Pets), then its medications from its page.</div></div>`}`;
+    ${cur.length || past.length ? `<div class="grid">${card('Current', cur)}${card('Finished', past)}</div>` : `<div class="card"><div class="empty">${(pets => pets.length ? `No medications yet. Add one with + Medication, or from a pet's page: ${pets.map(p => `<a href="#/assets/${p.id}">${esc(p.name)}</a>`).join(', ')}.` : 'No medications yet. Add a pet under Assets (area Pets), then its medications from its page.')(list('assets').filter(isPet))}</div></div>`}`;
 }
 // Specs and the serial or VIN: what gets read off at a parts counter or typed into a form, so they sit full width under the title,
 // each with a Copy button. Line breaks in Specs are kept; a VIN stays on one line.
@@ -1794,7 +1794,7 @@ function projects(id) {
     ${rows.length ? `<div class="grid">${rows.map(p => `<section class="card"><header><h2><a href="#/projects/${p.id}">${esc(p.name)}</a></h2>${chip(p.status)}</header>
       <div style="padding:12px 16px;font-size:14px;color:var(--ink-2)">${esc(p.summary || '')}</div>
       <div style="padding:0 16px 12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">${p.liveUrl ? `<a class="btn small" href="${esc(p.liveUrl)}" target="_blank" rel="noopener">Open ↗</a>` : ''}${p.repo ? `<a class="btn small ghost" href="${esc(p.repo)}" target="_blank" rel="noopener">Repo</a>` : ''}${commaList(p.tags).map(t => chip(t, 'tag')).join('')}</div></section>`).join('')}</div>`
-    : `<div class="card"><div class="empty">No projects yet.</div></div>`}`;
+    : `<div class="card"><div class="empty">No projects yet. Keep each one's live link, repo, the services it runs on and how it was built.</div></div>`}`;
 }
 
 function projectDetail(id) {
@@ -1868,7 +1868,7 @@ function detail(coll, id) {
   return `
     ${head(esc(title), { crumbs: `${pager(coll, id)}<a href="#/${coll}">${s.many}</a>`, actions: extra + btn('Edit', 'edit', `data-coll="${coll}" data-id="${id}"`) + btn('Duplicate', 'duplicate', `data-coll="${coll}" data-id="${id}"`) })}
     <div class="detail">
-      <div>${notes ? `<div class="page-body prose">${md(notes)}</div>` : `<div class="card"><div class="empty">No notes.</div></div>`}${['schedule', 'spices', 'games'].includes(coll) ? '' : filesBlock(coll, d, { meds: 'Nothing attached yet: the prescription label, a pharmacy receipt, the vet\'s instructions. Up to 25 MB each', log: isPet(store.assets[d.asset]) ? 'Nothing attached yet: the invoice, the visit summary, lab results. Up to 25 MB each' : 'Nothing attached yet: the receipt or invoice, a photo of the work. Up to 25 MB each', todos: 'Nothing attached yet: a photo of the problem, a quote. Up to 25 MB each' }[coll])}</div>
+      <div>${notes ? `<div class="page-body prose">${md(notes)}</div>` : `<p class="no-notes">No notes yet. ${btn('+ Add notes', 'edit-notes', `data-coll="${coll}" data-id="${id}"`)}</p>`}${['schedule', 'spices', 'games'].includes(coll) ? '' : filesBlock(coll, d, { meds: 'Nothing attached yet: the prescription label, a pharmacy receipt, the vet\'s instructions. Up to 25 MB each', log: isPet(store.assets[d.asset]) ? 'Nothing attached yet: the invoice, the visit summary, lab results. Up to 25 MB each' : 'Nothing attached yet: the receipt or invoice, a photo of the work. Up to 25 MB each', todos: 'Nothing attached yet: a photo of the problem, a quote. Up to 25 MB each' }[coll])}</div>
       <aside class="card"><dl class="props">${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join('')}</dl></aside>
     </div>`;
 }
@@ -5690,6 +5690,7 @@ document.addEventListener('click', async e => {
     openEditor(el.dataset.coll, base, presets);
   }
   else if (a === 'edit') openEditor(el.dataset.coll, store[el.dataset.coll][el.dataset.id]);
+  else if (a === 'edit-notes') { openEditor(el.dataset.coll, store[el.dataset.coll][el.dataset.id]); const f = $('#f-notes'); if (f) f.focus(); } // "+ Add notes": the editor at its Notes box
   else if (a === 'home-map') { const g = e.target.closest('[data-asset]'), f = e.target.closest('[data-focus]'); mapState.mode = 'view'; mapState.cam = null; mapState.sel = null; mapState.placing = null; mapState.tool = null; if (g) { mapState.sel = g.dataset.asset; mapState.focusAsset = g.dataset.asset; } else if (f) mapState.focus = f.dataset.focus; location.hash = '#/map'; }
   else if (a === 'complete') completeSchedule(el.dataset.id, el, !e.detail); // detail 0: Enter or Space, not a click
   else if (a === 'complete-sheet') { const sch = store.schedule[el.dataset.id]; if (sch) openDoneSheet(sch); }
