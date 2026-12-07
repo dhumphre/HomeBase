@@ -63,7 +63,7 @@
   </div>
 
   <!-- Generic editor dialog -->
-  <dialog id="editor" class="editor">
+  <dialog id="editor" class="editor" aria-labelledby="editor-title">
     <form id="editor-form" method="dialog">
       <header><h2 id="editor-title">Edit</h2><button class="icon" type="button" data-close aria-label="Close">×</button></header>
       <div id="editor-fields" class="fields"></div>
@@ -78,8 +78,8 @@
   </dialog>
 
   <!-- New-item picker -->
-  <dialog id="picker" class="picker">
-    <h2>What are you adding?</h2>
+  <dialog id="picker" class="picker" aria-labelledby="picker-title">
+    <h2 id="picker-title">What are you adding?</h2>
     <div class="picker-grid" id="picker-grid"></div>
     <button class="btn" type="button" data-close>Cancel</button>
   </dialog>
