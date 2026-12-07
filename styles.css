@@ -1450,3 +1450,9 @@ details.svc:not([open]) > summary h2 { margin-bottom: 0; }
 .help-copy pre { flex: 1; min-width: 0; margin: 0; white-space: pre-wrap; }
 .help-copy .btn { flex: none; }
 @media (max-width: 760px) { .help-copy .btn { min-height: 32px; padding: 4px 12px; } }
+
+/* iPhone Safari zooms the page in on a field under 16px when it is focused, and stays zoomed: the editor sheet then stops ending above
+   the keyboard too (--kb is left at 0 while zoomed, app.js). Fields a finger types in are 16px (after the rules that size them: same specificity, so this wins) */
+@media (max-width: 760px), (pointer: coarse) {
+  .field input, .field select, .field textarea, .md-editor textarea, .toolbar input[type="search"], .toolbar select, .odo-form input, .svc-search, select.mini { font-size: 16px; }
+}
