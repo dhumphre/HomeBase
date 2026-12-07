@@ -794,7 +794,7 @@ function home() {
   const empty = COLLS.every(c => c === 'games' || !list(c).length); // the Game Shelf is not the house: games alone still show the start
   // The tiles are links to the list each counts: Schedule narrowed to overdue or to the next 30 days (its "soon" is the tile's 0 to
   // 30 days), and To-dos and the log with their filters cleared (the empty query), so the list opens on what the number counted.
-  // A card's "all" clears them the same way, so all means all.
+  // A card's "all" clears them the same way, so all means all. Each is also named for its list, or a screen reader hears five "all"s.
   return `
     ${head('Home Base', { eyebrow: new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }), actions: btn('+ Log work', 'new', 'data-coll="log"', 'btn primary small') + btn('+ To-do', 'new', 'data-coll="todos"') })}
     ${empty && state.ready ? `<div class="callout"><p><b>Fresh start.</b> Add starter content to get a typical house schedule and a how-to page, or begin from a blank slate.</p>${btn('Add starter content', 'seed', '', 'btn primary small')}</div>` : ''}
@@ -806,23 +806,23 @@ function home() {
       <a class="tile" href="#/log?"><div class="n">${list('log').filter(l => { const n = daysUntil(l.date); return n != null && n >= -90; }).length}</div><div class="l">logged, 90 days</div></a>
     </div>
     <div class="grid">
-      <section class="card hc k-due ${overdue ? 'over' : due.length ? 'soon' : ''}">${hcHead('schedule', 'Due soon', '<a class="more" href="#/schedule?">all</a>')}
+      <section class="card hc k-due ${overdue ? 'over' : due.length ? 'soon' : ''}">${hcHead('schedule', 'Due soon', '<a class="more" href="#/schedule?" aria-label="All scheduled tasks">all</a>')}
         ${due.length ? `<ul class="rows wrap">${due.map(s => { const [lbl, cls] = dueText(s); const where = assetName(s.asset) || s.area || ''; return `<li class="${/\bover\b/.test(cls) ? 'over' : /\bdue\b/.test(cls) ? 'soon' : ''}"><a class="t" href="#/schedule/${s.id}">${esc(s.task)}<span class="sub"><span class="${cls}">${lbl}</span>${where ? ` · ${esc(where)}` : ''}</span></a>${doneBtn(s)}</li>`; }).join('')}</ul>` : `<div class="empty">Nothing due in the next month.</div>`}
         ${seasonLine()}
       </section>
       ${setupCard()}
-      <section class="card hc k-todos">${hcHead('todos', 'Open to-dos', '<a class="more" href="#/todos?">all</a>')}
+      <section class="card hc k-todos">${hcHead('todos', 'Open to-dos', '<a class="more" href="#/todos?" aria-label="All to-dos">all</a>')}
         ${todos.length ? `<ul class="rows">${todos.map(todoRow).join('')}</ul>` : `<div class="empty">No open to-dos.</div>`}
       </section>
-      <section class="card hc k-log">${hcHead('log', 'Recent work', '<a class="more" href="#/log?">all</a>')}
+      <section class="card hc k-log">${hcHead('log', 'Recent work', '<a class="more" href="#/log?" aria-label="All logged work">all</a>')}
         ${recent.length ? `<ul class="rows">${recent.map(l => `<li>${dateStub(l.date)}<a class="t" href="#/log/${l.id}">${esc(l.item)}<span class="sub">${esc(assetName(l.asset) || l.area || '')}${l.cost ? ' · ' + money(l.cost) : ''}</span></a></li>`).join('')}</ul>` : `<div class="empty">No work logged yet.</div>`}
       </section>
-      <section class="card hc k-projects">${hcHead('projects', 'Projects', '<a class="more" href="#/projects">all</a>')}
+      <section class="card hc k-projects">${hcHead('projects', 'Projects', '<a class="more" href="#/projects" aria-label="All projects">all</a>')}
         ${projects.length ? `<ul class="rows">${projects.map(p => `<li><a class="t" href="#/projects/${p.id}">${esc(p.name)}<span class="sub">${esc(p.summary || '')}</span></a>${chip(p.status)}${p.liveUrl ? `<a class="m" href="${esc(p.liveUrl)}" target="_blank" rel="noopener">open ↗</a>` : ''}</li>`).join('')}</ul>` : `<div class="empty">No live projects.</div>`}
       </section>
       ${(() => { const aging = list('assets').map(a => ({ a, lf: lifespan(a) })).filter(x => x.lf && x.lf.pct >= .7).sort((x, y) => y.lf.pct - x.lf.pct).slice(0, 6); return aging.length ? `<section class="card hc k-aging">${hcHead('aging', 'Getting on in years', '<a class="more" href="#/assets">assets</a>')}
         <ul class="rows">${aging.map(({ a, lf }) => `<li><a class="t" href="#/assets/${a.id}">${esc(a.name)}<span class="sub">${esc(a.make || a.type || '')}</span>${lifeBar(lf)}</a><span class="m ${lf.pct >= 1 ? 'due' : ''}">${lf.pct >= 1 ? 'past typical life' : `${lf.age.years} of ~${lf.years} yrs`}</span></li>`).join('')}</ul></section>` : ''; })()}
-      <section class="card hc k-pages">${hcHead('pages', 'Recently edited pages', '<a class="more" href="#/pages?">all</a>')}
+      <section class="card hc k-pages">${hcHead('pages', 'Recently edited pages', '<a class="more" href="#/pages?" aria-label="All pages">all</a>')}
         ${pages.length ? `<ul class="rows">${pages.map(p => `<li><a class="t" href="#/pages/${p.slug}">${esc(p.title)}</a>${chip(p.area)}<span class="m">${new Date(p.updated).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</span></li>`).join('')}</ul>` : `<div class="empty">No pages yet. Pages are free-form notes: a house overview, a car's quirks, a contractor list.</div>`}
       </section>
     </div>`;
@@ -840,11 +840,11 @@ function setupCard() {
     else rows.push({ s, kind: i.needsOdometer ? 'car' : noBasis(s, i) ? 'base' : 'date' }); // needsOdometer off a car: no reading can ever come
   }
   const ghost = 'btn small ghost';
-  const odoRow = ([id, ts]) => `<li><a class="t" href="#/assets/${id}">${esc(assetName(id))}<span class="sub"><span class="m need">no odometer reading</span> · ${ts.length === 1 ? esc(ts[0].task) : `${ts.length} tasks wait on it`}</span></a>${btn('Add reading…', 'odo-go', `data-id="${id}"`, ghost)}</li>`;
+  const odoRow = ([id, ts]) => `<li><a class="t" href="#/assets/${id}">${esc(assetName(id))}<span class="sub"><span class="m need">no odometer reading</span> · ${ts.length === 1 ? esc(ts[0].task) : `${ts.length} tasks wait on it`}</span></a>${btn('Add reading…', 'odo-go', `data-id="${id}" aria-label="Add reading: ${esc(assetName(id))}"`, ghost)}</li>`;
   const taskRow = ({ s, kind }) => {
     const where = kind === 'car' ? (s.asset ? `${assetName(s.asset)} has no odometer` : 'no car') : assetName(s.asset) || s.area || '';
     const [label, cls] = kind === 'car' ? ['needs odometer', 'need'] : kind === 'base' ? ['no baseline', 'need'] : ['no date', ''];
-    const fix = kind === 'car' ? btn('Set car…', 'edit-car', `data-id="${s.id}"`, ghost) : kind === 'base' ? btn('Set last done…', 'baseline', `data-id="${s.id}"`, ghost) : btn('Set date…', 'edit-due', `data-id="${s.id}"`, ghost);
+    const fix = kind === 'car' ? btn('Set car…', 'edit-car', `data-id="${s.id}" aria-label="Set car: ${esc(s.task)}"`, ghost) : kind === 'base' ? btn('Set last done…', 'baseline', `data-id="${s.id}" aria-label="Set last done: ${esc(s.task)}"`, ghost) : btn('Set date…', 'edit-due', `data-id="${s.id}" aria-label="Set date: ${esc(s.task)}"`, ghost);
     return `<li><a class="t" href="#/schedule/${s.id}">${esc(s.task)}<span class="sub"><span class="m ${cls}">${label}</span>${where ? ` · ${esc(where)}` : ''}</span></a>${fix}</li>`;
   };
   const all = [...[...cars].sort((p, q) => assetName(p[0]).localeCompare(assetName(q[0]))).map(odoRow), ...rows.sort((p, q) => (KIND[p.kind] - KIND[q.kind]) || name(p.s).localeCompare(name(q.s))).map(taskRow)];
@@ -2206,12 +2206,14 @@ const intervalText = s => { const parts = []; if (s.every && s.unit !== 'miles')
 // The Done button for a task row. Whenever a task has a due estimate (by date or by miles, overdue or not) it is Done: one tap for
 // house and yard tasks, "Done…" for car and mileage tasks, whose sheet asks for the reading (completeSchedule). A task with
 // nothing to go on asks when it was last done (openBaseline); one with a baseline whose car has no reading yet asks for the reading.
+// Each is named for its task (for a reading, its car), as the Done sheet's title is, so a screen reader hears which one passDone's
+// focus has moved on to, not "Done" again.
 const doneBtn = (s, cls = 'btn small') => {
   const i = dueInfo(s), car = s.asset && store.assets[s.asset];
   const kf = `data-keep-focus="done:${s.id}"`; // a redraw (the Done's own save) puts the keyboard back on the same task's button
-  if (noBasis(s, i)) return btn('Set last done…', 'baseline', `data-id="${s.id}" ${kf}`, cls + ' ghost');
-  if (i.eff == null && i.needsOdometer && isCar(car)) return btn('Add reading…', 'odo-go', `data-id="${car.id}" ${kf}`, cls + ' ghost');
-  return btn(isCar(car) || i.everyMiles ? 'Done…' : 'Done', 'complete', `data-id="${s.id}" ${kf}`, cls);
+  if (noBasis(s, i)) return btn('Set last done…', 'baseline', `data-id="${s.id}" ${kf} aria-label="Set last done: ${esc(s.task)}"`, cls + ' ghost');
+  if (i.eff == null && i.needsOdometer && isCar(car)) return btn('Add reading…', 'odo-go', `data-id="${car.id}" ${kf} aria-label="Add reading: ${esc(car.name)}"`, cls + ' ghost');
+  return btn(isCar(car) || i.everyMiles ? 'Done…' : 'Done', 'complete', `data-id="${s.id}" ${kf} aria-label="Done: ${esc(s.task)}"`, cls);
 };
 // The thin bar under a task's row: its fill is how far through its interval the task is (the larger of time and miles, the miles
 // projected at the car's pace since the last reading, as dueInfo does); its colour is the row's due label's, so it agrees with the
