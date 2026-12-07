@@ -196,6 +196,7 @@ h1, h2, h3 { font-family: var(--display); font-weight: 600; letter-spacing: -.01
 
 /* ---------- cards & lists ---------- */
 .grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
+.grid.top { align-items: start; } /* cards of unlike length (Home, Settings, Help): each as tall as what it holds, not as the tallest beside it */
 .card { background: var(--surface); border: 1px solid var(--rule); border-radius: var(--radius); box-shadow: var(--shadow); min-width: 0; }
 .card > header { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--rule-2); }
 .card > header h2 { font-size: 15px; font-weight: 600; }

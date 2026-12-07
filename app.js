@@ -594,9 +594,9 @@ function skeleton(view, id) {
   const eyebrow = id ? '' : v === 'home' ? new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' }) : bar('120px');
   const tile = `<div class="tile"><div class="n">${bar('2.2ch')}</div><div class="l">${bar('72%')}</div></div>`;
   const body = id ? `<div class="grid">${card(5)}${card(3)}</div>`
-    : v === 'home' ? `${hadMap() ? '<div class="sk-sheet home"></div>' : ''}<div class="tiles">${tile.repeat(4)}</div><div class="grid">${card(6)}${card(6)}${card(5)}${card(5)}</div>`
+    : v === 'home' ? `${hadMap() ? '<div class="sk-sheet home"></div>' : ''}<div class="tiles">${tile.repeat(4)}</div><div class="grid top">${card(6)}${card(6)}${card(5)}${card(5)}</div>`
     : v === 'map' ? '<div class="sk-sheet map"></div>'
-    : v === 'settings' ? `<div class="grid">${card(1)}${card(2)}${card(4)}</div>`
+    : v === 'settings' ? `<div class="grid top">${card(1)}${card(2)}${card(4)}</div>`
     : v === 'costs' ? `<div class="tiles">${tile.repeat(2)}</div>${card(5)}<div class="cost-grid alone">${card(4)}${card(6)}</div>` // the two totals, by year, then by area over by asset
     : `<div class="toolbar">${bar('min(360px, 100%)')}${bar('min(420px, 100%)')}${bar('min(200px, 100%)')}</div>${card(8)}`; // the search box, the area buttons and a select, wrapping as they do
   return `<div class="skel" aria-busy="true" style="--sk-in:${Math.round(skel.t0 + 200 - now)}ms;--sk-t:${-Math.round(now % 2800)}ms">
@@ -806,7 +806,7 @@ function home() {
       <a class="tile" href="#/todos?"><div class="n">${list('todos').filter(t => t.status !== 'done').length}</div><div class="l">open to-dos</div></a>
       <a class="tile" href="#/log?"><div class="n">${list('log').filter(l => { const n = daysUntil(l.date); return n != null && n >= -90; }).length}</div><div class="l">logged, 90 days</div></a>
     </div>
-    <div class="grid">
+    <div class="grid top">
       <section class="card hc k-due ${overdue ? 'over' : due.length ? 'soon' : ''}">${hcHead('schedule', 'Due soon', '<a class="more" href="#/schedule?" aria-label="All scheduled tasks">all</a>')}
         ${due.length ? `<ul class="rows wrap">${due.map(s => { const [lbl, cls] = dueText(s); const where = assetName(s.asset) || s.area || ''; return `<li class="${/\bover\b/.test(cls) ? 'over' : /\bdue\b/.test(cls) ? 'soon' : ''}"><a class="t" href="#/schedule/${s.id}">${esc(s.task)}<span class="sub"><span class="${cls}">${lbl}</span>${where ? ` · ${esc(where)}` : ''}</span></a>${doneBtn(s)}</li>`; }).join('')}</ul>` : `<div class="empty">Nothing due in the next month.</div>`}
         ${seasonLine()}
@@ -1869,8 +1869,8 @@ function settings() {
   const theme = document.documentElement.dataset.theme || 'system';
   return `
     ${head('Settings', { eyebrow: 'this account' })}
-    <div class="grid">
-      <section class="card"><header><h2>Appearance</h2></header><div style="padding:14px 16px"><div class="seg">${['system', 'light', 'dark'].map(t => `<button type="button" aria-pressed="${theme === t}" data-action="theme" data-value="${t}">${t}</button>`).join('')}</div></div></section>
+    <div class="grid top">
+      <section class="card"><header><h2>Appearance</h2></header><div style="padding:14px 16px"><div class="seg" role="group" aria-label="Theme">${[['system', 'System'], ['light', 'Light'], ['dark', 'Dark']].map(([t, l]) => `<button type="button" aria-pressed="${theme === t}" data-action="theme" data-value="${t}">${l}</button>`).join('')}</div></div></section>
       <section class="card"><header><h2>Backup</h2></header><div style="padding:14px 16px;display:grid;gap:10px">
         <p style="margin:0;color:var(--ink-2);font-size:14px">Everything syncs to your account. Export a JSON copy now and then anyway: every list and the map layout, and it restores with Import.</p>
         <div style="display:flex;gap:8px;flex-wrap:wrap">${btn('Export JSON', 'export')}<label class="btn small" tabindex="0">Import JSON<input type="file" accept="application/json" data-action="import" hidden></label></div></div></section>
@@ -1902,7 +1902,7 @@ function helpHome() {
   return `
     ${head('Help', { eyebrow: 'how it works' })}
     <a class="card help-lead" href="#/help/connect"><b>Connect your AI agent</b><span>Let Claude, or another agent, read and update this logbook for you: “I changed the furnace filter today.”</span></a>
-    <div class="grid">
+    <div class="grid top">
       ${helpCard('Start here', `<ol>
         <li><b>Add your things.</b> Press <b>+ New</b> (the round + on a phone) and add an <a href="#/assets">asset</a> for anything you maintain: the furnace, a car, the mower.</li>
         <li><b>Say what recurs.</b> On an asset, <b>+ Schedule</b> adds a task such as “Change filter, every 3 months”.</li>
