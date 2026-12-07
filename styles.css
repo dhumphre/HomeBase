@@ -15,6 +15,7 @@
   --accent-ink: light-dark(#255540, #8ed3ad);
   --accent-soft: light-dark(#e4efe8, #1f3129);
   --amber: light-dark(#b7791f, #e0a648);
+  --amber-ink: light-dark(#875812, #e0a648); /* amber for small text: --amber is too faint on white and on its own tint */
   --amber-soft: light-dark(#f6ecd8, #3a2f16);
   --danger: light-dark(#b23a3a, #e06b6b);
   --danger-soft: light-dark(#f5e1e1, #3d1f1f);
@@ -248,10 +249,10 @@ h1, h2, h3 { font-family: var(--display); font-weight: 600; letter-spacing: -.01
 .row-menu .menu button:hover, .row-menu .menu button:focus-visible { background: var(--surface-2); outline: none; }
 .row-menu .menu p { margin: 2px 10px 6px; font-size: 12px; line-height: 1.4; color: var(--ink-3); contain: inline-size; } /* wraps to the buttons' width instead of widening the menu */
 .row-menu + .btn { margin-left: -4px; } /* ⋯ and Done read as one pair, and a phone keeps the room for the title */
-.rows .m.due { color: var(--amber); }
+.rows .m.due { color: var(--amber-ink); }
 .rows .m.over { color: var(--danger); }
 .rows .m.ok { color: var(--accent-ink); }
-.rows .m.need { color: var(--amber); }
+.rows .m.need { color: var(--amber-ink); }
 /* Home's Needs setup card: rows past the sixth fold away */
 .setup-more > summary { padding: 9px 16px; border-top: 1px solid var(--rule-2); font-family: var(--mono); font-size: 12px; color: var(--accent-ink); cursor: pointer; list-style: none; }
 .setup-more > summary::-webkit-details-marker { display: none; }
@@ -370,7 +371,7 @@ a.cost-line:focus-visible { outline: 2px solid var(--accent); outline-offset: -2
 .chip.car { background: var(--blue-soft); color: var(--blue-ink); }
 .chip.yard { background: var(--brown-soft); color: var(--brown-ink); }
 .chip.projects, .chip.live, .chip.active { background: var(--purple-soft); color: var(--purple-ink); }
-.chip.idea, .chip.parked, .chip.waiting { background: var(--amber-soft); color: var(--amber); }
+.chip.idea, .chip.parked, .chip.waiting { background: var(--amber-soft); color: var(--amber-ink); }
 .chip.done, .chip.archived { background: var(--surface-2); color: var(--ink-3); }
 .chip.doing { background: var(--accent-soft); color: var(--accent-ink); }
 .chip.high { background: var(--danger-soft); color: var(--danger); }
@@ -475,7 +476,7 @@ code.ref-text { display: block; font-family: var(--mono); font-size: 14.5px; let
 /* Schedule's groups: the count in mono, in the group's colour. */
 .toolbar + .sched-group { margin-top: 6px; }
 .sched-group > h2 .n { font: 500 12.5px var(--mono); color: var(--ink-3); }
-.sched-group.overdue > h2 .n { color: var(--danger); } .sched-group.soon > h2 .n, .sched-group.setup > h2 .n { color: var(--amber); }
+.sched-group.overdue > h2 .n { color: var(--danger); } .sched-group.soon > h2 .n, .sched-group.setup > h2 .n { color: var(--amber-ink); }
 .sched-group .rows li > .btn { min-width: 68px; justify-content: center; } /* Done and Done… the same width, so the ⋯ buttons line up */
 /* Grouped by season: each season's months beside its count, the season we are in in the accent; a season with no tasks is one quiet line. */
 .sched-group > h2 .months { font: 500 11px var(--mono); letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); white-space: nowrap; }
@@ -519,7 +520,7 @@ code.ref-text { display: block; font-family: var(--mono); font-size: 14.5px; let
 .prose th, .prose td { border: 1px solid var(--rule); padding: 6px 8px; text-align: left; } /* 8px sides: a seven-column table fits the asset page's main column on a desktop */
 .prose img { max-width: 100%; border-radius: 8px; }
 .prose a.wiki { border-bottom: 1px dashed var(--accent); }
-.prose a.wiki.missing { color: var(--amber); border-bottom-color: var(--amber); }
+.prose a.wiki.missing { color: var(--amber-ink); border-bottom-color: var(--amber); }
 .prose input[type="checkbox"] { accent-color: var(--accent); }
 .prose hr { border: 0; border-top: 1px solid var(--rule); margin: 20px 0; }
 
@@ -1205,7 +1206,7 @@ select.mini { font: 500 12px var(--body); padding: 4px 6px; border-radius: 8px; 
 .map-card .tip-list li.task { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 3px 8px; padding: 7px 0; }
 .map-card .tip-list li.task .nm { grid-column: 1 / -1; overflow-wrap: anywhere; line-height: 1.35; }
 .map-card .tip-list li.task .when { white-space: normal; }
-.tip-list .need { color: var(--amber); }
+.tip-list .need { color: var(--amber-ink); }
 .map-card .link { font-size: inherit; }
 /* on a phone the drawing is small, so the card sits under it instead of covering it; the title block steps aside while a card is open */
 @media (max-width: 760px) {
@@ -1227,11 +1228,11 @@ select.mini { font: 500 12px var(--body); padding: 4px 6px; border-radius: 8px; 
 .tip-head .sub { color: var(--ink-3); font-size: 12px; }
 .tip-head .dot { margin-left: auto; }
 .tip-status { font-family: var(--mono); font-size: 11.5px; letter-spacing: .06em; text-transform: uppercase; margin: 8px 0 6px; color: var(--ink-3); }
-.tip-status.over { color: var(--danger); } .tip-status.soon { color: var(--amber); } .tip-status.ok { color: var(--accent-ink); } .tip-status.todo { color: var(--purple-ink); }
+.tip-status.over { color: var(--danger); } .tip-status.soon { color: var(--amber-ink); } .tip-status.ok { color: var(--accent-ink); } .tip-status.todo { color: var(--purple-ink); }
 .tip-list { list-style: none; margin: 0 0 6px; padding: 0; }
 .tip-list li { display: flex; justify-content: space-between; gap: 10px; padding: 3px 0; border-top: 1px solid var(--rule-2); }
 .tip-list li > span + span { font-family: var(--mono); font-size: 12px; white-space: nowrap; }
-.tip-list .over { color: var(--danger); } .tip-list .due { color: var(--amber); }
+.tip-list .over { color: var(--danger); } .tip-list .due { color: var(--amber-ink); }
 .tip-line { color: var(--ink-2); font-size: 12.5px; margin-top: 4px; }
 .tip-line.mono { font-family: var(--mono); font-size: 11.5px; color: var(--ink-3); }
 .tip-line.clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; } /* the hover tip's specs and parts: two lines at most */
@@ -1241,7 +1242,7 @@ select.mini { font: 500 12px var(--body); padding: 4px 6px; border-radius: 8px; 
 /* the Map page's eyebrow names the worst thing on the floor; clicking it selects that thing on the drawing */
 .eyebrow .worst-line { display: block; margin-top: 3px; }
 .eyebrow .worst { font: inherit; letter-spacing: inherit; text-transform: inherit; background: none; border: 0; padding: 0; cursor: pointer; color: var(--ink-2); }
-.eyebrow .worst.over { color: var(--danger); } .eyebrow .worst.soon { color: var(--amber); } .eyebrow .worst.todo { color: var(--purple-ink); }
+.eyebrow .worst.over { color: var(--danger); } .eyebrow .worst.soon { color: var(--amber-ink); } .eyebrow .worst.todo { color: var(--purple-ink); }
 .eyebrow .worst:hover { text-decoration: underline; text-underline-offset: 3px; }
 .rows.keyed li { gap: 10px; }
 .rows.keyed .key { flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--ink); color: var(--bg); font: 700 11.5px var(--mono); display: inline-grid; place-items: center; }
