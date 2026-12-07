@@ -1979,7 +1979,7 @@ try { const v = localStorage.getItem('hb.maplabels'); if (v === '1' || v === '0'
 const labelsOn = () => mapState.labels ?? (mapState.view === 'plan' || matchMedia('(hover: none)').matches);
 // From this width the list is a rail beside the drawing and the title block stands on it (styles.css says the same); crossing it
 // redraws the map, since the plan's strip for the title block is in its viewBox
-const MAP_RAIL = '(min-width: 1100px)';
+const MAP_RAIL = '(min-width: 1360px)';
 matchMedia(MAP_RAIL).addEventListener('change', () => { if (state.user && state.route && state.route.view === 'map') { mapState.reclear = true; render(); } }); // reclear: an open card leaving the rail floats on the drawing, so the camera clears it (bindMap)
 function mapData() {
   const m = store.map || {};
@@ -4486,7 +4486,7 @@ function bindMap() {
   if (selHere) { selectAsset(mapState.sel); if (mapState.reclear) clearCard(svg, wrap, (hostOf(selA) || selA).id); } else { Object.assign(mapState, { sel: null, cardFrom: null, cardCam: null, cardKey: null }); card.hidden = true; if (side) side.classList.remove('carded'); }
   mapState.reclear = false;
   // the window narrows or widens: a floating card clears its thing again (past 760 px it starts floating), and a card that stops
-  // floating gives the floor back. The 1100 px crossing rebuilds the page instead (MAP_RAIL). The first size is the one just drawn.
+  // floating gives the floor back. The 1360 px crossing rebuilds the page instead (MAP_RAIL). The first size is the one just drawn.
   if (mapState.cardRo) mapState.cardRo.disconnect();
   let wsz = `${wrap.clientWidth}x${wrap.clientHeight}`, wt = 0;
   const cro = mapState.cardRo = new ResizeObserver(() => {

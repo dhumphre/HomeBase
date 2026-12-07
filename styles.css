@@ -715,7 +715,7 @@ a.tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* wide screens: the list is a rail beside the drawing, exactly as tall as it (contain: size keeps the list from stretching the row),
    scrolling inside itself; the drawing takes a 4:3 sheet so the rail has room and the corners have space for the pill and title.
    Editing keeps the drawing full width with its panels under it, so rooms are drawn and resized at a usable size. */
-@media (min-width: 1100px) {
+@media (min-width: 1360px) {
   .map-layout.railed { grid-template-columns: minmax(0, 1fr) 340px; align-items: stretch; }
   .map-layout.railed > .map-wrap > svg { aspect-ratio: 4 / 3; min-height: 480px; max-height: calc(100vh - 170px); }
   .map-side.rail { display: flex; flex-direction: column; align-items: stretch; contain: size; min-height: 0; overflow: hidden; }
@@ -790,8 +790,9 @@ a.tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .map-key i { width: 8px; height: 8px; border-radius: 50%; background: var(--bp-none); margin: 0 5px 0 10px; flex: none; box-shadow: 0 0 0 1px rgba(8,24,46,.6); }
 .map-key i:first-child { margin-left: 0; }
 .map-key i.over { background: var(--bp-over); } .map-key i.soon { background: var(--bp-soon); } .map-key i.todo { background: var(--bp-todo); } .map-key i.ok { background: var(--bp-ok); }
-/* between phone and rail widths the drawing fills the sheet edge to edge, so the title block steps under it instead of onto the rooms */
-@media (min-width: 761px) and (max-width: 1099px) { .map-layout > .map-wrap:not(.edit) .sheet-title { position: static; margin: 2px 22px 18px; } }
+/* between phone and rail widths the drawing fills the sheet edge to edge, so the title block steps under it instead of onto the rooms;
+   on a laptop the drawing stops short enough that the block under it still shows in the window */
+@media (min-width: 761px) and (max-width: 1359px) { .map-layout > .map-wrap:not(.edit) .sheet-title { position: static; margin: 2px 22px 18px; } .map-layout > .map-wrap:not(.edit) > svg { max-height: calc(100vh - 250px); } }
 .ground { fill: var(--sheet); }
 .gridline { fill: none; stroke: rgba(255,255,255,.07); stroke-width: 1; }
 .gridline.major { stroke: rgba(255,255,255,.13); }
@@ -1225,7 +1226,7 @@ select.mini { font: 500 12px var(--body); padding: 4px 6px; border-radius: 8px; 
   .map-card .card-body { max-height: min(55vh - 64px, 356px, var(--card-fit, 356px)); overscroll-behavior: auto; } /* the body scrolls between head and foot, so close, Open page and + Log work show together; at its end a swipe goes on to scroll the page. 64px: the round + over the tab bar, so the foot clears it while the thing picked stays in sight above; --card-fit: shorter still where the window is too short for both (selectAsset) */
 }
 /* with the rail, the card stands in it in place of the list (which keeps its scroll underneath, hidden) */
-@media (min-width: 1100px) {
+@media (min-width: 1360px) {
   .map-side.rail { position: relative; }
   .map-side.rail > .map-card { inset: 0; width: auto; max-height: none; border-radius: var(--radius); }
   .map-side.rail.carded > .map-list { visibility: hidden; }
