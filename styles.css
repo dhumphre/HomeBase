@@ -1133,6 +1133,7 @@ select.mini { font: 500 12px var(--body); padding: 4px 6px; border-radius: 8px; 
 .obj:hover .pad, .obj.lit .pad, .obj.hov .pad { stroke-width: 3; fill-opacity: .32; stroke-dasharray: none; }
 .obj.lit .pad { fill: #fff; stroke: #fff; fill-opacity: .3; stroke-width: 3.5; } /* picked, or its row pointed at in the list: white under it, whatever its status */
 @keyframes padpulse { 50% { fill-opacity: .4; } }
+@media (prefers-reduced-motion: reduce) { .obj.over .pad { animation: none; fill-opacity: .3; } } /* overdue keeps its extra weight, held still */
 /* a car in its paint (--paint on the marker, from the asset's Color; without one, the model's own grey-blue): lit from above, the
    side toward the light a shade down, the other in shadow; a hairline of darker paint keeps a white car's panels apart */
 .obj .body { stroke: color-mix(in srgb, var(--paint, var(--model-x)) 62%, #0b1a2e); stroke-width: .7; stroke-linejoin: round; }
