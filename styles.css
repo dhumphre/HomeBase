@@ -717,7 +717,7 @@ a.tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
    Editing keeps the drawing full width with its panels under it, so rooms are drawn and resized at a usable size. */
 @media (min-width: 1100px) {
   .map-layout.railed { grid-template-columns: minmax(0, 1fr) 340px; align-items: stretch; }
-  .map-layout.railed > .map-wrap svg { aspect-ratio: 4 / 3; min-height: 480px; max-height: calc(100vh - 170px); }
+  .map-layout.railed > .map-wrap > svg { aspect-ratio: 4 / 3; min-height: 480px; max-height: calc(100vh - 170px); }
   .map-side.rail { display: flex; flex-direction: column; align-items: stretch; contain: size; min-height: 0; overflow: hidden; }
   .map-side.rail > .map-list { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
   .map-list-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; }
@@ -746,11 +746,11 @@ a.tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .map-wrap { position: relative; background: radial-gradient(ellipse at 50% 42%, var(--sheet-0, #1f4a7c) 0%, var(--sheet) 45%, var(--sheet-2) 100%); border: 1px solid rgba(255,255,255,.08); border-radius: var(--radius); box-shadow: var(--shadow), inset 0 0 0 1px rgba(0,0,0,.25); overflow: hidden; color: var(--sheet-ink); }
 .map-wrap::before { content: ""; position: absolute; inset: 10px; border: 1px solid rgba(255,255,255,.14); border-radius: 4px; pointer-events: none; }
 .map-wrap.plan { background: var(--sheet); } /* the plan's paper is flat, so where its title block stands under the drawing the sheet runs on without a seam */
-.map-wrap svg { display: block; width: 100%; height: auto; max-height: calc(100vh - 150px); min-height: 380px; touch-action: pan-y; user-select: none; cursor: grab; }
-.map-wrap.zoomed svg, .map-wrap.edit svg { touch-action: none; } /* the page scrolls past the drawing until it is zoomed or being edited */
-.map-wrap.panning svg { cursor: grabbing; }
-.map-wrap.edit svg { cursor: crosshair; }
-.map-wrap.placing svg { cursor: copy; }
+.map-wrap > svg { display: block; width: 100%; height: auto; max-height: calc(100vh - 150px); min-height: 380px; touch-action: pan-y; user-select: none; cursor: grab; }
+.map-wrap.zoomed > svg, .map-wrap.edit > svg { touch-action: none; } /* the page scrolls past the drawing until it is zoomed or being edited */
+.map-wrap.panning > svg { cursor: grabbing; }
+.map-wrap.edit > svg { cursor: crosshair; }
+.map-wrap.placing > svg { cursor: copy; }
 /* editing: the tools stand in a strip across the top of the sheet, over no room, with a line under them saying what the active
    one does; the line keeps its height from tool to tool, so the drawing does not jump between picking a tool and using it */
 .map-tools-bar { position: relative; z-index: 4; display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; padding: 16px 18px 4px; }
@@ -772,13 +772,13 @@ a.tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 @container (max-width: 620px) { .map-tools .tool:not(.done) span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } }
 /* the Home page's copy of the model: smaller, the whole sheet is a link to the map */
 .home-model { margin-bottom: 20px; cursor: pointer; }
-.map-wrap.home-model svg { max-height: 360px; min-height: 200px; cursor: pointer; }
+.map-wrap.home-model > svg { max-height: 360px; min-height: 200px; cursor: pointer; }
 .home-model .num { display: none; }
 .home-model:hover { border-color: rgba(255,255,255,.22); }
 .home-model:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .home-model .sheet-title span:last-child { color: var(--sheet-ink-2); }
 .home-model .marker:hover .pad { stroke-width: 3; fill-opacity: .32; stroke-dasharray: none; }
-@media (max-width: 760px) { .map-wrap.home-model svg { max-height: 240px; min-height: 160px; } .home-model .rlabel { display: none; } } /* on a phone the names would be a few pixels tall; the pads carry the story */
+@media (max-width: 760px) { .map-wrap.home-model > svg { max-height: 240px; min-height: 160px; } .home-model .rlabel { display: none; } } /* on a phone the names would be a few pixels tall; the pads carry the story */
 @media (max-width: 760px) { .home-model .sheet-title { position: static; margin: 0 12px 12px; padding: 2px 0 0 8px; } .home-model .sheet-title span { font-size: 10.5px; line-height: 1.45; } } /* a phone's stats line wraps, and over the model it cannot be read: it is the drawing's caption instead */
 .map-reset { position: absolute; top: 18px; left: 18px; z-index: 4; background: rgba(255,255,255,.12); color: #fff; border-color: rgba(255,255,255,.3); backdrop-filter: blur(6px); }
 .map-reset:hover { background: rgba(255,255,255,.22); }
@@ -1343,14 +1343,14 @@ select.mini { font: 500 12px var(--body); padding: 4px 6px; border-radius: 8px; 
   .page-body { padding: 18px 16px; }
   .props { grid-template-columns: 1fr; gap: 2px 0; }
   .props dt { margin-top: 8px; }
-  .map-wrap svg { min-height: 300px; max-height: 70vh; } /* a little taller than the fitted model, so the pill and title block sit clear of it */
+  .map-wrap > svg { min-height: 300px; max-height: 70vh; } /* a little taller than the fitted model, so the pill and title block sit clear of it */
   .sheet-title { left: 12px; bottom: 10px; padding-left: 8px; }
   .sheet-title b { font-size: 13px; }
   .sheet-title span { font-size: 9.5px; }
   .sheet-title .sheet-view .sv, .sheet-title .map-crowd::before { display: none; } /* the key takes its line; the 3D/Plan switch already says which view this is */
   .sheet-title .sheet-view:not(:has(.map-crowd:not(:empty))) { display: none; } /* the line is back only to say names are hidden */
   .map-layout > .map-wrap.plan:not(.edit) .sheet-title { position: static; margin: 4px 12px 12px; } /* the plan fills the width, so its title stands under it */
-  .map-layout > .map-wrap.plan:not(.edit) svg { min-height: 260px; } /* only the pill stands on the plan, at the top (the plan sits at the bottom of its box) */
+  .map-layout > .map-wrap.plan:not(.edit) > svg { min-height: 260px; } /* only the pill stands on the plan, at the top (the plan sits at the bottom of its box) */
   .map-reset { top: 12px; right: 12px; left: auto; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

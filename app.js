@@ -2804,7 +2804,7 @@ function sunBeams(rooms, windows, north, sun) {
   return out;
 }
 // The north arrow on the sheet: which way north lies on the drawing, as Plan lays the plan out or as 3D turns it.
-// A shaped <i>, not an svg: every .map-wrap svg rule (the drawing's min-height, its 4:3) would size an svg here too
+// A shaped <i>: a mark in the title block's line of text, turned with a transform
 function northArrow(north, iso) {
   const a = rad(-north), dx = Math.sin(a), dy = -Math.cos(a), X = iso ? (dx - dy) * 0.866 : dx, Y = iso ? (dx + dy) * 0.5 : dy;
   return ` · <span class="north" title="North"><i aria-hidden="true" style="transform:rotate(${f1(Math.atan2(X, -Y) * 180 / Math.PI)}deg)"></i>N</span>`;
