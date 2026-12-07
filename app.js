@@ -24,17 +24,23 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2) + Date.now().toString(36)).replace(/-/g, '').slice(0, 20);
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 const parseDate = s => { if (!s) return null; const [y, m, d] = String(s).split('-').map(Number); const dt = new Date(y, m - 1, d); return isNaN(dt) || !(y >= 1000) ? null : dt; };
-const fmtDate = s => { const d = parseDate(s); return d ? d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' }) : ''; };
+// Date and number formats cost tens of microseconds each to build, so each kind is built once and reused. The date ones are
+// rebuilt on each draw (render empties DATE_FMT), so they follow the device's time zone after a trip.
+const DATE_FMT = {};
+const dfmt = (k, o) => DATE_FMT[k] ||= new Intl.DateTimeFormat(undefined, o);
+const MD = { month: 'short', day: 'numeric' }, MDY = { month: 'short', day: 'numeric', year: 'numeric' }, LONG = { month: 'long', day: 'numeric', year: 'numeric' };
+const fmtDate = s => { const d = parseDate(s); return d ? (d.getFullYear() === new Date().getFullYear() ? dfmt('md', MD) : dfmt('mdy', MDY)).format(d) : ''; };
 const daysUntil = s => { const d = parseDate(s); if (!d) return null; const t = parseDate(today()); return Math.round((d - t) / 86400000); };
 const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 const pageDate = p => p.updated ? fmtDate(ymd(new Date(p.updated))) : ''; // when a wiki page was last edited, with the year when it is not this one, as fmtDate does
 const addDays = (s, n) => { const d = parseDate(s) || parseDate(today()); d.setDate(d.getDate() + n); return ymd(d); };
 const daysBetween = (a, b) => { const p = parseDate(a), q = parseDate(b); return p && q ? Math.round((q - p) / 86400000) : null; };
-const miles = n => Number(n).toLocaleString();
+const NUM = new Intl.NumberFormat(); const miles = n => NUM.format(Number(n)); // number formats do not depend on the time zone, so they are built once
 // Months and years stay inside the month they land in: Jan 31 + 1 month is Feb 28 (not Mar 3, as setMonth would make it), and
 // Feb 29 + 1 year is Feb 28
 const addInterval = (s, n, unit) => { const d = parseDate(s) || parseDate(today()); if (unit === 'weeks') { d.setDate(d.getDate() + 7 * n); return ymd(d); } const day = d.getDate(); d.setDate(1); d.setMonth(d.getMonth() + (unit === 'years' ? 12 * n : n)); d.setDate(Math.min(day, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate())); return ymd(d); };
-const money = n => n == null || n === '' ? '' : Number(n).toLocaleString(undefined, { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
+const USD = new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD', minimumFractionDigits: 0, maximumFractionDigits: 0 }); // both set: older Safari throws on a maximum under the currency's 2
+const money = n => n == null || n === '' ? '' : USD.format(Number(n));
 const slugify = s => String(s || '').toLowerCase().normalize('NFKD').replace(/[^\w\s-]/g, '').trim().replace(/[\s_]+/g, '-').replace(/-+/g, '-').slice(0, 80) || 'page';
 const dueLabel = s => { const n = daysUntil(s); if (n == null) return ['', 'm']; if (n < 0) return [`${-n}d overdue`, 'm over']; if (n === 0) return ['today', 'm due']; if (n <= 30) return [`in ${n}d`, 'm due']; return [fmtDate(s), 'm']; };
 const by = (k, dir = 1) => (a, b) => ((a[k] ?? '') > (b[k] ?? '') ? 1 : (a[k] ?? '') < (b[k] ?? '') ? -1 : 0) * dir;
@@ -562,6 +568,7 @@ const NAV = [
 
 // ---------------------------------------------------------------- render
 function render() {
+  for (const k in DATE_FMT) delete DATE_FMT[k]; // date formats are rebuilt each draw, in the device's time zone now
   const appEl = $('#app');
   if (!state.user) { if (!authed) return; appEl.dataset.state = 'out'; $('#landing').hidden = false; $('#shell').hidden = true; return; }
   if (mapState.drag) { if (state.route.view === 'map') { mapState.pendingRender = true; return; } mapState.drag = null; mapState.pendingRender = false; } // never re-render mid-drag; leaving the map drops the drag
@@ -783,7 +790,7 @@ const HC_ICO = {
 };
 const hcHead = (ico, title, more = '') => `<header><span class="hc-ico"><svg class="ni" viewBox="0 0 24 24" aria-hidden="true">${HC_ICO[ico] || NAV_ICO[ico]}</svg></span><h2>${title}</h2>${more}</header>`;
 // A log entry's date as a calendar leaf at the head of its row: the month over the day, the full date on hover.
-const dateStub = s => { const d = parseDate(s); return d ? `<span class="when" title="${esc(d.toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' }))}"><i>${esc(d.toLocaleDateString(undefined, { month: 'short' }))}</i><b>${d.getDate()}</b></span>` : `<span class="when"><b>–</b></span>`; };
+const dateStub = s => { const d = parseDate(s); return d ? `<span class="when" title="${esc(dfmt('long', LONG).format(d))}"><i>${esc(dfmt('m', { month: 'short' }).format(d))}</i><b>${d.getDate()}</b></span>` : `<span class="when"><b>–</b></span>`; };
 function home() {
   const sched = list('schedule').map(s => ({ s, eff: dueInfo(s).eff })).filter(x => x.eff != null).sort((a, b) => a.eff - b.eff);
   const due = sched.filter(x => x.eff <= 30).map(x => x.s);
@@ -896,7 +903,7 @@ const logNarrow = matchMedia('(max-width: 1100px)');
 logNarrow.addEventListener('change', () => { if (state.user && state.route.view === 'log' && !state.route.id) render(); }); // crossing the line swaps table and rows
 const logYear = r => { const d = parseDate(r.date); return d ? String(d.getFullYear()) : ''; }; // '' = undated
 const logMi = r => { const n = Number(r.mileage); return r.mileage != null && r.mileage !== '' && Number.isFinite(n) ? n : null; };
-const logDay = r => { const d = parseDate(r.date); return d ? d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : '<span class="undated">undated</span>'; }; // the year is the group's
+const logDay = r => { const d = parseDate(r.date); return d ? dfmt('md', MD).format(d) : '<span class="undated">undated</span>'; }; // the year is the group's
 function log(id) {
   if (id) return detail('log', id);
   const f = state.filters.log || {}; const asset = f.asset && store.assets[f.asset] ? f.asset : ''; // a deleted asset filters nothing
@@ -1139,7 +1146,7 @@ const icsText = s => String(s ?? '').replace(/\\/g, '\\\\').replace(/;/g, '\\;')
 const icsBytes = s => new TextEncoder().encode(s).length;
 const icsFold = line => { const out = []; let cur = '', n = 0; for (const ch of line.match(/\\.|[\s\S]/gu) || []) { const b = icsBytes(ch); if (n + b > (out.length ? 74 : 75)) { out.push(cur); cur = ''; n = 0; } cur += ch; n += b; } out.push(cur); return out.join('\r\n '); }; // 75 octets a line, a continuation's leading space included; never inside a character or an escape such as \,
 const icsDay = s => ymd(parseDate(s)).replace(/-/g, ''); // a day as a DATE value
-const longDate = s => { const d = parseDate(s); return d ? d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : ''; }; // with the year: a calendar outlives this one
+const longDate = s => { const d = parseDate(s); return d ? dfmt('mdy', MDY).format(d) : ''; }; // with the year: a calendar outlives this one
 // When an all-day event's reminder fires, as a TRIGGER from the day's midnight: 9:00 the day before; once that has passed at the export,
 // 9:00 on the day; on today after 9:00, the next quarter hour at least 5 minutes off. Calendars skip a reminder whose time has passed.
 const icsAlarm = (day, now) => { const min = Math.round((now - parseDate(day)) / 60000), m = min < -900 ? -900 : min < 540 ? 540 : Math.min(1439, Math.ceil((min + 5) / 15) * 15); return m < 0 ? `-PT${-m / 60}H` : `PT${Math.floor(m / 60)}H${m % 60 ? `${m % 60}M` : ''}`; };
@@ -1291,7 +1298,7 @@ const RELEASED_RE = new RegExp(`^(?:${GAME_RELEASED})$`);
 function releaseText(s) {
   const t = String(s ?? '').trim(); if (!RELEASED_RE.test(t)) return t;
   const [y, m, d] = t.split('-').map(Number), dt = new Date(y, (m || 1) - 1, d || 1); dt.setFullYear(y); // a year under 100 stays itself
-  return d ? dt.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' }) : m ? dt.toLocaleDateString(undefined, { month: 'short', year: 'numeric' }) : String(y);
+  return d ? dfmt('mdy', MDY).format(dt) : m ? dfmt('my', { month: 'short', year: 'numeric' }).format(dt) : String(y);
 }
 const releaseKey = s => { const t = String(s ?? '').trim(); return RELEASED_RE.test(t) ? `${t}-00-00`.slice(0, 10) : ''; }; // 2025 sorts as the start of 2025
 const gameTitleKey = t => fnorm(t).replace(/^(the|a|an)\s+/, ''); // The Witcher files under W
@@ -2155,7 +2162,7 @@ document.addEventListener('toggle', e => { if (e.target.matches && e.target.matc
 // commas), the date (as stored, spelled out, and so the year) and the cost.
 function svcText(l) {
   const d = parseDate(l.date); const n = Number(l.mileage); const hasMi = l.mileage !== '' && l.mileage != null && Number.isFinite(n);
-  return fnorm([l.item, l.notes, l.doneBy, assetName(l.asset), hasMi ? `${n} ${miles(n)} mi` : '', l.date, d ? d.toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' }) : '', l.cost ? `$${l.cost}` : ''].filter(Boolean).join(' '));
+  return fnorm([l.item, l.notes, l.doneBy, assetName(l.asset), hasMi ? `${n} ${miles(n)} mi` : '', l.date, d ? dfmt('long', LONG).format(d) : '', l.cost ? `$${l.cost}` : ''].filter(Boolean).join(' '));
 }
 // Filter a car's service history in place as the box is typed in. Every word must appear somewhere in an entry; ">90k" or "<60000"
 // keeps entries at or above (below) that mileage. The count beside the heading shows the matches and what they cost.
