@@ -4685,7 +4685,7 @@ function setCam(svg, wrap, cam, animate = true) {
   const box = svg.getBoundingClientRect(); const ppu = Math.min(box.width / target.w, box.height / target.h) || 1; // screen pixels per map unit
   wrap.style.setProperty('--lscale', Math.min(1, 1.1 / ppu).toFixed(3)); // labels keep a readable size on screen as the camera comes closer
   fitLabels(svg, wrap, ppu);
-  wrap.querySelector('.map-reset').hidden = !cam || (pad > 0 && cam.w >= base.w - 0.5); if (!cam) roomHud(svg); // at 1x beside a floating card the floor is only slid over for the card: no more floor to show
+  wrap.querySelector('.map-reset').hidden = !cam || (pad > 0 && cam.w >= base.w - 0.5); roomHud(svg); // at 1x beside a floating card the floor is only slid over for the card: no more floor to show. The title's room goes with the pin dropped above (focusRoom pins it again)
   const apply = v => { svg.setAttribute('viewBox', `${v.x.toFixed(1)} ${v.y.toFixed(1)} ${v.w.toFixed(1)} ${v.h.toFixed(1)}`); pinScale(svg, v, box); };
   if (!animate || matchMedia('(prefers-reduced-motion: reduce)').matches) { apply(target); return; }
   const t0 = performance.now(); cancelAnimationFrame(mapState.anim);
@@ -4952,7 +4952,13 @@ document.addEventListener('click', async e => {
   if (a === 'map-mode') { mapState.mode = el.dataset.value; mapState.selected = null; mapState.thing = null; mapState.placing = null; mapState.tool = null; mapState.cam = null; render(); }
   else if (a === 'map-reset') { wholeFloor($('#map-svg'), el.parentElement); }
   else if (a === 'map-tool') { const v = el.dataset.value; mapState.tool = v === 'select' || mapState.tool === v ? null : v; mapState.placing = null; if (mapState.tool) mapState.selected = mapState.thing = null; render(); } // the active tool again is Select; another tool puts the room card away; focus stays on the tool (refocusTool)
-  else if (a === 'map-view') { mapState.view = el.dataset.value; mapState.cam = null; mapState.reclear = true; try { localStorage.setItem('hb.mapview', mapState.view); } catch {} render(); }
+  else if (a === 'map-view') { // zoomed in, the other view frames the same room, or the picked thing if it is on screen
+    const svg = $('#map-svg'), pin = svg && svg.querySelector('[data-focus].pin'), sel = store.assets[mapState.sel], mk = sel && svg && svg.querySelector(`.marker[data-asset="${CSS.escape((hostOf(sel) || sel).id)}"]`);
+    if (mapState.mode === 'view' && mapState.cam) {
+      if (pin) mapState.focus = pin.dataset.focus; // a pinned name means the camera is exactly that room's frame (setCam drops the pin on any other move)
+      else if (mk) { const r = mk.getBoundingClientRect(), w = svg.parentElement.getBoundingClientRect(); if (r.right > w.left && r.left < w.right && r.bottom > w.top && r.top < w.bottom) mapState.focusAsset = sel.id; }
+    }
+    mapState.view = el.dataset.value; mapState.cam = null; mapState.reclear = true; try { localStorage.setItem('hb.mapview', mapState.view); } catch {} render(); }
   else if (a === 'map-floor') { mapState.floor = el.dataset.id; mapState.selected = null; mapState.thing = null; mapState.cam = null; render(); }
   else if (a === 'map-goto') { mapState.floor = el.dataset.floor; mapState.mode = 'view'; mapState.cam = null; mapState.focus = el.dataset.focus || null; }
   else if (a === 'map-add-floor') { const f = { id: uid(), name: `Floor ${m.floors.length + 1}` }; mapState.floor = f.id; saveMap({ floors: [...m.floors, f] }); const inp = $('[data-map="floor-name"]'); if (inp) { inp.focus(); inp.select(); } }
