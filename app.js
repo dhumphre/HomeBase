@@ -191,7 +191,7 @@ const SCHEMA = {
   // One per prescription or supplement a pet is on. Current until its Until date has passed; with none, ongoing.
   meds: { one: 'Medication', many: 'Medications', title: 'name', blurb: 'Something a pet takes: dose, how often, until when.', fields: [
     { k: 'name', l: 'Medication', t: 'text', req: true, wide: true },
-    { k: 'asset', l: 'For (pet)', t: 'asset', wide: true },
+    { k: 'asset', l: 'For (pet)', dl: 'Pet', t: 'asset', wide: true },
     { k: 'dose', l: 'Dose', t: 'text', ph: '50 mg, half a tablet' },
     { k: 'freq', l: 'How often', t: 'text', ph: 'Twice a day with food' },
     { k: 'reason', l: 'For what', t: 'text', ph: 'Arthritis, thyroid', wide: true },
@@ -218,7 +218,7 @@ const SCHEMA = {
     { k: 'released', l: 'Released', t: 'text', ph: '2025-03-14, or 2025-03, or 2025', pat: GAME_RELEASED, patMsg: 'A date such as 2025-03-14, or just 2025-03 or 2025', show: v => esc(releaseText(v)), g: 'Basics' },
     { k: 'status', l: 'Status', t: 'select', opts: ['', ...GAME_STATUS], g: 'Basics' },
     { k: 'platforms', l: 'Platforms', t: 'tags', opts: GAME_PLATFORMS, more: 'Another platform', wide: true, g: 'Where you own it' },
-    { k: 'services', l: 'Services and copies', t: 'tags', opts: GAME_SERVICES, more: 'Another service or copy', wide: true, g: 'Where you own it' },
+    { k: 'services', l: 'Services and copies', dl: 'Services', t: 'tags', opts: GAME_SERVICES, more: 'Another service or copy', wide: true, g: 'Where you own it' },
     { k: 'metascore', l: 'Metascore (0–100)', t: 'number', min: 0, max: 100, step: 1, show: v => scoreBadge('meta', v, true), g: 'Metacritic' },
     { k: 'userScore', l: 'User score (0–10)', t: 'number', min: 0, max: 10, step: 0.1, show: v => scoreBadge('user', v, true), g: 'Metacritic' },
     { k: 'scoresOn', l: 'Scores read on', t: 'date', g: 'Metacritic' },
@@ -1838,14 +1838,17 @@ function detail(coll, id) {
   const s = SCHEMA[coll];
   if (!d) return head('Not found', { crumbs: `<a href="#/${coll}">${s.many}</a>` });
   const title = d[s.title];
-  const rows = s.fields.filter(f => f.k !== s.title && f.t !== 'md' && d[f.k] !== undefined && d[f.k] !== '' && d[f.k] !== null && !Number.isNaN(d[f.k]) && !(f.t === 'tags' && !gameList(d, f.k).length)).map(f => {
+  // Leave out a row that repeats what the page already shows: a game's Metacritic page is the header's button, and a jar's printed
+  // best-by date is in its Status (a jar that is out says only "out", so it keeps the row)
+  const st = coll === 'spices' && spiceState(d), dup = f => (coll === 'games' && f.k === 'metacritic' && /^https?:\/\//i.test(d.metacritic || '')) || (st && f.k === 'bestBy' && st.printed && st.k !== 'out');
+  const rows = s.fields.filter(f => f.k !== s.title && f.t !== 'md' && !dup(f) && d[f.k] !== undefined && d[f.k] !== '' && d[f.k] !== null && !Number.isNaN(d[f.k]) && !(f.t === 'tags' && !gameList(d, f.k).length)).map(f => {
     let v = d[f.k];
     if (f.show) v = f.show(v); else if (f.t === 'tags') v = `<span class="chips">${gameList(d, f.k).map(x => `<span class="chip">${esc(x)}</span>`).join(' ')}</span>`; else if (f.t === 'asset') v = assetLink(v) || '<span class="m">deleted asset</span>'; else if (f.t === 'date') v = fmtDate(v); else if (f.k === 'cost') v = money(v, true) || esc(v); else if (['mileage', 'everyMiles', 'lastMiles'].includes(f.k)) v = finiteOf(v) == null ? esc(v) : miles(v) + ' mi'; // junk ('$45', '45,000') as it is stored, so Edit can put it right else if (f.t === 'select') v = chip(v); else v = esc(v);
-    return [f.l, v];
+    return [f.dl || f.l.replace(/ *\([^)]*\)$/, ''), v, f.k]; // its page's label: the editor's, without the hint in brackets ('Cost ($)' is Cost), or dl; and its field
   });
   if (coll === 'schedule') { // Every, Unit and Or every (miles) read as one line, as the Schedule row says it ("every month or 6,000 mi")
-    const ivl = new Set(s.fields.filter(f => ['every', 'unit', 'everyMiles'].includes(f.k)).map(f => f.l)), at = rows.findIndex(r => ivl.has(r[0]));
-    if (at >= 0) rows.splice(0, rows.length, ...rows.map((r, i) => i === at ? ['Interval', esc(intervalText(d))] : r).filter(r => !ivl.has(r[0]))); // in the first one's place
+    const ivl = new Set(['every', 'unit', 'everyMiles']), at = rows.findIndex(r => ivl.has(r[2]));
+    if (at >= 0) rows.splice(0, rows.length, ...rows.map((r, i) => i === at ? ['Interval', esc(intervalText(d))] : r).filter(r => !ivl.has(r[2]))); // in the first one's place
     const [lbl, cls] = dueText(d); rows.unshift(['Due', `<span class="${cls}">${esc(lbl)}</span>`]); if (d.schedule === undefined && d.asset && isCar(store.assets[d.asset])) { const odo = odometerOf(d.asset); rows.push(['Odometer', odo ? `${miles(odo.miles)} mi · ${fmtDate(odo.on)}` : 'no reading yet']); } }
   if (coll === 'spices') { const [lbl, cls] = spiceLabel(d); rows.unshift(['Status', `<span class="${cls}">${esc(lbl)}</span>`]); }
   if (coll === 'log' && d.schedule && store.schedule[d.schedule]) rows.push(['From task', `<a href="#/schedule/${d.schedule}">${esc(store.schedule[d.schedule].task)}</a>`]);
