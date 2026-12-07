@@ -852,7 +852,7 @@ function setupCard() {
     ${all.length > 6 ? `<details class="setup-more" data-keep="home-setup"><summary>${all.length - 6} more</summary><ul class="rows wrap">${all.slice(6).join('')}</ul></details>` : ''}</section>`;
 }
 
-// The house on the Home page: the same model as the map, smaller and quiet (no callouts), its pads coloured by status.
+// The house on the Home page: the same model as the map, smaller and quiet, its pads coloured by status.
 // Clicking a component opens the map with that component selected; clicking a room name frames the room; anywhere else opens the map.
 function homeModel() {
   const m = mapData(); const floor = m.floors.find(f => f.id === mapState.floor) || m.floors[0]; const rooms = m.rooms.filter(r => r.floor === floor.id);
@@ -2024,7 +2024,6 @@ function resolvePlaced(floorId) {
   return out;
 }
 const WORST = ['over', 'soon', 'todo', 'ok', 'none'];
-const shortName = (n, max = 15) => { n = String(n || ''); return n.length > max ? n.slice(0, max - 1).trimEnd() + '…' : n; };
 // Per room: how many components and the worst status among them, for the badge under the room name.
 function roomSummary(placed, rooms) {
   const out = new Map();
@@ -2508,9 +2507,8 @@ function map() {
       <path class="wall ${r.kind === 'outdoor' ? 'curb' : ''}" d="${roomEdges(r, group, doors).map(e => `M${e.x0} ${e.y0}L${e.x1} ${e.y1}`).join('')}"/>
       ${edit ? `<rect class="handle" data-handle="${r.id}" x="${r.x + r.w - 14}" y="${r.y + r.h - 14}" width="14" height="14" rx="3"/>` : ''}
     </g>`; }).join('');
-  // the names, one per room on its biggest piece, over the things (planLabel); a thing's box takes in its parts count and, on a
-  // floor with few enough things to show them, its name under it
-  const busy = placed.length > 8, things = placed.map(({ a, x, y, shape: { w, d } }) => { const hw = Math.max(w / 2, busy ? 0 : shortName(a.name, 20).length * 3.6), num = parts(a.id).length ? 9 : 0; return { x0: x - hw - 4, x1: x + hw + Math.max(4, num), y0: y - d / 2 - Math.max(4, num), y1: y + d / 2 + (busy ? 4 : 20) }; });
+  // the names, one per room on its biggest piece, over the things (planLabel); a thing's box takes in its parts count
+  const things = placed.map(({ a, x, y, shape: { w, d } }) => { const num = parts(a.id).length ? 9 : 0; return { x0: x - w / 2 - 4, x1: x + w / 2 + Math.max(4, num), y0: y - d / 2 - Math.max(4, num), y1: y + d / 2 + 4 }; });
   const labelsSvg = [...groups.values()].map(g => groupStyle(g).main).map(r => planLabel(r, summary.get(roomKey(r)), !labels, things)).join('');
   // plan doors: shut, a length of wall in the door's colour; a wide opening is a thinner sill across the gap
   const doorsSvg = doors.map(d => {
@@ -2524,7 +2522,6 @@ function map() {
       <rect class="foot" x="${-w / 2}" y="${-d / 2}" width="${w}" height="${d}" rx="3"/>${fe ? `<path class="front" d="M${f1(fe[0][0])} ${f1(fe[0][1])}L${f1(fe[1][0])} ${f1(fe[1][1])}"/>` : ''}
       ${shape.kind === 'car' ? planCar(Math.min(w, d), Math.max(w, d), shape.facing, shape.tall) : `<text class="glyph" y="${gs * 0.36}" text-anchor="middle" font-size="${gs}">${assetIcon(a)}</text>`}
       ${st.parts.length ? `<g class="num"><circle cx="${w / 2}" cy="${-d / 2}" r="9"/><text x="${w / 2}" y="${-d / 2 + 3.5}" text-anchor="middle">${st.parts.length}</text></g>` : ''}
-      <text class="mlabel" y="${d / 2 + 14}" text-anchor="middle">${esc(shortName(a.name, 20).toUpperCase())}</text>
     </g>`; }).join('');
   const bg = m.bg[floor.id] ? `<image href="${m.bg[floor.id]}" x="0" y="0" width="${MAP_W}" height="${MAP_H}" preserveAspectRatio="xMidYMid meet" class="bgimg"/>` : '';
   const iso = mapState.view === 'iso'; // editing works in either view (3D maps the pointer back onto the plan: bindMap's pt)
@@ -2570,7 +2567,7 @@ function map() {
     ${head('Map', { eyebrow: `${new Set(m.rooms.map(r => `${r.floor}|${roomKey(r)}`)).size} rooms · ${list('assets').filter(a => (a.map && (a.map.x != null || m.rooms.some(r => r.floor === a.map.floor && roomKey(r) === a.map.room))) || hostOf(a)).length} of ${list('assets').filter(a => !isPet(a)).length} components placed${edit ? '' : worstLine}`, actions: floorTabs + viewTabs + (edit ? btn('Done editing', 'map-mode', 'data-value="view"', 'btn primary small') : btn('Edit layout', 'map-mode', 'data-value="edit"', 'btn small')) })}
     ${!rooms.length && !edit ? `<div class="callout"><p><b>No rooms on ${esc(floor.name)} yet.</b> Draw a few rooms, or upload a floor plan image as the background, then place components. Rough is fine; this is a stage, not a survey.</p><div class="row">${btn('Load my house', 'map-load-house', '', 'btn primary small')}${btn('Edit layout', 'map-mode', 'data-value="edit"', 'btn small')}</div></div>` : ''}
     <div class="map-layout ${edit ? '' : 'railed'}">
-      <div class="map-wrap ${edit ? 'edit' : ''} ${placingAsset || mapState.tool === 'door' || mapState.tool === 'wide' || mapState.tool === 'window' ? 'placing' : ''} ${iso ? 'iso' : 'plan'} ${busy ? 'busy' : ''} ${labels ? 'labels' : ''}"${iso && !edit ? ` style="${skyAt(Date.now(), m.north).sheet}"` : ''}>
+      <div class="map-wrap ${edit ? 'edit' : ''} ${placingAsset || mapState.tool === 'door' || mapState.tool === 'wide' || mapState.tool === 'window' ? 'placing' : ''} ${iso ? 'iso' : 'plan'} ${labels ? 'labels' : ''}"${iso && !edit ? ` style="${skyAt(Date.now(), m.north).sheet}"` : ''}>
         ${edit ? editTools(placingAsset, thingP && thingP.a) : ''}
         ${iso ? isoSvg(rooms, doors, placed, m.bg[floor.id], summary, edit ? { edit: { sel: sel && sel.id, thing: thingP && thingP.a.id } } : {}) : planSvg}
         <div class="map-tip" id="map-tip" hidden></div>
@@ -2581,7 +2578,7 @@ function map() {
         <div class="map-help-pop" id="map-help-pop" role="note" ${mapState.help ? '' : 'hidden'}><b>Reading the drawing</b><ul>
           <li>Scroll or pinch to zoom, drag to pan. Double-click empty ground for the whole floor.</li>
           <li>Point at (or tap) a room to name it in the corner; click its floor to zoom in. <b>Labels</b> writes the names on the floor; zoom in for rooms too small to fit one.</li>
-          <li>Point at a thing for its status; click it for its card. <b>Open page</b> leaves the map.</li>
+          <li>Point at a thing for its name and status; click or tap it for its card. <b>Open page</b> leaves the map.</li>
           <li>A number on a thing counts the parts docked inside it.</li>
           <li>The light is the light outside now: the sun or moon out past the house the way it lies, the house's shadow, and after dark the windows lit. Windows you add (<b>Edit layout</b>, <b>Window</b>) let the sun in, and say there which way the top of the plan faces.</li>
           <li><kbd>[</kbd> <kbd>]</kbd> step through things, <kbd>Esc</kbd> closes, <kbd>Ctrl K</kbd> searches everything.</li></ul></div>`}
@@ -2869,7 +2866,7 @@ function seeThrough(ents) {
   }
   for (const e of walls) if (e.wid) e.html = e.html.replace('<g class="wall ', `<g data-w="${e.wid}" class="wall `);
 }
-// Floors and slab first, then walls, door leaves and components sorted by depth, labels and callouts on top.
+// Floors and slab first, then walls, door leaves and components sorted by depth, room names on top.
 function isoSvg(rooms, doors, placed, bgData, summary = new Map(), opts = {}) {
   const svgId = opts.id || 'map-svg', sfx = svgId === 'map-svg' ? '' : `-${svgId}`; // defs ids must be unique when two drawings share a page
   const ed = opts.edit || null; // editing: { sel: the selected room piece, thing: the selected component }; the whole canvas shows, as in Plan, to draw on
@@ -2879,7 +2876,7 @@ function isoSvg(rooms, doors, placed, bgData, summary = new Map(), opts = {}) {
   const all = ed ? [isoP(0, 0, ISO_H), isoP(MAP_W, 0, ISO_H), isoP(0, MAP_H, -SLAB - 16), isoP(MAP_W, MAP_H, -SLAB - 16)] : [];
   for (const r of rooms) all.push(isoP(r.x, r.y, ISO_H), isoP(r.x + r.w, r.y, ISO_H), isoP(r.x, r.y + r.h, -SLAB - 16), isoP(r.x + r.w, r.y + r.h, -SLAB - 16), isoP(r.x + r.w, r.y), isoP(r.x, r.y + r.h));
   const indoor = rooms.filter(r => r.kind !== 'outdoor');
-  for (const p of placed) { p.z0 = baseZOf(p); const { w, d, h } = p.shape; all.push(isoP(p.x - w / 2, p.y + d / 2, p.z0 - 6), isoP(p.x + w / 2, p.y + d / 2, p.z0 - 6), isoP(p.x + w / 2, p.y - d / 2, p.z0 + h + 40)); if (!opts.mini) { const T = isoP(p.x, p.y, p.z0 + h + 200); all.push(T, { X: T.X + 36 + shortName(p.a.name, 20).length * 9.2, Y: T.Y }); } }
+  for (const p of placed) { p.z0 = baseZOf(p); const { w, d, h } = p.shape; all.push(isoP(p.x - w / 2, p.y + d / 2, p.z0 - 6), isoP(p.x + w / 2, p.y + d / 2, p.z0 - 6), isoP(p.x + w / 2, p.y - d / 2, p.z0 + h + 40)); }
   if (!all.length) all.push(isoP(gx0, gy0), isoP(gx1, gy0), isoP(gx1, gy1), isoP(gx0, gy1));
   const minX = Math.min(...all.map(p => p.X)) - 36, maxX = Math.max(...all.map(p => p.X)) + 36, minY = Math.min(...all.map(p => p.Y)) - 36, maxY = Math.max(...all.map(p => p.Y)) + 36;
 
@@ -2936,13 +2933,7 @@ function isoSvg(rooms, doors, placed, bgData, summary = new Map(), opts = {}) {
     const h = w.dir === 'h', o = WALL_EXT / 2, rx = h ? w.w * 0.8 : 36, ry = h ? 36 : w.w * 0.8;
     pools.push(`<ellipse cx="${f1(h ? w.x : w.x + o)}" cy="${f1(h ? w.y + o : w.y)}" rx="${f1(rx)}" ry="${f1(ry)}"/>`);
   }
-  // callouts: back to front, each takes the lowest height above its object whose label does not cover another label
-  for (const p of opts.mini ? [] : placed.slice().sort((a, b) => a.x + a.y - b.x - b.y)) {
-    const w = shortName(p.a.name, 20).length * 9.2 + 34;
-    const top = p.shape.h + (p.shape.kind === 'console' && parts(p.a.id).some(c => assetShape(c).kind === 'tv') ? ft(3.2) : 0);
-    p.up = claim([40, 68, 96, 124, 152, 180], up => { const T = isoP(p.x, p.y, p.z0 + top + up); return { x0: T.X - 10, x1: T.X - 10 + w, y0: T.Y - 12, y1: T.Y + 12 }; });
-  }
-  for (const p of placed) { const m = isoObject(p, ed), { w, d, h } = p.shape; ents.push({ d: p.x + p.y, k: 1, html: m.body, box: [p.x - w / 2, p.y - d / 2, p.x + w / 2, p.y + d / 2], eye: [isoP(p.x, p.y, p.z0 + h), isoP(p.x, p.y, p.z0 + h / 2)], rim: [[p.x - w / 2, p.y - d / 2], [p.x + w / 2, p.y - d / 2], [p.x + w / 2, p.y + d / 2], [p.x - w / 2, p.y + d / 2]].flatMap(([x, y]) => [isoP(x, y, p.z0 + h), isoP(x, y, p.z0 + h / 2)]) }); if (!opts.mini) labels.push(m.callout); }
+  for (const p of placed) { const { w, d, h } = p.shape; ents.push({ d: p.x + p.y, k: 1, html: isoObject(p, ed), box: [p.x - w / 2, p.y - d / 2, p.x + w / 2, p.y + d / 2], eye: [isoP(p.x, p.y, p.z0 + h), isoP(p.x, p.y, p.z0 + h / 2)], rim: [[p.x - w / 2, p.y - d / 2], [p.x + w / 2, p.y - d / 2], [p.x + w / 2, p.y + d / 2], [p.x - w / 2, p.y + d / 2]].flatMap(([x, y]) => [isoP(x, y, p.z0 + h), isoP(x, y, p.z0 + h / 2)]) }); }
   if (!ed) { const cats = catsOn(indoor); flat.push(...cats.flat); ents.push(...cats.ents); catWalks.set(svgId, cats.walks); } else catWalks.delete(svgId);
   seeThrough(ents); ents.splice(0, ents.length, ...depthSort(ents));
   // editing: over everything, a resize handle at the selected room piece's front corner (the one nearest the viewer, as Plan's sits
@@ -4348,8 +4339,9 @@ function renderFaces(faces, cx, cy, z0, facing) {
   return out;
 }
 function baseZOf(p) { const r = p.a.map.room ? mapData().rooms.find(x => x.floor === p.a.map.floor && roomKey(x) === p.a.map.room) : roomAt({ floor: p.a.map.floor, x: p.x, y: p.y }); return r && r.kind === 'outdoor' ? -SLAB : 0; }
-// Draw one component as a small model to scale, standing at (x, y) with its base at height z0, with its number and a drafting callout.
-function isoObject({ a, x, y, auto, n, shape, up = 40, z0 = 0 }, ed = null) {
+// Draw one component as a small model to scale, standing at (x, y) with its base at height z0, with its number. It has no name on
+// the drawing: pointing at it gives its name and status, and a click or tap opens its card.
+function isoObject({ a, x, y, auto, n, shape, z0 = 0 }, ed = null) {
   const st = assetStatusDeep(a.id); const { kind, w, d, h } = shape;
   const x0 = x - w / 2, x1 = x + w / 2, y0 = y - d / 2, y1 = y + d / 2;
   const hasTv = kind === 'console' && st.parts.some(c => assetShape(c).kind === 'tv'); const top = h + (hasTv ? ft(3.2) : 0);
@@ -4362,19 +4354,11 @@ function isoObject({ a, x, y, auto, n, shape, up = 40, z0 = 0 }, ed = null) {
   if (kind === 'box' || kind === 'bin') { const size = Math.max(11, Math.min(30, Math.min(w, d) * 0.6)); const G = isoP(x, y, z0 + h); parts += `<text class="glyph" x="${f1(G.X)}" y="${f1(G.Y + size * 0.36)}" text-anchor="middle" font-size="${size}">${shape.icon}</text>`; }
   if (ed) parts += `<polyline class="front" points="${isoPts(frontChevron(x, y, w, d, shape.facing).map(([u, v]) => isoP(u, v, z0 + top + 1)))}"/>`; // editing: which way it faces, on its top
   const pad = isoPts([isoP(x0 - 4, y0 - 4, z0), isoP(x1 + 4, y0 - 4, z0), isoP(x1 + 4, y1 + 4, z0), isoP(x0 - 4, y1 + 4, z0)]);
-  const N = isoP(x1, y0, z0 + top); const Tp = isoP(x, y, z0 + top), T = isoP(x, y, z0 + top + up);
-  const name = shortName(a.name, 20).toUpperCase(); const cw = name.length * 9.2 + 34;
-  const body = `<g class="marker obj iso ${st.cls} ${auto ? 'auto' : ''} ${ed && ed.thing === a.id ? 'sel' : ''}" data-asset="${a.id}" data-x="${x}" data-y="${y}"${paintStyle(a)}>
+  const N = isoP(x1, y0, z0 + top);
+  return `<g class="marker obj iso ${st.cls} ${auto ? 'auto' : ''} ${ed && ed.thing === a.id ? 'sel' : ''}" data-asset="${a.id}" data-x="${x}" data-y="${y}"${paintStyle(a)}>
       <polygon class="pad" points="${pad}"/>${parts}
       ${st.parts.length ? `<g class="num" aria-label="${st.parts.length} inside"><circle cx="${f1(N.X + 9)}" cy="${f1(N.Y - 9)}" r="10"/><text x="${f1(N.X + 9)}" y="${f1(N.Y - 5)}" text-anchor="middle">${st.parts.length}</text></g>` : ''}
     </g>`;
-  const callout = `<g class="callout ${st.cls}" data-asset="${a.id}" data-x="${x}" data-y="${y}">
-      <line class="leader" x1="${f1(Tp.X)}" y1="${f1(Tp.Y)}" x2="${f1(T.X - 10)}" y2="${f1(T.Y)}"/>
-      <g class="ctext"><rect class="cbg" x="${f1(T.X - 10)}" y="${f1(T.Y - 12)}" width="${f1(cw)}" height="24" rx="5"/>
-      <circle class="cdot" cx="${f1(T.X + 2)}" cy="${f1(T.Y)}" r="4.5"/>
-      <text class="clabel" x="${f1(T.X + 13)}" y="${f1(T.Y + 4.5)}">${esc(name)}</text></g>
-    </g>`;
-  return { body, callout };
 }
 
 function tipHtml(id) {
@@ -4513,7 +4497,7 @@ function bindMap() {
     if (d && e.pointerId !== d.pointerId) return; // a second finger does not steer the first one's drag
     if (d) {
       const dx = snap(p.x - d.start.x), dy = snap(p.y - d.start.y);
-      if (isoView && d.type !== 'draw') { // 3D: the piece's floor, walls, name and handle slide; a thing's model and callout; a resize shows the new outline
+      if (isoView && d.type !== 'draw') { // 3D: the piece's floor, walls, name and handle slide; a thing's model; a resize shows the new outline
         if (d.type === 'room') d.els.forEach(el => { el.style.translate = isoShift(dx, dy); });
         else if (d.type === 'asset') { const sx = clamp(snap(d.orig.x + dx), MAP_W) - d.orig.x, sy = clamp(snap(d.orig.y + dy), MAP_H) - d.orig.y; d.els.forEach(el => { el.style.translate = isoShift(sx, sy); }); }
         else if (d.type === 'resize') { const w = Math.max(40, d.orig.w + dx), h = Math.max(40, d.orig.h + dy); if (!d.rect) { d.rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect'); d.rect.setAttribute('class', 'drawing'); d.rect.setAttribute('rx', '6'); $('#scratch', svg).append(d.rect); } d.rect.setAttribute('x', d.orig.x); d.rect.setAttribute('y', d.orig.y); d.rect.setAttribute('width', w); d.rect.setAttribute('height', h); sizeTag(svg, d, d.orig.x, d.orig.y, w, h); d.el.style.translate = isoShift(w - d.orig.w, h - d.orig.h); }
@@ -4620,7 +4604,7 @@ function bindMap() {
     fitLabels(svg, wrap); const ro = mapState.ro = new ResizeObserver(() => { if (svg.isConnected) { if (Math.abs(svg.getBoundingClientRect().width - (svg._w || 0)) > 1) forgetLabels(svg, wrap); fitLabels(svg, wrap); } else { ro.disconnect(); if (mapState.ro === ro) mapState.ro = null; } }); ro.observe(svg); ro.observe($('#main')); // a wider or narrower drawing changes how big the names must be (and how Chrome sets their text); leaving the map resizes #main, and the old drawing is let go
     if (document.fonts && document.fonts.status !== 'loaded') document.fonts.ready.then(() => { if (svg.isConnected) { forgetLabels(svg, wrap); fitLabels(svg, wrap); } }); // names measured in the fallback font are measured again in IBM Plex Mono
   }
-  for (const el of svg.querySelectorAll('.rlabel, .plabel, .ctext')) getComputedStyle(el).opacity; wrap.classList.remove('fitting'); // the names' styles settle before transitions come back
+  for (const el of svg.querySelectorAll('.rlabel, .plabel')) getComputedStyle(el).opacity; wrap.classList.remove('fitting'); // the names' styles settle before transitions come back
   bindEdit(svg, wrap);
   // hovering a row in the side list lights its marker
   wrap.parentElement.addEventListener('pointerover', e => { const li = e.target.closest('[data-hl]'); if (!li && mapState.sel) { const a = store.assets[mapState.sel]; light(a ? (hostOf(a) || a).id : null); return; } light(li ? li.dataset.hl : null); });
@@ -4684,8 +4668,8 @@ function setCam(svg, wrap, cam, animate = true) {
   const step = now => { const t = Math.min(1, (now - t0) / 240), e = 1 - Math.pow(1 - t, 3); apply({ x: from.x + (target.x - from.x) * e, y: from.y + (target.y - from.y) * e, w: from.w + (target.w - from.w) * e, h: from.h + (target.h - from.h) * e }); if (t < 1) mapState.anim = requestAnimationFrame(step); };
   mapState.anim = requestAnimationFrame(step);
 }
-// With Labels on, every room name stands on the drawing, 10.5-21 px tall on screen whatever the zoom. Names may not cover each other
-// or a callout, and must fit their room (in 3D, its floor's width at the spot); a name can take its room's other spots (3D) or two lines (Plan). As many names as
+// With Labels on, every room name stands on the drawing, 10.5-21 px tall on screen whatever the zoom. Names may not cover each other,
+// and must fit their room (in 3D, its floor's width at the spot); a name can take its room's other spots (3D) or two lines (Plan). As many names as
 // fit at 8 px are placed first (biggest rooms first), then each grows as far as its neighbours allow. Only a name that fits nowhere
 // steps aside (.crowd), and the title block counts those. Names are click-through (styles.css). Sizes come from getBBox in drawing
 // units, measured once per drawing (and again after a resize or a late web font) with the camera on the whole floor: Chrome sets
@@ -4702,7 +4686,6 @@ function fitLabels(svg, wrap, ppu = null) {
   const m = mapData(), here = m.rooms.filter(r => r.floor === mapState.floor), area = k => here.filter(r => roomKey(r) === k).reduce((n, r) => n + r.w * r.h, 0);
   const scaled = (b, k, at = 0.5, ax = 0.5, dx = 0, dy = 0) => { const ox = b.x + b.width * ax, oy = b.y + b.height * at; return { x0: ox - (ox - b.x) * k + dx, x1: ox + (b.x + b.width - ox) * k + dx, y0: oy - (oy - b.y) * k + dy, y1: oy + (b.y + b.height - oy) * k + dy }; }; // at, ax: where the transform origin sits (0 top/left to 1 bottom/right)
   const px6 = 6 / ppu, px1 = 1 / ppu, hit = (p, q) => p.x0 < q.x1 + px6 && p.x1 > q.x0 - px6 && p.y0 < q.y1 + px1 && p.y1 > q.y0 - px1; // 6 px apart side by side, so two names do not read as one; stacked, the text box's own leading is the gap
-  const taken = [...svg.querySelectorAll('.callout')].filter(c => getComputedStyle(c).display !== 'none').map(c => scaled(c.querySelector('.ctext').getBBox(), Math.min(1, 1.1 / ppu), 0.5, 0)); // callouts scale from their left end
   const els = [...svg.querySelectorAll(iso ? '.rlabel' : '.plabel')].sort((p, q) => area(q.dataset.focus) - area(p.dataset.focus));
   let settle = false; // a pass outside bindMap that measures sets its names without animating them (see the end)
   if (!svg._things || els.some(el => !el._ways)) { // measured on the whole floor with the names at the size they take there, then the camera and sizes go back
@@ -4713,8 +4696,8 @@ function fitLabels(svg, wrap, ppu = null) {
         : [false, true].flatMap(two => planLines(el, two) ? [{ two, dx: 0, dy: 0, b: el.getBBox() }] : []); // set, then measure, each in turn
       el._at = iso ? 0.5 : el.classList.contains('low') ? 1 : 0; el._room = !iso && here.filter(r => roomKey(r) === el.dataset.focus).sort((p, q) => q.w * q.h - p.w * p.h)[0];
     }
-    // a thing's own shape, not its name under it (which shows or hides with the zoom); plan markers stand at a translate
-    svg._things = svg._things || [...svg.querySelectorAll('.marker')].map(m => { const t = m.transform.baseVal.consolidate(), e = t ? t.matrix.e : 0, f = t ? t.matrix.f : 0; const bs = [...m.children].filter(c => !c.classList.contains('mlabel') && c.getBBox).map(c => c.getBBox()).filter(b => b.width || b.height); if (!bs.length) bs.push(m.getBBox()); return { x0: Math.min(...bs.map(b => b.x)) + e, x1: Math.max(...bs.map(b => b.x + b.width)) + e, y0: Math.min(...bs.map(b => b.y)) + f, y1: Math.max(...bs.map(b => b.y + b.height)) + f }; });
+    // a thing's own shape; plan markers stand at a translate
+    svg._things = svg._things || [...svg.querySelectorAll('.marker')].map(m => { const t = m.transform.baseVal.consolidate(), e = t ? t.matrix.e : 0, f = t ? t.matrix.f : 0; const bs = [...m.children].filter(c => c.getBBox).map(c => c.getBBox()).filter(b => b.width || b.height); if (!bs.length) bs.push(m.getBBox()); return { x0: Math.min(...bs.map(b => b.x)) + e, x1: Math.max(...bs.map(b => b.x + b.width)) + e, y0: Math.min(...bs.map(b => b.y)) + f, y1: Math.max(...bs.map(b => b.y + b.height)) + f }; });
     svg._w = box.width; if (vb) svg.setAttribute('viewBox', vb);
   }
   wrap.style.setProperty('--rscale', s.toFixed(3));
@@ -4726,8 +4709,8 @@ function fitLabels(svg, wrap, ppu = null) {
   const first = (el, sizes, others, dodge) => { for (const k of sizes) for (const d of dodge ? [true, false] : [false]) for (const w of el._ways) { const b = scaled(w.b, k, el._at, 0.5, w.dx, w.dy); if (inRoom(el, b, w) && !others.some(t => hit(b, t)) && (!d || clear(b))) return { ...w, k, b }; } return null; };
   // first as many names as fit at the smallest size, then each (biggest rooms first) grows as far as the names around it allow
   const got = new Map();
-  for (const el of els) { const g = first(el, [lo], [...taken, ...[...got.values()].map(v => v.b)], false); if (g) got.set(el, g); }
-  for (const [el, g] of got) got.set(el, first(el, ks.filter(k => k > g.k - 1e-6), [...taken, ...[...got].filter(([e]) => e !== el).map(([, v]) => v.b)], true) || g);
+  for (const el of els) { const g = first(el, [lo], [...got.values()].map(v => v.b), false); if (g) got.set(el, g); }
+  for (const [el, g] of got) got.set(el, first(el, ks.filter(k => k > g.k - 1e-6), [...got].filter(([e]) => e !== el).map(([, v]) => v.b), true) || g);
   for (const el of els) {
     const g = got.get(el); if (!iso) planLines(el, !!(g && g.two));
     el.classList.toggle('crowd', !g); if (!g) continue;
