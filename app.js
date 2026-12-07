@@ -5357,7 +5357,7 @@ $('#editor-form').addEventListener('submit', async e => {
   }
   if (coll === 'pages') { const wanted = dlg._base.slug || slugify(out.title); out.slug = wanted; const clash = list('pages').find(p => p.slug === wanted && p.id !== out.id); if (clash) out.slug = `${wanted}-${uid().slice(0, 4)}`; }
   if (coll === 'assets' && out.odometer != null && !out.odometerOn) out.odometerOn = today(); // a reading needs a date to count
-  if (coll === 'todos') out.doneOn = out.status !== 'done' ? null : cur.status === 'done' && parseDate(cur.doneOn) ? cur.doneOn : today(); // done here: today, as its tick says; reopened: no date
+  if (coll === 'todos') out.doneOn = out.status !== 'done' ? null : cur.status === 'done' ? cur.doneOn ?? null : today(); // done here: today, as its tick says; already done: its own date, or none; reopened: no date
   if (coll === 'schedule' && out.unit === 'miles') { if (out.everyMiles == null) out.everyMiles = out.every; out.every = null; out.unit = 'months'; } // an old miles-only row becomes a mileage interval
   if (coll === 'schedule' && !parseDate(out.nextDue) && parseDate(out.lastDone) && Number(out.every) > 0) out.nextDue = addInterval(out.lastDone, Number(out.every), out.unit || 'months'); // a last-done date and an interval give the next date, as a Done would
   const odo = editorOdo(); // a reading out of step with the car's others waits for a second Save
