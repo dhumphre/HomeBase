@@ -573,13 +573,14 @@ const NAV = [
 ];
 
 // ---------------------------------------------------------------- render
+let drawnDay = ''; // the day the page was last drawn for: due labels, overdue groups and the nav badges all count from it
 function render() {
   for (const k in DATE_FMT) delete DATE_FMT[k]; // date formats are rebuilt each draw, in the device's time zone now
   const appEl = $('#app');
   if (!state.user) { if (!authed) return; appEl.dataset.state = 'out'; $('#landing').hidden = false; $('#shell').hidden = true; return; }
   if (mapState.drag) { if (state.route.view === 'map') { mapState.pendingRender = true; return; } mapState.drag = null; mapState.pendingRender = false; } // never re-render mid-drag; leaving the map drops the drag
   appEl.dataset.state = 'in'; $('#landing').hidden = true; $('#shell').hidden = false;
-  catFresh();
+  drawnDay = today(); catFresh();
   renderNav();
   const { view, id } = state.route;
   const views = { home, map, log, costs, schedule, todos, assets, meds, spices, projects, pages, games, settings, help };
@@ -4152,10 +4153,13 @@ function catsOn(rooms) {
   for (const c of life.cats) if (c.floor === floor) catDraw(c, out, now, moving);
   return out;
 }
-// A page with cats on it keeps up with them: on each minute while it is in view (and nothing is being dragged or the layout edited),
-// it is drawn again if any cat has started doing something else since it was drawn, or every 5 minutes as the sun and moon move
+// The minute clock, run too when the tab comes back into view (and never while something is being dragged). Once the date has
+// turned, whatever page is up is drawn again, so its "today", due labels, overdue groups and nav badges move on a day. A page with
+// cats on it keeps up with them: it is drawn again if any cat has started doing something else since it was drawn (and the layout
+// is not being edited), or every 5 minutes as the sun and moon move
 function catTick() {
   if (document.hidden || !state.user || !state.ready || !state.route || mapState.drag) return;
+  if (today() !== drawnDay) { render(); return; } // past midnight: every 'today', 'in 1d', overdue group and badge moves on a day, whatever the page
   const { view, id } = state.route, a = view === 'assets' && id ? store.assets[id] : null;
   const shows = view === 'map' ? mapState.view === 'iso' && mapState.mode !== 'edit' : view === 'home' ? !!$('#home-svg') : !!(a && isPet(a) && COATS[a.coat]);
   if (shows && (catSig(catScene()) !== catShown || (Date.now() - sunDrawn > 5 * 60000 && document.querySelector('svg .sky')))) render();
