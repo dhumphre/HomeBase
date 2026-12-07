@@ -1731,7 +1731,9 @@ const lifeLine = a => { const lf = lifespan(a); return lf ? `<div class="tip-lin
 function ageOf(a) {
   const from = a.born || a.purchased || (/^\d{4}$/.test(String(a.year || '')) ? `${a.year}-07-01` : null); if (!from) return null;
   const days = -daysUntil(from); if (!Number.isFinite(days) || days < 0) return null;
-  return { years: Math.floor(days / 365.25), days, since: a.born ? `born ${fmtDate(a.born)}` : a.purchased ? `${isPet(a) ? 'here since' : 'bought'} ${fmtDate(a.purchased)}` : isPet(a) ? `born ${a.year}` : `${a.year} model` };
+  const f = parseDate(from), t = parseDate(today()); if (!f) return null; // both local midnight, as daysUntil reads them
+  const years = t.getFullYear() - f.getFullYear() - (t.getMonth() < f.getMonth() || (t.getMonth() === f.getMonth() && t.getDate() < f.getDate()) ? 1 : 0); // whole years by the calendar, so the count goes up on the birthday itself, not a day or so after
+  return { years, days, since: a.born ? `born ${fmtDate(a.born)}` : a.purchased ? `${isPet(a) ? 'here since' : 'bought'} ${fmtDate(a.purchased)}` : isPet(a) ? `born ${a.year}` : `${a.year} model` };
 }
 function carDash(a) {
   const odo = odometerOf(a.id);
@@ -1748,7 +1750,7 @@ function carDash(a) {
       ${w ? `<p class="field-note warn" id="odo-warn"${w.said ? '' : ' role="alert"'}>${esc(w.msg)}</p>` : ''}</div>
     <div class="tile next ${next ? (next.i.eff < 0 ? 'warn' : next.i.eff <= 30 ? 'soon' : '') : ''}"><div class="n small">${next ? esc(next.s.task) : 'Nothing due'}</div><div class="l">next up${next ? ` · ${esc(dueText(next.s)[0])}` : ''}</div></div>
     <div class="tile spent"><div class="n">${money(spent) || '$0'}</div><div class="l">spent, 12 months</div></div>
-    <div class="tile age"><div class="n">${age ? (age.years < 1 ? '<1' : age.years) : '—'}</div><div class="l">${age ? `yrs old · ${esc(age.since)}` : 'age unknown'}</div></div>
+    <div class="tile age"><div class="n">${age ? (age.years < 1 ? '<1' : age.years) : '—'}</div><div class="l">${age ? `${age.years > 1 ? 'yrs' : 'yr'} old · ${esc(age.since)}` : 'age unknown'}</div></div>
   </div>`;
 }
 
