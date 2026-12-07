@@ -908,7 +908,7 @@ function homeModel() {
 // The checkbox sits in a label (.tick) that grows to a 44 px target on a phone without moving anything; the priority is a word, not a
 // colour alone.
 function todoRow(t) {
-  const [lbl, cls] = t.due ? dueLabel(t.due) : ['', 'm'];
+  const [lbl, cls] = t.status === 'done' ? [parseDate(t.doneOn) ? `done ${fmtDate(t.doneOn)}` : '', 'm'] : t.due ? dueLabel(t.due) : ['', 'm']; // a done one says when, not how overdue it was
   const pri = Object.hasOwn(PRI, t.priority) ? `<span class="chip ${t.priority}" title="${esc(t.priority)} priority">${esc(t.priority)}<span class="vh"> priority</span></span>` : '';
   const st = t.status === 'waiting' || t.status === 'doing' ? chip(t.status) : '', where = assetName(t.asset) || t.area || '';
   // The name has the row's whole width and wraps, so a narrow card shows all of it; priority, status, when it is due and what it is
@@ -1220,12 +1220,15 @@ function todos(id) {
   if (f.area) rows = rows.filter(r => r.area === f.area);
   if (f.q) rows = rows.filter(r => `${r.name} ${r.notes || ''}`.toLowerCase().includes(f.q.toLowerCase()));
   const open = rows.filter(t => t.status !== 'done').sort(todoOrder);
-  const done = rows.filter(t => t.status === 'done').sort(by('updated', -1)).slice(0, 25);
+  // Done: the day each was done first (or with none, the day it was last saved), so a later edit does not bring an old one to the top.
+  // The latest 25 show; the rest fold under "N older", still on the page (Prev and Next on a to-do step through them too).
+  const doneKey = t => parseDate(t.doneOn) ? t.doneOn : t.updated ? ymd(new Date(t.updated)) : '';
+  const allDone = rows.filter(t => t.status === 'done').sort((a, b) => doneKey(b).localeCompare(doneKey(a)) || (b.updated || 0) - (a.updated || 0)), done = allDone.slice(0, 25);
   return `
     ${head('To-dos', { eyebrow: `${open.length} open`, actions: btn('+ To-do', 'new', 'data-coll="todos"', 'btn primary small') })}
     ${toolbar('todos', f)}
     <div class="card">${open.length ? `<ul class="rows">${open.map(todoRow).join('')}</ul>` : `<div class="empty">Nothing open.</div>`}</div>
-    ${done.length ? `<div class="section"><h2>Done</h2><div class="card"><ul class="rows">${done.map(todoRow).join('')}</ul></div></div>` : ''}`;
+    ${done.length ? `<div class="section todo-done"><h2>Done <span class="n">${allDone.length}</span></h2><div class="card"><ul class="rows">${done.map(todoRow).join('')}</ul>${allDone.length > done.length ? `<details class="setup-more" data-keep="todos-done"><summary>${allDone.length - done.length} older</summary><ul class="rows">${allDone.slice(done.length).map(todoRow).join('')}</ul></details>` : ''}</div></div>` : ''}`;
 }
 
 // ----- spices
@@ -1858,6 +1861,7 @@ function detail(coll, id) {
     const [lbl, cls] = dueText(d); rows.unshift(['Due', `<span class="${cls}">${esc(lbl)}</span>`]); if (d.schedule === undefined && d.asset && isCar(store.assets[d.asset])) { const odo = odometerOf(d.asset); rows.push(['Odometer', odo ? `${miles(odo.miles)} mi · ${fmtDate(odo.on)}` : 'no reading yet']); } }
   if (coll === 'spices') { const [lbl, cls] = spiceLabel(d); rows.unshift(['Status', `<span class="${cls}">${esc(lbl)}</span>`]); }
   if (coll === 'log' && d.schedule && store.schedule[d.schedule]) rows.push(['From task', `<a href="#/schedule/${d.schedule}">${esc(store.schedule[d.schedule].task)}</a>`]);
+  if (coll === 'todos' && d.status === 'done' && parseDate(d.doneOn)) rows.splice(rows.findIndex(r => r[0] === 'Status') + 1, 0, ['Done on', esc(fmtDate(d.doneOn))]);
   const logged = coll === 'todos' && d.status === 'done' && store.assets[d.asset] && todoEntry(d); if (logged) rows.push(['Logged', `<a href="#/log/${logged.id}">${esc(fmtDate(logged.date) || 'Log entry')}</a>`]); // see logTodo
   const notes = d.notes || d.body;
   const extra = coll === 'games' ? (/^https?:\/\//i.test(d.metacritic || '') ? `<a class="btn small" href="${esc(d.metacritic)}" target="_blank" rel="noopener">Metacritic ↗</a>` : '') : coll === 'spices' ? spiceBtns(d) : coll === 'schedule' ? (noBasis(d) ? btn('Set last done…', 'baseline', `data-id="${id}"`, 'btn small') : '') + btn('Mark done…', 'complete-sheet', `data-id="${id}"`, 'btn primary small') : coll === 'todos' && d.status !== 'done' ? btn('Mark done', 'toggle-todo', `data-id="${id}"`, 'btn primary small') : coll === 'todos' && store.assets[d.asset] && !logged ? btn('Log it…', 'todo-log', `data-id="${id}" title="Add this work to the log"`) : '';
@@ -5275,6 +5279,7 @@ $('#editor-form').addEventListener('submit', async e => {
   }
   if (coll === 'pages') { const wanted = dlg._base.slug || slugify(out.title); out.slug = wanted; const clash = list('pages').find(p => p.slug === wanted && p.id !== out.id); if (clash) out.slug = `${wanted}-${uid().slice(0, 4)}`; }
   if (coll === 'assets' && out.odometer != null && !out.odometerOn) out.odometerOn = today(); // a reading needs a date to count
+  if (coll === 'todos') out.doneOn = out.status !== 'done' ? null : dlg._base.status === 'done' && parseDate(dlg._base.doneOn) ? dlg._base.doneOn : today(); // done here: today, as its tick says; reopened: no date
   if (coll === 'schedule' && out.unit === 'miles') { if (out.everyMiles == null) out.everyMiles = out.every; out.every = null; out.unit = 'months'; } // an old miles-only row becomes a mileage interval
   if (coll === 'schedule' && !parseDate(out.nextDue) && parseDate(out.lastDone) && Number(out.every) > 0) out.nextDue = addInterval(out.lastDone, Number(out.every), out.unit || 'months'); // a last-done date and an interval give the next date, as a Done would
   const odo = editorOdo(); // a reading out of step with the car's others waits for a second Save
