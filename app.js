@@ -2595,7 +2595,7 @@ function map() {
           <li>A number on a thing counts the parts docked inside it.</li>
           <li>The light is the light outside now: the sun or moon out past the house the way it lies, the house's shadow, and after dark the windows lit. Windows you add (<b>Edit layout</b>, <b>Window</b>) let the sun in, and say there which way the top of the plan faces.</li>
           <li><kbd>[</kbd> <kbd>]</kbd> step through things, <kbd>Esc</kbd> closes, <kbd>Ctrl K</kbd> searches everything.</li></ul></div>`}
-        <div class="sheet-title"><b>${esc(floor.name)}<span class="sheet-room" id="sheet-room" aria-live="polite"></span></b><span>${new Set(rooms.map(roomKey)).size} rooms · ${placed.length} component${placed.length === 1 ? '' : 's'}${doors.length ? ` · ${doors.length} doors` : ''}${windows.length ? ` · ${windows.length} window${windows.length === 1 ? '' : 's'}` : ''}</span><span class="sheet-view"><span class="sv">${edit ? `Editing layout · ${iso ? '3D' : 'Plan'}` : iso ? 'Isometric · 30°' : 'Plan'} · Home Base${northArrow(m.north, iso)}</span>${labels ? '<span class="map-crowd"></span>' : ''}</span>
+        <div class="sheet-title"><b>${esc(floor.name)}<span class="sheet-room" id="sheet-room"></span></b><span>${new Set(rooms.map(roomKey)).size} rooms · ${placed.length} component${placed.length === 1 ? '' : 's'}${doors.length ? ` · ${doors.length} doors` : ''}${windows.length ? ` · ${windows.length} window${windows.length === 1 ? '' : 's'}` : ''}</span><span class="sheet-view"><span class="sv">${edit ? `Editing layout · ${iso ? '3D' : 'Plan'}` : iso ? 'Isometric · 30°' : 'Plan'} · Home Base${northArrow(m.north, iso)}</span>${labels ? '<span class="map-crowd"></span>' : ''}</span>
           <span class="map-key" role="group" aria-label="Key"><i class="over"></i>overdue<i class="soon"></i>due soon<i class="todo"></i>to-do<i class="ok"></i>ok<i class="none"></i>none</span></div>
       </div>
       <aside class="map-side ${edit ? '' : 'rail'} ${rail && cardId ? 'carded' : ''}">${panel}${rail ? cardEl : ''}</aside>
@@ -4774,7 +4774,7 @@ function roomHud(svg) {
   const r = key && mapData().rooms.find(x => x.floor === mapState.floor && roomKey(x) === key);
   if (!r) { el.textContent = ''; el.closest('.sheet-title').classList.remove('has-room'); return; }
   const n = list('assets').filter(a => placeOf(a).key === `${mapState.floor}|${key}`).length;
-  el.innerHTML = `<i>›</i>${esc(r.name)}${n ? `<small>${n} thing${n === 1 ? '' : 's'}</small>` : ''}`; el.closest('.sheet-title').classList.add('has-room');
+  el.innerHTML = `<i aria-hidden="true">›</i>${esc(r.name)}${n ? `<small>${n} thing${n === 1 ? '' : 's'}</small>` : ''}`; el.closest('.sheet-title').classList.add('has-room');
 }
 function focusAsset(svg, wrap, id, animate = true) {
   const p = resolvePlaced(mapState.floor).find(p => p.a.id === id && !p.lost); if (!p) return;
