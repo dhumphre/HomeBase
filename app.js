@@ -2554,16 +2554,22 @@ function map() {
     : mapList(floor, statusRows);
 
   // the plan fits the rooms when just looking, with a strip above for the Find pill and, where the title block stands on the
-  // drawing (the rail width up; narrower, it steps under the plan), one below for it; editing shows the whole canvas to draw on.
+  // drawing (the rail width up; narrower, it steps under the plan), one below for it; editing shows the whole canvas to draw on,
+  // run out past an edge only where a room or thing lies beyond it (so a yard behind the house can still be seen and moved).
   // With the title under it, a plan in a taller box sits at the bottom, so the spare height goes to the pill, not above the title.
   // With the title on it, data-foot keeps the fitted box, and bindCamera runs the strip on down until the rooms clear the title (planFoot).
   const below = matchMedia(MAP_RAIL).matches ? 110 : 40;
-  const pb = edit || !rooms.length ? [0, 0, MAP_W, MAP_H] : (() => { const x0 = Math.min(...rooms.map(r => r.x)) - 40, y0 = Math.min(...rooms.map(r => r.y)) - 110; return [x0, y0, Math.max(...rooms.map(r => r.x + r.w)) + 40 - x0, Math.max(...rooms.map(r => r.y + r.h)) + below - y0]; })();
+  const pb = !rooms.length ? [0, 0, MAP_W, MAP_H] : edit ? (() => {
+    const bx = [...rooms.map(r => [r.x, r.y, r.x + r.w, r.y + r.h]), ...placed.filter(p => p.x != null).map(p => [p.x - p.shape.w / 2, p.y - p.shape.d / 2, p.x + p.shape.w / 2, p.y + p.shape.d / 2])];
+    const lo = i => Math.min(...bx.map(b => b[i])), hi = i => Math.max(...bx.map(b => b[i]));
+    const x0 = lo(0) < 0 ? lo(0) - 20 : 0, y0 = lo(1) < 0 ? lo(1) - 20 : 0, x1 = hi(2) > MAP_W ? hi(2) + 20 : MAP_W, y1 = hi(3) > MAP_H ? hi(3) + 20 : MAP_H;
+    return [x0, y0, x1 - x0, y1 - y0];
+  })() : (() => { const x0 = Math.min(...rooms.map(r => r.x)) - 40, y0 = Math.min(...rooms.map(r => r.y)) - 110; return [x0, y0, Math.max(...rooms.map(r => r.x + r.w)) + 40 - x0, Math.max(...rooms.map(r => r.y + r.h)) + below - y0]; })();
   // the selected thing's card renders with the page (so a rebuild keeps its scroll): in the rail in place of the list where there is
   // one, else floating on the drawing (on a phone, under it). bindMap's selHere makes the same call.
   const rail = !edit && matchMedia(MAP_RAIL).matches, selA = !edit && store.assets[mapState.sel], cardId = selA && placed.some(p => p.a.id === (hostOf(selA) || selA).id) ? selA.id : null;
   const cardEl = `<div class="map-card" id="map-card" role="region" aria-labelledby="map-card-name" tabindex="-1" ${cardId ? `data-id="${cardId}"` : 'hidden'}>${cardId ? cardHtml(cardId, rail) : ''}</div>`;
-  const sheet = edit ? `width="${MAP_W}" height="${MAP_H}"` : `x="-600" y="-600" width="${MAP_W + 1200}" height="${MAP_H + 1200}"`; // the paper runs past the canvas when the view reaches beyond it
+  const sheet = edit ? `x="${pb[0]}" y="${pb[1]}" width="${pb[2]}" height="${pb[3]}"` : `x="-600" y="-600" width="${MAP_W + 1200}" height="${MAP_H + 1200}"`; // the paper runs past the canvas when the view reaches beyond it
   const planSvg = `<svg id="map-svg" viewBox="${pb.join(' ')}" ${!edit && rooms.length && below === 110 ? `data-foot="${pb.join(' ')}"` : ''} ${below < 110 && !edit ? 'preserveAspectRatio="xMidYMax meet"' : ''} xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
           <defs><pattern id="grid" width="${SNAP * 5}" height="${SNAP * 5}" patternUnits="userSpaceOnUse"><path d="M ${SNAP * 5} 0 L 0 0 0 ${SNAP * 5}" class="gridline"/></pattern></defs>
           <rect ${sheet} class="ground"/>${bg}<rect ${sheet} fill="url(#grid)" class="gridfill"/>
@@ -4433,6 +4439,7 @@ function bindMap() {
   const isoShift = (dx, dy) => `${f1((dx - dy) * 0.866)}px ${f1((dx + dy) * 0.5)}px`; // a plan move as a move on the 3D drawing (CSS translate, which adds to any transform an element has)
   const snap = v => Math.round(v / SNAP) * SNAP;
   const clamp = (v, max) => Math.max(0, Math.min(max, v));
+  const keep = (v, was, max) => Math.min(Math.max(v, Math.min(0, was)), Math.max(max, was)); // a move keeps a piece on the canvas, or no further off it than it was
   const room = id => mapData().rooms.find(r => r.id === id);
 
   // room names stay out of the way until the pointer is over the room (or a component in it); a tap does the same on a touch screen
@@ -4516,12 +4523,12 @@ function bindMap() {
       const dx = snap(p.x - d.start.x), dy = snap(p.y - d.start.y);
       if (isoView && d.type !== 'draw') { // 3D: the piece's floor, walls, name and handle slide; a thing's model; a resize shows the new outline
         if (d.type === 'room') d.els.forEach(el => { el.style.translate = isoShift(dx, dy); });
-        else if (d.type === 'asset') { const sx = clamp(snap(d.orig.x + dx), MAP_W) - d.orig.x, sy = clamp(snap(d.orig.y + dy), MAP_H) - d.orig.y; d.els.forEach(el => { el.style.translate = isoShift(sx, sy); }); }
+        else if (d.type === 'asset') { const sx = keep(snap(d.orig.x + dx), d.orig.x, MAP_W) - d.orig.x, sy = keep(snap(d.orig.y + dy), d.orig.y, MAP_H) - d.orig.y; d.els.forEach(el => { el.style.translate = isoShift(sx, sy); }); }
         else if (d.type === 'resize') { const w = Math.max(40, d.orig.w + dx), h = Math.max(40, d.orig.h + dy); if (!d.rect) { d.rect = document.createElementNS('http://www.w3.org/2000/svg', 'rect'); d.rect.setAttribute('class', 'drawing'); d.rect.setAttribute('rx', '6'); $('#scratch', svg).append(d.rect); } d.rect.setAttribute('x', d.orig.x); d.rect.setAttribute('y', d.orig.y); d.rect.setAttribute('width', w); d.rect.setAttribute('height', h); sizeTag(svg, d, d.orig.x, d.orig.y, w, h); d.el.style.translate = isoShift(w - d.orig.w, h - d.orig.h); }
         return;
       }
       if (d.type === 'room') { d.el.setAttribute('transform', `translate(${dx},${dy})`); if (d.lbl) d.lbl.setAttribute('transform', `translate(${dx},${dy})`); } // its name, on the layer over the things, goes along
-      else if (d.type === 'asset') { const nx = clamp(snap(d.orig.x + dx), MAP_W), ny = clamp(snap(d.orig.y + dy), MAP_H); d.el.setAttribute('transform', `translate(${nx},${ny})`); for (const el of d.els) if (el.dataset.turn) el.style.translate = `${nx - d.orig.x}px ${ny - d.orig.y}px`; }
+      else if (d.type === 'asset') { const nx = keep(snap(d.orig.x + dx), d.orig.x, MAP_W), ny = keep(snap(d.orig.y + dy), d.orig.y, MAP_H); d.el.setAttribute('transform', `translate(${nx},${ny})`); for (const el of d.els) if (el.dataset.turn) el.style.translate = `${nx - d.orig.x}px ${ny - d.orig.y}px`; }
       else if (d.type === 'resize') { const w = Math.max(40, d.orig.w + dx), h = Math.max(40, d.orig.h + dy); const fl = d.el.querySelector('rect.floor'); fl.setAttribute('width', w); fl.setAttribute('height', h); const pw = d.el.querySelector('path.wall'); if (pw) pw.setAttribute('d', `M${d.orig.x} ${d.orig.y}h${w}v${h}h${-w}z`); const hd = d.el.querySelector('.handle'); hd.setAttribute('x', d.orig.x + w - 14); hd.setAttribute('y', d.orig.y + h - 14); sizeTag(svg, d, d.orig.x, d.orig.y, w, h); }
       else if (d.type === 'draw') { const x = Math.min(d.start.x, p.x), y = Math.min(d.start.y, p.y), w = Math.abs(snap(p.x) - snap(d.start.x)), h = Math.abs(snap(p.y) - snap(d.start.y)); d.rect.setAttribute('x', snap(x)); d.rect.setAttribute('y', snap(y)); d.rect.setAttribute('width', w); d.rect.setAttribute('height', h); sizeTag(svg, d, snap(x), snap(y), w, h); }
       return;
@@ -4570,7 +4577,7 @@ function bindMap() {
     if (d.type === 'room') {
       const old = m.rooms.find(r => r.id === d.id);
       if (old && (dx || dy)) {
-        const nr = { ...old, x: clamp(old.x + dx, MAP_W - old.w), y: clamp(old.y + dy, MAP_H - old.h) }; const ddx = nr.x - old.x, ddy = nr.y - old.y;
+        const nr = { ...old, x: keep(old.x + dx, old.x, MAP_W - old.w), y: keep(old.y + dy, old.y, MAP_H - old.h) }; const ddx = nr.x - old.x, ddy = nr.y - old.y;
         // doors on this room's own walls move with it; a door shared with a neighbouring room that stays put stays on the neighbour's wall
         const doors = m.doors.map(dr => dr.floor === old.floor && onWall(dr, old) && !shared(dr, old) ? { ...dr, x: dr.x + ddx, y: dr.y + ddy } : dr);
         const windows = m.windows.map(w => w.floor === old.floor && onWall(w, old) ? { ...w, x: w.x + ddx, y: w.y + ddy } : w); // on an outside wall, so the room's own
@@ -4585,7 +4592,7 @@ function bindMap() {
         await saveMap({ rooms: m.rooms.map(r => r.id === d.id ? nr : r), doors: m.doors.map(follow), windows: m.windows.map(follow) }); // doors and windows on the moving right and bottom walls go with them
       } else render();
     }
-    else if (d.type === 'asset') { const a = store.assets[d.id]; const pos = { floor: mapState.floor, x: clamp(snap(d.orig.x + dx), MAP_W), y: clamp(snap(d.orig.y + dy), MAP_H), ...keepOnMove(a.map) }; if (dx || dy) { pushUndo({ assets: [{ id: a.id, map: a.map || null }] }); await save('assets', { ...a, map: pos }); } else render(); } // a press without a move only selects it (to turn); pinning a room's thing takes a drag. Pinned, it keeps the way it faces
+    else if (d.type === 'asset') { const a = store.assets[d.id]; const pos = { floor: mapState.floor, x: keep(snap(d.orig.x + dx), d.orig.x, MAP_W), y: keep(snap(d.orig.y + dy), d.orig.y, MAP_H), ...keepOnMove(a.map) }; if (dx || dy) { pushUndo({ assets: [{ id: a.id, map: a.map || null }] }); await save('assets', { ...a, map: pos }); } else render(); } // a press without a move only selects it (to turn); pinning a room's thing takes a drag. Pinned, it keeps the way it faces
     else if (d.type === 'draw') {
       d.rect.remove();
       const cx = v => clamp(snap(v), MAP_W), cy = v => clamp(snap(v), MAP_H); // a drag that started in the margin still draws on the canvas
