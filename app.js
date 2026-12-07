@@ -30,7 +30,9 @@ const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')
 const addDays = (s, n) => { const d = parseDate(s) || parseDate(today()); d.setDate(d.getDate() + n); return ymd(d); };
 const daysBetween = (a, b) => { const p = parseDate(a), q = parseDate(b); return p && q ? Math.round((q - p) / 86400000) : null; };
 const miles = n => Number(n).toLocaleString();
-const addInterval = (s, n, unit) => { const d = parseDate(s) || parseDate(today()); if (unit === 'weeks') d.setDate(d.getDate() + 7 * n); else if (unit === 'years') d.setFullYear(d.getFullYear() + n); else d.setMonth(d.getMonth() + n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+// Months and years stay inside the month they land in: Jan 31 + 1 month is Feb 28 (not Mar 3, as setMonth would make it), and
+// Feb 29 + 1 year is Feb 28
+const addInterval = (s, n, unit) => { const d = parseDate(s) || parseDate(today()); if (unit === 'weeks') { d.setDate(d.getDate() + 7 * n); return ymd(d); } const day = d.getDate(); d.setDate(1); d.setMonth(d.getMonth() + (unit === 'years' ? 12 * n : n)); d.setDate(Math.min(day, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate())); return ymd(d); };
 const money = n => n == null || n === '' ? '' : Number(n).toLocaleString(undefined, { style: 'currency', currency: 'USD', maximumFractionDigits: 0 });
 const slugify = s => String(s || '').toLowerCase().normalize('NFKD').replace(/[^\w\s-]/g, '').trim().replace(/[\s_]+/g, '-').replace(/-+/g, '-').slice(0, 80) || 'page';
 const dueLabel = s => { const n = daysUntil(s); if (n == null) return ['', 'm']; if (n < 0) return [`${-n}d overdue`, 'm over']; if (n === 0) return ['today', 'm due']; if (n <= 30) return [`in ${n}d`, 'm due']; return [fmtDate(s), 'm']; };
@@ -1096,8 +1098,8 @@ function laterOpts(s) {
   const skip = every > 0 && s.unit !== 'miles' ? addInterval(s.nextDue, every, s.unit || 'months') : '';
   return [skip && ['skip', 'Skip this one', skip], ['week', 'Snooze 1 week', addDays(from, 7)], ['month', 'Snooze 1 month', nextMonth(from)]].filter(o => o && (o[0] === 'skip' || o[2] !== skip));
 }
-// A month on, kept inside the next month: Jan 31 snoozes to Feb 28, not Mar 3 as setMonth would make it.
-const nextMonth = s => { const d = parseDate(s) || parseDate(today()), day = d.getDate(); d.setDate(1); d.setMonth(d.getMonth() + 1); d.setDate(Math.min(day, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate())); return ymd(d); };
+// A month on, kept inside the next month (addInterval clamps): Jan 31 snoozes to Feb 28
+const nextMonth = s => addInterval(s, 1, 'months');
 const laterMenu = s => !parseDate(s.nextDue) ? '' : `<details class="row-menu" data-id="${s.id}" data-keep-here="later:${s.id}"><summary class="btn small ghost" title="Skip or snooze" aria-label="Skip or snooze: ${esc(s.task)}" data-keep-focus="later:${s.id}">⋯</summary><div class="menu">
   ${laterOpts(s).map(([k, l, to]) => `<button type="button" data-action="sched-later" data-id="${s.id}" data-by="${k}" data-keep-focus="later:${s.id}:${k}">${l}<span class="m">${fmtDate(to)}</span></button>`).join('')}${dueInfo(s).everyMiles ? '<p>Moves the date only; the mileage still counts.</p>' : ''}</div></details>`;
 document.addEventListener('click', e => {
