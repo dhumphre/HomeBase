@@ -2555,6 +2555,7 @@ function map() {
   // the plan fits the rooms when just looking, with a strip above for the Find pill and, where the title block stands on the
   // drawing (the rail width up; narrower, it steps under the plan), one below for it; editing shows the whole canvas to draw on.
   // With the title under it, a plan in a taller box sits at the bottom, so the spare height goes to the pill, not above the title.
+  // With the title on it, data-foot keeps the fitted box, and bindCamera runs the strip on down until the rooms clear the title (planFoot).
   const below = matchMedia(MAP_RAIL).matches ? 110 : 40;
   const pb = edit || !rooms.length ? [0, 0, MAP_W, MAP_H] : (() => { const x0 = Math.min(...rooms.map(r => r.x)) - 40, y0 = Math.min(...rooms.map(r => r.y)) - 110; return [x0, y0, Math.max(...rooms.map(r => r.x + r.w)) + 40 - x0, Math.max(...rooms.map(r => r.y + r.h)) + below - y0]; })();
   // the selected thing's card renders with the page (so a rebuild keeps its scroll): in the rail in place of the list where there is
@@ -2562,7 +2563,7 @@ function map() {
   const rail = !edit && matchMedia(MAP_RAIL).matches, selA = !edit && store.assets[mapState.sel], cardId = selA && placed.some(p => p.a.id === (hostOf(selA) || selA).id) ? selA.id : null;
   const cardEl = `<div class="map-card" id="map-card" role="region" aria-labelledby="map-card-name" tabindex="-1" ${cardId ? `data-id="${cardId}"` : 'hidden'}>${cardId ? cardHtml(cardId, rail) : ''}</div>`;
   const sheet = edit ? `width="${MAP_W}" height="${MAP_H}"` : `x="-600" y="-600" width="${MAP_W + 1200}" height="${MAP_H + 1200}"`; // the paper runs past the canvas when the view reaches beyond it
-  const planSvg = `<svg id="map-svg" viewBox="${pb.join(' ')}" ${below < 110 && !edit ? 'preserveAspectRatio="xMidYMax meet"' : ''} xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  const planSvg = `<svg id="map-svg" viewBox="${pb.join(' ')}" ${!edit && rooms.length && below === 110 ? `data-foot="${pb.join(' ')}"` : ''} ${below < 110 && !edit ? 'preserveAspectRatio="xMidYMax meet"' : ''} xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
           <defs><pattern id="grid" width="${SNAP * 5}" height="${SNAP * 5}" patternUnits="userSpaceOnUse"><path d="M ${SNAP * 5} 0 L 0 0 0 ${SNAP * 5}" class="gridline"/></pattern></defs>
           <rect ${sheet} class="ground"/>${bg}<rect ${sheet} fill="url(#grid)" class="gridfill"/>
           <g id="rooms">${roomsSvg}</g><g id="doors">${doorsSvg}</g><g id="windows">${windowsSvg}</g><g id="markers">${markersSvg}</g><g id="plabels">${labelsSvg}</g><g class="thing-pins">${pinsSvg}</g>${thingP ? `<g id="handles">${(() => { const { x, y, shape: { w, d } } = thingP, right = x - w / 2 < 60; return turnHandle(thingP.a.id, right ? x + w / 2 : x - w / 2, y - d / 2, right ? 13 : -13, -13); })()}</g>` : ''}<g id="scratch"></g>
@@ -4778,10 +4779,25 @@ function focusAsset(svg, wrap, id, animate = true) {
   const free = 1 - cardCover(svg, wrap); // centred in the space left of a floating card
   setCam(svg, wrap, { x: (x0 + x1) / 2 - cw * free / 2, y: (y0 + y1) / 2 - ch / 2, w: cw, h: ch }, animate);
 }
+// Plan beside the rail: the title block stands on the foot of the drawing at a fixed size on screen, so the whole-floor view runs on
+// down (never shrinks) until the rooms end clear of it: its height, its 18 px from the sheet's edge and 16 px of air.
+function planFoot(svg, wrap) {
+  const f = svg.dataset.foot, t = wrap.querySelector('.sheet-title'); if (!f || !t) return false;
+  const [x, y, w, h] = f.split(' ').map(Number), b = svg.getBoundingClientRect(), need = t.offsetHeight + 18 + 16, k = h - 110; // k: the strip above and the rooms, in units
+  const s = b.width / w, H1 = 2 * (need - b.height / 2) / s + 2 * k; // still as wide as the box (centred, the spare height shared above and below)
+  const H = b.height <= need * 2 ? h : Math.max(h, H1 * s <= b.height ? H1 : k * b.height / (b.height - need)); // else as tall as the box, a little narrower
+  const v = { x, y, w, h: H }; if (mapState.base && sameCam(v, mapState.base)) return false;
+  mapState.base = v; return true;
+}
 function bindCamera(svg, wrap) {
+  mapState.base = null; if (planFoot(svg, wrap)) { const b = mapState.base; svg.setAttribute('viewBox', `${b.x} ${b.y} ${b.w} ${b.h.toFixed(1)}`); }
   mapState.base = vbOf(svg);
   const cam = mapState.cam; if (cam && cam.floor === mapState.floor && cam.view === mapState.view && mapState.mode === 'view') setCam(svg, wrap, cam, false); else { mapState.cam = null; wrap.querySelector('.map-reset').hidden = true; pinScale(svg); }
-  const pinRo = new ResizeObserver(() => { if (svg.isConnected) pinScale(svg); else pinRo.disconnect(); }); pinRo.observe(svg); // a wider or narrower window, or a phone turned
+  const pinRo = new ResizeObserver(() => { // a wider or narrower window, or a phone turned; beside the rail the plan's foot is fitted again first
+    if (!svg.isConnected) { pinRo.disconnect(); return; }
+    if (planFoot(svg, wrap)) { const b = mapState.base; if (mapState.cam) setCam(svg, wrap, mapState.cam, false); else { svg.setAttribute('viewBox', `${b.x} ${b.y} ${b.w} ${b.h.toFixed(1)}`); fitLabels(svg, wrap); } }
+    pinScale(svg);
+  }); pinRo.observe(svg);
   const unit = () => { const m = svg.getScreenCTM(); return m ? 1 / m.a : 1; }; // svg units per screen pixel
   const zoomAt = (clientX, clientY, factor) => { const v = vbOf(svg); const q = svgPoint(svg, clientX, clientY); setCam(svg, wrap, { x: q.x - (q.x - v.x) / factor, y: q.y - (q.y - v.y) / factor, w: v.w / factor, h: v.h / factor }, false); }; // the point under the cursor stays put
   svg.addEventListener('wheel', e => { if (mapState.mode !== 'view') return; e.preventDefault(); zoomAt(e.clientX, e.clientY, Math.exp(-e.deltaY * 0.0016)); }, { passive: false });
