@@ -831,7 +831,10 @@ a.tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .wall .sunbeam { fill: #ffcf6e; fill-opacity: .55; } /* on a wall's pale face the floor's light would hardly show */
 .win.night .win-glass { fill: #ffd27a; } .win-pools { pointer-events: none; }
 /* the sun, or the moon with its phase, out past the house the way it lies */
-.sky { pointer-events: none; }
+.sky { pointer-events: none; transition: opacity .3s; }
+/* zoomed in, the sun or moon (placed at the whole floor's edge) would loom over the rooms: the light on the walls still shows where it
+   is. Hidden at once (no fade), or every redraw while zoomed would bring it back for a moment; it fades back in on the way out */
+.map-wrap.zoomed .sky { opacity: 0; transition: none; }
 .sky-sun .disc { fill: #fff3c4; } .sky-sun.low .disc { fill: #ffc673; }
 .sky-moon .dark { fill: #0b1830; fill-opacity: .6; stroke: rgba(207,224,255,.3); stroke-width: .6; } .sky-moon .lit { fill: #eef2f8; }
 .sheet-title .north { display: inline-flex; align-items: center; gap: 2px; color: #fff; }
