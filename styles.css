@@ -174,6 +174,7 @@ h1, h2, h3 { font-family: var(--display); font-weight: 600; letter-spacing: -.01
 .page-head .actions a.btn:hover { text-decoration: none; } /* a link drawn as a button, such as the Log's Costs */
 .crumbs { font-family: var(--mono); font-size: 12px; color: var(--ink-3); margin-bottom: 10px; }
 .crumbs a { color: var(--ink-3); }
+@media (max-width: 760px), (pointer: coarse) { .crumbs > a { display: inline-block; padding: 12px 8px; margin: -12px -8px; } } /* a phone has no Back button on the page: the crumb is the way up, so a finger-sized target; the negative margins keep the line as it was */
 /* Previous / Next on a log, task or to-do page, at the right of the crumbs line */
 .pager { float: right; display: flex; align-items: center; gap: 6px; margin: -3px 0 0 12px; }
 .crumbs:has(> .pager) { display: flow-root; } /* the crumbs line holds the taller buttons, so the title never wraps around them */
@@ -196,6 +197,7 @@ h1, h2, h3 { font-family: var(--display); font-weight: 600; letter-spacing: -.01
 .btn.tiny { padding: 2px 8px; font-size: 12px; border-radius: 6px; }
 .icon { background: none; border: 0; color: var(--ink-3); font-size: 22px; line-height: 1; cursor: pointer; padding: 4px 8px; border-radius: 6px; }
 .icon:hover { background: var(--surface-2); color: var(--ink); }
+@media (max-width: 760px), (pointer: coarse) { dialog header > .icon { min-width: 44px; min-height: 44px; margin: -7px -6px -7px 0; } } /* a sheet's ×, finger-sized; the margins keep the header's height and the glyph in its place */
 
 /* ---------- cards & lists ---------- */
 .grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); }
@@ -203,6 +205,7 @@ h1, h2, h3 { font-family: var(--display); font-weight: 600; letter-spacing: -.01
 .card > header { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--rule-2); }
 .card > header h2 { font-size: 15px; font-weight: 600; }
 .card > header .more { margin-left: auto; font-family: var(--mono); font-size: 12px; }
+@media (max-width: 760px), (pointer: coarse) { .card > header a.more { padding: 12px 10px; margin: -12px -10px -12px auto; } } /* Home's "all" links, finger-sized and still at the right (only the links, not the counts) */
 .card .empty { padding: 18px 16px; color: var(--ink-3); font-size: 13.5px; }
 /* Home's cards (.hc): a line icon on a tinted badge and a faint wash of the same hue across the header, one hue per card, so
    each is told apart at a glance. --k is the hue's ink, --k-soft its tint. Due soon is red, amber or moss by what it holds. */
@@ -354,6 +357,7 @@ a.cost-line:focus-visible { outline: 2px solid var(--accent); outline-offset: -2
 .aparts > details > summary { display: flex; align-items: center; gap: 7px; margin-top: -5px; padding: 2px 16px 9px 38px; font: 500 12px var(--mono); color: var(--ink-3); cursor: pointer; list-style: none; } /* under the name, past the dot */
 .aparts > details > summary::-webkit-details-marker { display: none; }
 .aparts > details > summary:hover { color: var(--ink); }
+@media (max-width: 760px) { .aparts > details > summary { min-height: 40px; margin-top: -10px; padding: 2px 16px 6px 38px; } } /* a finger-sized fold under its row, as the Costs one */
 .aparts .chev { display: inline-block; font-size: 10px; transition: transform .15s; }
 .aparts > details[open] > summary .chev { transform: rotate(90deg); }
 .aparts > details > ul { border-top: 1px solid var(--rule-2); background: color-mix(in srgb, var(--surface-2) 45%, transparent); }
@@ -719,6 +723,7 @@ a.tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .map-list > header { flex-wrap: wrap; row-gap: 8px; }
 .map-list-seg { margin-left: auto; }
 .map-list-seg button { padding: 4px 9px; font-size: 12.5px; }
+@media (max-width: 760px) { .map-list-seg button { min-height: 32px; } } /* as tall as the other switches on a phone */
 .map-list-seg button span { font: 500 11px var(--mono); color: var(--ink-3); margin-left: 3px; }
 .map-list-seg button[aria-pressed="true"] span { color: inherit; opacity: .8; }
 /* a long name (or room · status line) takes a second line in the narrow rail before it is cut */
@@ -1245,6 +1250,7 @@ select.mini { font: 500 12px var(--body); padding: 4px 6px; border-radius: 8px; 
 .eyebrow .worst { font: inherit; letter-spacing: inherit; text-transform: inherit; background: none; border: 0; padding: 0; cursor: pointer; color: var(--ink-2); }
 .eyebrow .worst.over { color: var(--danger); } .eyebrow .worst.soon { color: var(--amber-ink); } .eyebrow .worst.todo { color: var(--purple-ink); }
 .eyebrow .worst:hover { text-decoration: underline; text-underline-offset: 3px; }
+@media (max-width: 760px), (pointer: coarse) { .eyebrow .worst { position: relative; padding: 10px 0; margin: -10px 0; } } /* finger-sized; relative, so the title under it does not take the lower half of the tap */
 .rows.keyed li { gap: 10px; }
 .rows.keyed .key { flex: none; width: 24px; height: 24px; border-radius: 50%; background: var(--ink); color: var(--bg); font: 700 11.5px var(--mono); display: inline-grid; place-items: center; }
 .rows.keyed .key.dim { background: transparent; color: var(--ink-3); font-size: 14px; }
