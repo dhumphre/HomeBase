@@ -233,6 +233,9 @@ h1, h2, h3 { font-family: var(--display); font-weight: 600; letter-spacing: -.01
 /* Rows whose title wraps instead of clipping; the status sits first on the sub line so it is never cut off. */
 .rows.wrap .t { white-space: normal; overflow-wrap: anywhere; line-height: 1.3; }
 .rows.wrap .sub { white-space: nowrap; margin-top: 2px; }
+.card.hc .rows.wrap .sub { white-space: normal; } /* Home's cards are narrow: the asset after the status wraps instead of being cut (it tells two cars' "Oil change" apart) */
+/* A phone gives a jar's sub line two lines, so the best-by date and its countdown show whole beside Low and Replaced… */
+@media (max-width: 760px) { .rows.spice-rows .sub, .rows.spice-rows .sub .m { white-space: normal; } .rows.spice-rows .sub { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; } }
 .rows.wrap .sub .m { font-size: 12px; }
 .rows.wrap .btn { flex: none; }
 /* A row's ⋯ menu (Schedule: skip, snooze): a small sheet under its button, or over it when there is no room below. */

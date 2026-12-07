@@ -816,7 +816,7 @@ function home() {
         ${todos.length ? `<ul class="rows">${todos.map(todoRow).join('')}</ul>` : `<div class="empty">No open to-dos.</div>`}
       </section>
       <section class="card hc k-log">${hcHead('log', 'Recent work', '<a class="more" href="#/log?" aria-label="All logged work">all</a>')}
-        ${recent.length ? `<ul class="rows">${recent.map(l => `<li>${dateStub(l.date)}<a class="t" href="#/log/${l.id}">${esc(l.item)}<span class="sub">${esc(assetName(l.asset) || l.area || '')}${l.cost ? ' · ' + money(l.cost) : ''}</span></a></li>`).join('')}</ul>` : `<div class="empty">No work logged yet.</div>`}
+        ${recent.length ? `<ul class="rows wrap">${recent.map(l => `<li>${dateStub(l.date)}<a class="t" href="#/log/${l.id}">${esc(l.item)}<span class="sub">${esc(assetName(l.asset) || l.area || '')}${l.cost ? ' · ' + money(l.cost) : ''}</span></a></li>`).join('')}</ul>` : `<div class="empty">No work logged yet.</div>`}
       </section>
       <section class="card hc k-projects">${hcHead('projects', 'Projects', '<a class="more" href="#/projects" aria-label="All projects">all</a>')}
         ${projects.length ? `<ul class="rows">${projects.map(p => `<li><a class="t" href="#/projects/${p.id}">${esc(p.name)}<span class="sub">${esc(p.summary || '')}</span></a>${chip(p.status)}${p.liveUrl ? `<a class="m" href="${esc(p.liveUrl)}" target="_blank" rel="noopener">open ↗</a>` : ''}</li>`).join('')}</ul>` : `<div class="empty">No live projects.</div>`}
@@ -1245,7 +1245,7 @@ function spices(id) {
     ${head('Spices', { eyebrow: `${have} on hand · ${buy} to buy`, actions: btn('+ Spice', 'new', 'data-coll="spices"', 'btn primary small') })}
     <div class="toolbar"><input type="search" placeholder="Search spices" value="${esc(f.q || '')}" data-filter="spices" data-key="q">
       <div class="seg" role="group" aria-label="Show">${[['', 'All'], ['buy', 'To buy'], ['expired', 'Expired'], ['soon', 'Expiring soon'], ['good', 'Good']].map(([v, l]) => `<button type="button" aria-pressed="${(f.show || '') === v}" data-filter="spices" data-key="show" data-value="${v}">${l}</button>`).join('')}</div></div>
-    ${groups.length ? groups.map(([k, label, cls, g]) => `<section class="section sched-group ${cls}"><h2>${label} <span class="n">${g.length}</span></h2><div class="card"><ul class="rows wrap">${g.map(spiceRow).join('')}</ul></div></section>`).join('')
+    ${groups.length ? groups.map(([k, label, cls, g]) => `<section class="section sched-group ${cls}"><h2>${label} <span class="n">${g.length}</span></h2><div class="card"><ul class="rows wrap spice-rows">${g.map(spiceRow).join('')}</ul></div></section>`).join('')
     : `<div class="card"><div class="empty">${all.length ? 'No spices match.' : 'No spices yet. Add a jar with its best-by date and it is flagged when it needs replacing.'}</div></div>`}`;
 }
 
@@ -1461,12 +1461,14 @@ function assetDetail(id) {
       <aside class="side"><div class="card"><dl class="props">${props.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl></div>${containsHtml}${mentionsHtml}</aside>
     </div>`;
 }
-// Medications: what a pet is on now, then what it has finished. A row says the dose and how often, and flags a refill coming up.
+// Medications: what a pet is on now, then what it has finished. A row says the dose and how often, and flags a refill coming up:
+// first on the sub line, as a status is, so a phone cuts the details and not the refill.
 const medCurrent = m => !parseDate(m.until) || daysUntil(m.until) >= 0;
 function medRow(m, withPet) {
-  const [rl, rc] = m.refill && medCurrent(m) ? dueLabel(m.refill) : ['', ''], refill = rl && daysUntil(m.refill) <= 30 ? ` · <span class="${rc}">refill ${esc(rl)}</span>` : '';
+  const [rl, rc] = m.refill && medCurrent(m) ? dueLabel(m.refill) : ['', ''], refill = rl && daysUntil(m.refill) <= 30 ? `<span class="${rc}">refill ${esc(rl)}</span>` : '';
+  const what = [withPet ? assetName(m.asset) : '', m.dose, m.freq, m.reason].filter(Boolean).map(esc).join(' · ');
   const when = !medCurrent(m) ? `ended ${fmtDate(m.until)}` : parseDate(m.until) ? `until ${fmtDate(m.until)}` : m.started ? `since ${fmtDate(m.started)}` : 'ongoing';
-  return `<li><a class="t" href="#/meds/${m.id}">${esc(m.name)}<span class="sub">${[withPet ? assetName(m.asset) : '', m.dose, m.freq, m.reason].filter(Boolean).map(esc).join(' · ') || 'no dose noted'}${refill}</span></a><span class="m">${esc(when)}</span></li>`;
+  return `<li><a class="t" href="#/meds/${m.id}">${esc(m.name)}<span class="sub">${refill ? refill + ' · ' : ''}${what || 'no dose noted'}</span></a><span class="m">${esc(when)}</span></li>`;
 }
 const medLists = rows => { const cur = rows.filter(medCurrent).sort(by('name')), past = rows.filter(m => !medCurrent(m)).sort(by('until', -1)); return { cur, past }; };
 function medsBlock(id) {
