@@ -5006,7 +5006,7 @@ function openEditor(coll, data = {}, presets = {}) {
   fields._syncCar = syncCar; if (!fields._carBound) { fields._carBound = true; fields.addEventListener('change', e => { if (e.target.id === 'f-area' || e.target.id === 'f-asset' || e.target.id === 'f-parent') fields._syncCar(); }); } syncCar(); // #editor-fields outlives every editor: bound once, to the open one's check
   const dlg = $('#editor');
   dlg.dataset.coll = coll; dlg.dataset.id = data.id || '';
-  dlg._base = data; dlg._odoLive = false; dlg._after = null; editorOdoNote(null); editorDateNote(); syncFacing(); editorDirty(false); // _after: a cancelled Done sheet's roll must not ride on this one (openDoneSheet sets its own after this)
+  dlg._base = data; dlg._odoLive = false; dlg._after = null; editorOdoNote(null); editorDateNote(); editorDueNote(); syncFacing(); editorDirty(false); // _after: a cancelled Done sheet's roll must not ride on this one (openDoneSheet sets its own after this)
   $('#editor-delete').hidden = isNew;
   const assetSel = $('#f-asset'), areaSel = $('#f-area');
   if (assetSel && areaSel) { areaSel.addEventListener('change', () => { areaSel.dataset.touched = '1'; }); assetSel.addEventListener('change', () => { const a = store.assets[assetSel.value]; if (a && a.area && !areaSel.dataset.touched && [...areaSel.options].some(o => o.value === a.area)) areaSel.value = a.area; }); }
@@ -5205,6 +5205,7 @@ $('#editor-form').addEventListener('submit', async e => {
   if (coll === 'pages') { const wanted = dlg._base.slug || slugify(out.title); out.slug = wanted; const clash = list('pages').find(p => p.slug === wanted && p.id !== out.id); if (clash) out.slug = `${wanted}-${uid().slice(0, 4)}`; }
   if (coll === 'assets' && out.odometer != null && !out.odometerOn) out.odometerOn = today(); // a reading needs a date to count
   if (coll === 'schedule' && out.unit === 'miles') { if (out.everyMiles == null) out.everyMiles = out.every; out.every = null; out.unit = 'months'; } // an old miles-only row becomes a mileage interval
+  if (coll === 'schedule' && !parseDate(out.nextDue) && parseDate(out.lastDone) && Number(out.every) > 0) out.nextDue = addInterval(out.lastDone, Number(out.every), out.unit || 'months'); // a last-done date and an interval give the next date, as a Done would
   const odo = editorOdo(); // a reading out of step with the car's others waits for a second Save
   if (odo && dlg._odoSeen !== odo.sig) { const n = editorOdoNote(odo); if (n) n.scrollIntoView({ block: 'nearest' }); return; }
   // The car's own reading was copied from this entry (Done sheet): a corrected reading or date moves the copy too, or the stale
@@ -5267,8 +5268,15 @@ function editorDateNote() {
   const d = $('#f-date'); if (!d || $('#editor').dataset.coll !== 'log') return;
   const n = daysUntil(d.value); fieldNote(d, n > 0 ? `After today (${n === 1 ? 'tomorrow' : `in ${n} days`}). It will count as done on that date.` : '', 'muted');
 }
+// A task's Next due left empty is worked out on Save from Last done and Every (editor submit), so the date it will get is said under it
+function editorDueNote() {
+  const n = $('#f-nextDue'); if (!n || $('#editor').dataset.coll !== 'schedule') return;
+  const last = $('#f-lastDone').value, every = Number($('#f-every').value), unit = $('#f-unit').value || 'months';
+  fieldNote(n, !parseDate(n.value) && parseDate(last) && every > 0 && unit !== 'miles' ? `Left empty: due ${fmtDate(addInterval(last, every, unit))}, counted from Last done.` : '', 'muted');
+}
 $('#editor-fields').addEventListener('input', e => {
   if (e.target.id === 'f-date') editorDateNote();
+  if (/^f-(nextDue|lastDone|every|unit)$/.test(e.target.id)) editorDueNote();
   // Once warned, check as it is edited, until the editor closes: a value that fits on the way (the year 0202 while 2026 is typed,
   // or another car picked and then this one again) clears the note, and a conflict after it brings the note back.
   if ($('#editor')._odoLive && /^f-(mileage|date|asset)$/.test(e.target.id)) editorOdoNote(editorOdo());
