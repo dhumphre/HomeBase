@@ -586,10 +586,16 @@ function render() {
   const { view, id } = state.route;
   const views = { home, map, log, costs, schedule, todos, assets, meds, spices, projects, pages, games, settings, help };
   const fn = views[view] || home;
-  const main = $('#main'), html = state.ready || view === 'help' ? fn(id) : skeleton(view, id), kept = keepState(main); // a live update must not wipe what is being typed
+  const main = $('#main'); let html, broke = false;
+  try { html = state.ready || view === 'help' ? fn(id) : skeleton(view, id); }
+  catch (e) { // a record the page can't read must not leave the last page up under the new address and nav
+    broke = true; console.error(e); const name = esc(navLabel(view));
+    html = `${head(name, { crumbs: id ? `<a href="#/${view}">${name}</a>` : '' })}<div class="card"><div class="empty">This page couldn't be drawn (${esc(e.message)}). The rest of Home Base still works: <a href="#/">go Home</a>.</div></div>`;
+  }
+  const kept = keepState(main); // a live update must not wipe what is being typed
   keep.swapping = true; main.innerHTML = html; keep.swapping = false; main.classList.toggle('wide', view === 'map');
   restoreState(main, kept);
-  if (view === 'map') bindMap();
+  if (view === 'map' && !broke) bindMap();
   catRun(); // the cats now on the page that walk get going
   const svc = $('[data-svc-filter]'); if (svc && svc.value) applySvcFilter(svc); // a live update keeps the history filtered
   settleRoute(view, id); // the tab's title, the filters in the hash, the scroll Back brings back
@@ -1757,6 +1763,7 @@ function carDash(a) {
 }
 
 // ----- projects
+const commaList = v => (Array.isArray(v) ? v : String(v ?? '').split(',')).map(t => String(t).trim()).filter(Boolean); // tags and services, typed "a, b" or sent as a list
 function projects(id) {
   if (id) return projectDetail(id);
   const rows = list('projects').sort((a, b) => ['live', 'active', 'idea', 'parked', 'archived'].indexOf(a.status) - ['live', 'active', 'idea', 'parked', 'archived'].indexOf(b.status) || (a.name > b.name ? 1 : -1));
@@ -1764,14 +1771,14 @@ function projects(id) {
     ${head('Projects', { eyebrow: `${rows.length} projects`, actions: btn('+ Project', 'new', 'data-coll="projects"', 'btn primary small') })}
     ${rows.length ? `<div class="grid">${rows.map(p => `<section class="card"><header><h2><a href="#/projects/${p.id}">${esc(p.name)}</a></h2>${chip(p.status)}</header>
       <div style="padding:12px 16px;font-size:14px;color:var(--ink-2)">${esc(p.summary || '')}</div>
-      <div style="padding:0 16px 12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">${p.liveUrl ? `<a class="btn small" href="${esc(p.liveUrl)}" target="_blank" rel="noopener">Open ↗</a>` : ''}${p.repo ? `<a class="btn small ghost" href="${esc(p.repo)}" target="_blank" rel="noopener">Repo</a>` : ''}${(p.tags || '').split(',').map(t => t.trim()).filter(Boolean).map(t => chip(t, 'tag')).join('')}</div></section>`).join('')}</div>`
+      <div style="padding:0 16px 12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">${p.liveUrl ? `<a class="btn small" href="${esc(p.liveUrl)}" target="_blank" rel="noopener">Open ↗</a>` : ''}${p.repo ? `<a class="btn small ghost" href="${esc(p.repo)}" target="_blank" rel="noopener">Repo</a>` : ''}${commaList(p.tags).map(t => chip(t, 'tag')).join('')}</div></section>`).join('')}</div>`
     : `<div class="card"><div class="empty">No projects yet.</div></div>`}`;
 }
 
 function projectDetail(id) {
   const p = store.projects[id];
   if (!p) return head('Not found', { crumbs: `<a href="#/projects">Projects</a>` });
-  const props = [['Status', chip(p.status)], ['Started', fmtDate(p.started)], ['Live', p.liveUrl ? `<a href="${esc(p.liveUrl)}" target="_blank" rel="noopener">${esc(p.liveUrl.replace(/^https?:\/\//, ''))}</a>` : ''], ['Repo', p.repo ? `<a href="${esc(p.repo)}" target="_blank" rel="noopener">${esc(p.repo.replace(/^https?:\/\//, ''))}</a>` : ''], ['Services', esc(p.services)], ['Tags', esc(p.tags)]].filter(([, v]) => v);
+  const props = [['Status', chip(p.status)], ['Started', fmtDate(p.started)], ['Live', p.liveUrl ? `<a href="${esc(p.liveUrl)}" target="_blank" rel="noopener">${esc(String(p.liveUrl).replace(/^https?:\/\//, ''))}</a>` : ''], ['Repo', p.repo ? `<a href="${esc(p.repo)}" target="_blank" rel="noopener">${esc(String(p.repo).replace(/^https?:\/\//, ''))}</a>` : ''], ['Services', esc(commaList(p.services).join(', '))], ['Tags', esc(commaList(p.tags).join(', '))]].filter(([, v]) => v);
   return `
     ${head(esc(p.name), { crumbs: `<a href="#/projects">Projects</a>`, actions: (p.liveUrl ? `<a class="btn small" href="${esc(p.liveUrl)}" target="_blank" rel="noopener">Open ↗</a>` : '') + btn('Edit', 'edit', `data-coll="projects" data-id="${id}"`) })}
     <div class="detail">
@@ -1792,7 +1799,7 @@ function pages(slug) {
   return `
     ${head('Pages', { eyebrow: 'the wiki', actions: btn('+ Page', 'new', 'data-coll="pages"', 'btn primary small') })}
     <div class="toolbar"><input type="search" placeholder="Search pages" value="${esc(f.q || '')}" data-filter="pages" data-key="q"></div>
-    ${rows.length ? `<div class="grid">${Object.entries(groups).map(([area, items]) => `<section class="card"><header><h2>${esc(area)}</h2><span class="more">${items.length}</span></header><ul class="rows">${items.map(p => `<li><a class="t" href="#/pages/${p.slug}">${esc(p.title)}<span class="sub">${esc((p.body || '').replace(/[#*_\[\]>`]/g, '').split('\n').find(l => l.trim()) || '')}</span></a><span class="m">${pageDate(p)}</span></li>`).join('')}</ul></section>`).join('')}</div>`
+    ${rows.length ? `<div class="grid">${Object.entries(groups).map(([area, items]) => `<section class="card"><header><h2>${esc(area)}</h2><span class="more">${items.length}</span></header><ul class="rows">${items.map(p => `<li><a class="t" href="#/pages/${p.slug}">${esc(p.title)}<span class="sub">${esc(String(p.body ?? '').replace(/[#*_\[\]>`]/g, '').split('\n').find(l => l.trim()) || '')}</span></a><span class="m">${pageDate(p)}</span></li>`).join('')}</ul></section>`).join('')}</div>`
     : `<div class="card"><div class="empty">No pages yet. Good first pages: a house overview with shutoff locations, each car's quirks, a list of people you call.</div></div>`}`;
 }
 
