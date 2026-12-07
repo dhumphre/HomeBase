@@ -579,6 +579,7 @@ function render() {
   const appEl = $('#app');
   if (!state.user) { if (!authed) return; appEl.dataset.state = 'out'; $('#landing').hidden = false; $('#shell').hidden = true; return; }
   if (mapState.drag) { if (state.route.view === 'map') { mapState.pendingRender = true; return; } mapState.drag = null; mapState.pendingRender = false; } // never re-render mid-drag; leaving the map drops the drag
+  if (mapState.gesture) { if (state.route.view === 'map' && mapState.gesture.isConnected) { mapState.pendingRender = true; return; } mapState.gesture = null; } // nor mid-pan or pinch: the gesture lives on in the drawing it began on
   appEl.dataset.state = 'in'; $('#landing').hidden = true; $('#shell').hidden = false;
   drawnDay = today(); catFresh();
   renderNav();
@@ -1989,7 +1990,7 @@ function helpConnect() {
 // ---------------------------------------------------------------- map
 // Rooms live in one document (map/layout); each asset carries its own map position {floor, x, y}.
 const MAP_W = 1200, MAP_H = 800, SNAP = 10;
-const mapState = { floor: null, mode: 'view', view: 'iso', selected: null, thing: null, placing: null, tool: null, drag: null, pendingRender: false, hover: null, cam: null, focus: null, sel: null, labels: null, list: 'all', help: false };
+const mapState = { floor: null, mode: 'view', view: 'iso', selected: null, thing: null, placing: null, tool: null, drag: null, gesture: null, pendingRender: false, hover: null, cam: null, focus: null, sel: null, labels: null, list: 'all', help: false };
 try { const v = localStorage.getItem('hb.mapview'); if (v === 'plan' || v === 'iso') mapState.view = v; } catch {}
 try { const v = localStorage.getItem('hb.maplabels'); if (v === '1' || v === '0') mapState.labels = v === '1'; if (localStorage.getItem('hb.maplist') === 'attention') mapState.list = 'attention'; } catch {}
 // Room names on the drawing: as last chosen, else on in Plan and on a touch screen (no hover to name a room), off for 3D with a mouse.
@@ -4833,15 +4834,17 @@ function bindCamera(svg, wrap) {
   svg.addEventListener('pointermove', e => {
     if (!pointers.has(e.pointerId)) return;
     pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    const grab = () => { for (const id of pointers.keys()) try { svg.setPointerCapture(id); } catch {} };
+    const grab = () => { for (const id of pointers.keys()) try { svg.setPointerCapture(id); } catch {} mapState.gesture = svg; }; // captured, so its pointerup comes here: redraws wait for it (render)
     if (pinch && pointers.size === 2) { const [a, b] = [...pointers.values()]; const d = Math.hypot(a.x - b.x, a.y - b.y); if (d > 0 && pinch.d > 0) zoomAt((a.x + b.x) / 2, (a.y + b.y) / 2, d / pinch.d); pinch.d = d; if (!mapState.panned) grab(); mapState.panned = true; return; }
     if (!pan) return;
     const dx = e.clientX - pan.x, dy = e.clientY - pan.y; if (!mapState.panned && Math.hypot(dx, dy) < 4) return;
     if (!mapState.panned) grab(); mapState.panned = true; wrap.classList.add('panning'); const u = unit();
     if (mapState.cam || vbOf(svg).w < mapState.base.w || cardCover(svg, wrap)) setCam(svg, wrap, { x: pan.v.x - dx * u, y: pan.v.y - dy * u, w: pan.v.w, h: pan.v.h }, false);
   });
-  const end = e => { pointers.delete(e.pointerId); if (pointers.size < 2) pinch = null; if (!pointers.size) { pan = null; wrap.classList.remove('panning'); setTimeout(() => { mapState.panned = false; }, 0); } };
+  // the last finger up: a redraw held back by the pan runs after the click that follows, which must still see this drawing
+  const end = e => { pointers.delete(e.pointerId); if (pointers.size < 2) pinch = null; if (!pointers.size) { pan = null; wrap.classList.remove('panning'); if (mapState.gesture === svg) mapState.gesture = null; setTimeout(() => { mapState.panned = false; if (mapState.pendingRender && !mapState.drag && !mapState.gesture) { mapState.pendingRender = false; render(); } }, 0); } };
   svg.addEventListener('pointerup', end); svg.addEventListener('pointercancel', end);
+  svg.addEventListener('lostpointercapture', e => { if (e.target === svg && pointers.has(e.pointerId)) end(e); }); // a capture lost with no pointerup; only the svg's own: a touch starts captured to the shape under it, and grab() moving that here bubbles up too
 }
 
 // Put a door on the nearest wall to the click, centered on the click and kept inside that stretch of wall.
