@@ -103,6 +103,10 @@ h1, h2, h3 { font-family: var(--display); font-weight: 600; letter-spacing: -.01
   border-right: 1px solid var(--rule); background: color-mix(in srgb, var(--surface) 70%, transparent); backdrop-filter: blur(8px);
   overflow-y: auto; scrollbar-width: thin; /* a short window (a phone on its side, a small laptop) scrolls to Settings, Help and + New */
 }
+@media (min-width: 761px) { /* the column's own sidebar, not the phone's top bar: 12 of the 16px under it give way before the column has to scroll */
+  .sidebar { padding-bottom: calc(4px + env(safe-area-inset-bottom, 0px)); }
+  .sidebar::after { content: ""; flex: 0 1 12px; min-height: 0; margin-top: -18px; } /* -18px takes back the column's gap above it */
+}
 .nav { display: flex; flex-direction: column; gap: 2px; }
 .nav a { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 8px; color: var(--ink-2); font-weight: 500; }
 .nav a:hover { background: var(--surface-2); text-decoration: none; color: var(--ink); }
