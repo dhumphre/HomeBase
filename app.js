@@ -4451,6 +4451,178 @@ const thingTop = p => p.shape.h + (p.shape.kind === 'console' && parts(p.a.id).s
 // is picked or its row in the list is pointed at, the same size on screen at any zoom (pinScale), and never in the pointer's way
 // (styles.css). It carries the thing's id, so light() lights it with the thing.
 const thingPin = (a, X, Y) => `<g class="thing-pin ${assetStatusDeep(a.id).cls}" data-asset="${a.id}" transform="translate(${f1(X)},${f1(Y)})"><g class="pin-in"><path d="M0 0C-2.5-5-9-9.5-9-16a9 9 0 0 1 18 0c0 6.5-6.5 11-9 16z"/><circle cy="-16" r="3.6"/></g></g>`;
+// ---- a Frame TV's art: what it shows is drawn here, flat like the rest of the house, in its own 160 x 90 frame (the picture's left
+// at 0, its top at 0), and set onto the screen's face by tvArt. Mostly landscapes, at some time of day; now and then a print on a
+// mat: shapes in colour, flowers in a vase, or one of the cats at a window. Each picture comes from a seed, so the same turn of the
+// clock always draws the same one, on every drawing and after every redraw.
+const ART_HEX = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16));
+const artMix = (a, b, t) => '#' + ART_HEX(a).map((v, i) => Math.round(v + (ART_HEX(b)[i] - v) * t).toString(16).padStart(2, '0')).join('');
+const artSky = { // top and foot of the sky, the sun (or moon) and the land from far to near
+  dawn: { sky: ['#e9a9b4', '#fbe3c9'], sun: '#fff1d6', land: ['#c99db2', '#9b7a99', '#614d6c'], water: '#e7b9b9' },
+  day: { sky: ['#6fa8dc', '#d6ebf6'], sun: '#fff7dd', land: ['#9fbad3', '#6d8fab', '#3f5f78'], water: '#7fb1d6' },
+  gold: { sky: ['#f0a35e', '#fde2a9'], sun: '#fff0c4', land: ['#d49a6a', '#a8694a', '#6d3f33'], water: '#5f8fae' },
+  dusk: { sky: ['#4b3f7f', '#f29c6b'], sun: '#ffd49a', land: ['#8e6b98', '#5c4776', '#33284d'], water: '#c98a86' },
+  night: { sky: ['#0d1834', '#2f4677'], sun: '#f3efd9', land: ['#2f4370', '#202f52', '#131d37'], water: '#24386a' },
+};
+const artPoly = (pts, fill, op) => `<polygon points="${pts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ')}" fill="${fill}"${op ? ` fill-opacity="${op}"` : ''}/>`;
+// A skyline of hills or peaks across the picture at height y (rough: how jagged), closed down to the foot
+function artRidge(rnd, y, amp, n, rough, fill, op) {
+  const pts = [[0, 90]]; const ph = rnd() * 6, f = 1 + rnd() * 2;
+  for (let i = 0; i <= n; i++) { const x = i / n * 160; pts.push([x, y - amp * (0.55 + 0.45 * Math.sin(ph + x / 160 * Math.PI * f)) * (1 - rough + rough * rnd() * 2)]); }
+  pts.push([160, 90]); return artPoly(pts, fill, op);
+}
+// Rolling hills as smooth curves: a crest at height y, rising and falling amp, closed down to the foot
+function artHill(rnd, y, amp, fill) {
+  const k = 2 + Math.floor(rnd() * 2), xs = Array.from({ length: k + 1 }, (_, i) => i / k * 160), ys = xs.map(() => y - rnd() * amp);
+  let d = `M0 90L0 ${ys[0].toFixed(1)}`; for (let i = 1; i <= k; i++) { const m = (xs[i - 1] + xs[i]) / 2; d += `C${m.toFixed(1)} ${ys[i - 1].toFixed(1)} ${m.toFixed(1)} ${ys[i].toFixed(1)} ${xs[i].toFixed(1)} ${ys[i].toFixed(1)}`; }
+  return `<path d="${d}L160 90Z" fill="${fill}"/>`;
+}
+const artSkyFill = (p, id, to = 90) => `<linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${p.sky[0]}"/><stop offset="1" stop-color="${p.sky[1]}"/></linearGradient><rect width="160" height="${to}" fill="url(#${id})"/>`;
+const artStars = (rnd, n, h) => Array.from({ length: n }, () => `<circle cx="${(rnd() * 160).toFixed(1)}" cy="${(rnd() * h).toFixed(1)}" r="${(0.3 + rnd() * 0.5).toFixed(2)}" fill="#fff" fill-opacity="${(0.5 + rnd() * 0.5).toFixed(2)}"/>`).join('');
+const artSun = (p, x, y, r, time) => time === 'night' ? `<circle cx="${x}" cy="${y}" r="${r * 0.8}" fill="${p.sun}"/><circle cx="${x + r * 0.35}" cy="${y - r * 0.2}" r="${r * 0.7}" fill="${p.sky[0]}" fill-opacity=".9"/>` // a crescent
+  : `<circle cx="${x}" cy="${y}" r="${r * 1.7}" fill="${p.sun}" fill-opacity=".25"/><circle cx="${x}" cy="${y}" r="${r}" fill="${p.sun}"/>`;
+const artCloud = (rnd, x, y, s, fill) => `<g fill="${fill}" fill-opacity=".85"><ellipse cx="${x}" cy="${y}" rx="${9 * s}" ry="${2.6 * s}"/><ellipse cx="${x - 3 * s}" cy="${y - 1.8 * s}" rx="${4.5 * s}" ry="${2.6 * s}"/><ellipse cx="${x + 3 * s}" cy="${y - 2.4 * s}" rx="${3.8 * s}" ry="${2.8 * s}"/></g>`;
+const artPine = (x, y, h, fill) => { const w = h * 0.36; return artPoly([[x, y - h], [x + w * 0.55, y - h * 0.55], [x + w * 0.3, y - h * 0.55], [x + w, y], [x - w, y], [x - w * 0.3, y - h * 0.55], [x - w * 0.55, y - h * 0.55]], fill); };
+const ART_SCENES = {
+  peaks(rnd, id, time) { // mountains, snow on the far ones, now and then a still lake under them
+    const p = artSky[time], lake = rnd() < 0.5, foot = lake ? 64 : 90, sx = 25 + rnd() * 110;
+    let s = artSkyFill(p, id) + (time === 'night' ? artStars(rnd, 40, 45) : '') + artSun(p, sx, 18 + rnd() * 14, 6, time);
+    if (time === 'day' || time === 'gold') s += artCloud(rnd, 20 + rnd() * 120, 14 + rnd() * 10, 1 + rnd() * 0.5, '#fff');
+    const far = artMix(p.land[0], p.sky[1], 0.35), peaks = [];
+    const n = 3 + Math.floor(rnd() * 3); for (let i = 0; i < n; i++) { const x = (i + 0.3 + rnd() * 0.4) / n * 180 - 10, h = 26 + rnd() * 22, w = 22 + rnd() * 18; peaks.push([x, h, w]); }
+    for (const [x, h, w] of peaks) { const top = foot - 18 - h; s += artPoly([[x - w, foot - 12], [x, top], [x + w, foot - 12]], far) + artPoly([[x - w * 0.28, top + h * 0.28], [x, top], [x + w * 0.28, top + h * 0.28], [x + w * 0.1, top + h * 0.22], [x - w * 0.05, top + h * 0.3]], artMix('#ffffff', p.sky[1], time === 'night' ? 0.55 : 0.15)); }
+    s += artRidge(rnd, foot - 10, 16, 14, 0.25, p.land[1]) + artRidge(rnd, foot - 2, 10, 10, 0.2, p.land[2]);
+    if (lake) s += `<rect y="${foot}" width="160" height="${90 - foot}" fill="${p.water}"/><g fill="${p.sun}" fill-opacity=".35">${[0, 1, 2, 3].map(i => `<rect x="${(sx - 8 + i * 2).toFixed(1)}" y="${foot + 3 + i * 5}" width="${16 - i * 4}" height="1.2" rx=".6"/>`).join('')}</g><rect y="${foot}" width="160" height="1.2" fill="${p.land[2]}" fill-opacity=".6"/>`;
+    return s;
+  },
+  hills(rnd, id, time) { // rolling farmland: cypresses, a farmhouse on a crest, rows down the near slope
+    const t = time === 'night' ? 'dusk' : time, p = artSky[t], green = t === 'gold' || t === 'dusk' ? ['#c9b56a', '#a3944f', '#77703c'] : ['#a9c98a', '#80aa66', '#5b8a4c'];
+    let s = artSkyFill(p, id) + artSun(p, 20 + rnd() * 120, 16 + rnd() * 12, 5.5, t) + artCloud(rnd, 30 + rnd() * 100, 12 + rnd() * 8, 0.9, '#fff');
+    s += artHill(rnd, 50, 10, artMix(green[0], p.sky[1], 0.45)) + artHill(rnd, 60, 12, green[0]);
+    const hx = 30 + rnd() * 100, hy = 56 + rnd() * 4; s += `<rect x="${hx}" y="${hy - 5}" width="9" height="5" fill="#f1e4cc"/>` + artPoly([[hx - 1, hy - 5], [hx + 4.5, hy - 8.5], [hx + 10, hy - 5]], '#b5553f');
+    for (let i = 0; i < 4; i++) { const x = hx - 10 - i * 4 - rnd() * 2, y = hy + 1 + rnd() * 2; s += `<ellipse cx="${x.toFixed(1)}" cy="${(y - 6).toFixed(1)}" rx="1.4" ry="6" fill="#3d5a35"/>`; }
+    s += artHill(rnd, 72, 8, green[1]); for (let i = 0; i < 6; i++) s += `<path d="M${-20 + i * 36} 90Q${40 + i * 14} 78 ${70 + i * 10} 72" stroke="${green[2]}" stroke-width="1.2" fill="none" stroke-opacity=".5"/>`;
+    return s + artHill(rnd, 84, 5, green[2]);
+  },
+  coast(rnd, id, time) { // the sea to the horizon, the sun laid on it, a headland and now and then its lighthouse or a sail
+    const p = artSky[time], hz = 50 + rnd() * 8, sx = 30 + rnd() * 100, left = rnd() < 0.5;
+    let s = artSkyFill(p, id, hz) + (time === 'night' ? artStars(rnd, 30, hz - 10) : '') + artSun(p, sx, hz - 10 - rnd() * 16, 6.5, time);
+    s += `<rect y="${hz}" width="160" height="${90 - hz}" fill="${p.water}"/><rect y="${hz}" width="160" height="${90 - hz}" fill="${p.land[2]}" fill-opacity=".25"/>`;
+    s += `<g fill="${p.sun}" fill-opacity=".5">${Array.from({ length: 7 }, (_, i) => `<rect x="${(sx - 10 + rnd() * 6 + i).toFixed(1)}" y="${(hz + 2 + i * 4.5).toFixed(1)}" width="${(14 - i * 1.2 + rnd() * 4).toFixed(1)}" height="1.1" rx=".5"/>`).join('')}</g>`;
+    const cx = left ? 0 : 160, d = left ? 1 : -1, cw = 40 + rnd() * 18; s += artPoly([[cx, hz - 22], [cx + d * cw * 0.5, hz - 20], [cx + d * cw * 0.8, hz - 6], [cx + d * cw, hz + 4], [cx + d * cw * 0.8, 90], [cx, 90]], p.land[2]);
+    if (rnd() < 0.5) { const lx = cx + d * cw * 0.35, ly = hz - 21; s += artPoly([[lx - 1.8, ly], [lx - 1.1, ly - 12], [lx + 1.1, ly - 12], [lx + 1.8, ly]], '#f3efe6') + `<rect x="${lx - 1.4}" y="${ly - 8}" width="2.8" height="2" fill="#c0463c"/><rect x="${lx - 1.3}" y="${ly - 14.5}" width="2.6" height="2.5" fill="${time === 'night' || time === 'dusk' ? '#ffe9a6' : '#2b3446'}"/>`; }
+    else { const bx = left ? 100 + rnd() * 30 : 20 + rnd() * 30, by = hz + 8; s += artPoly([[bx, by], [bx + 0.6, by - 11], [bx + 6, by - 1]], '#f8f4ea') + artPoly([[bx - 4, by], [bx + 8, by], [bx + 6, by + 2], [bx - 2, by + 2]], '#3b3f4a'); }
+    return s;
+  },
+  dunes(rnd, id, time) { // sand to the sky, each dune lit on one side and in shade on the other, a cactus or two
+    const t = time === 'day' ? 'gold' : time === 'dawn' ? 'gold' : time, p = artSky[t], sand = t === 'night' ? ['#5a5f86', '#3e4268'] : t === 'dusk' ? ['#d68f6a', '#9c5c55'] : ['#efc07f', '#c98d55'];
+    let s = artSkyFill(p, id) + (t === 'night' ? artStars(rnd, 45, 50) : '') + artSun(p, 30 + rnd() * 100, 22 + rnd() * 10, 8, t);
+    for (let i = 0; i < 4; i++) { // each dune runs right across: up from the left to its crest, down to the right, the far side of the crest in shade
+      const y = 54 + i * 10, x = 20 + rnd() * 120, l = y + 4 + rnd() * 10, r = y + 4 + rnd() * 10, lit = artMix(sand[0], p.sky[1], 0.35 - i * 0.1), shade = artMix(sand[1], p.sky[1], 0.35 - i * 0.1);
+      s += `<path d="M-2 90L-2 ${l.toFixed(1)}Q${(x * 0.6).toFixed(1)} ${(y - 2).toFixed(1)} ${x.toFixed(1)} ${(y - 8).toFixed(1)}Q${(x + (160 - x) * 0.4).toFixed(1)} ${(y - 4).toFixed(1)} 162 ${r.toFixed(1)}L162 90Z" fill="${lit}"/><path d="M${x.toFixed(1)} ${(y - 8).toFixed(1)}Q${(x + (160 - x) * 0.4).toFixed(1)} ${(y - 4).toFixed(1)} 162 ${r.toFixed(1)}L162 90L${(x + 14).toFixed(1)} 90Q${(x + 4).toFixed(1)} ${(y + 8).toFixed(1)} ${x.toFixed(1)} ${(y - 8).toFixed(1)}Z" fill="${shade}"/>`; }
+    if (rnd() < 0.7) { const x = 20 + rnd() * 120, y = 80 + rnd() * 6, c = t === 'night' ? '#2a3a3a' : '#4f7a4a'; s += `<g fill="${c}"><rect x="${x - 1.2}" y="${y - 12}" width="2.4" height="12" rx="1.2"/><rect x="${x - 5}" y="${y - 9}" width="2" height="5" rx="1"/><rect x="${x - 5}" y="${y - 5}" width="5" height="1.8" rx=".9"/><rect x="${x + 3}" y="${y - 10}" width="2" height="4" rx="1"/><rect x="${x}" y="${y - 7}" width="5" height="1.8" rx=".9"/></g>`; }
+    return s;
+  },
+  forest(rnd, id, time) { // a lake in the pines: the far shore's trees, their image in the still water, near trees framing it
+    const p = artSky[time], hz = 50 + rnd() * 6, tree = artMix(p.land[2], '#1f3b2c', 0.55), far = artMix(tree, p.sky[1], 0.5);
+    let s = artSkyFill(p, id, hz) + (time === 'night' ? artStars(rnd, 35, hz - 15) : '') + artSun(p, 25 + rnd() * 110, 14 + rnd() * 16, 5.5, time) + artRidge(rnd, hz - 6, 10, 10, 0.15, artMix(p.land[0], p.sky[1], 0.4));
+    let shore = ''; for (let x = -4; x < 166; x += 3 + rnd() * 3) shore += artPine(x, hz, 7 + rnd() * 7, far);
+    s += shore + `<rect y="${hz}" width="160" height="${90 - hz}" fill="${p.water}"/><g transform="translate(0 ${2 * hz}) scale(1 -1)" opacity=".35">${shore}</g><rect y="${hz}" width="160" height="${90 - hz}" fill="${p.sky[1]}" fill-opacity=".12"/>`;
+    for (let i = 0; i < 4; i++) s += `<rect x="${(10 + rnd() * 140).toFixed(1)}" y="${(hz + 4 + rnd() * 26).toFixed(1)}" width="${(6 + rnd() * 12).toFixed(1)}" height=".8" rx=".4" fill="#fff" fill-opacity=".3"/>`;
+    for (const x of [4 + rnd() * 10, 150 - rnd() * 10, rnd() < 0.5 ? 22 + rnd() * 8 : 132 + rnd() * 8]) s += artPine(x, 92, 34 + rnd() * 20, tree);
+    return s;
+  },
+  aurora(rnd, id) { // a winter night: the northern lights over snowy hills, a cabin with its window lit
+    const p = artSky.night; let s = artSkyFill(p, id) + artStars(rnd, 60, 60);
+    const hue = rnd() < 0.7 ? ['#5ef2b0', '#3bc7c9'] : ['#9d7bf0', '#5ef2b0'];
+    for (let i = 0; i < 3; i++) { const y = 18 + i * 9 + rnd() * 6, a = rnd() * 14; s += `<path d="M-10 ${y + a}C30 ${y - 14} 60 ${y + 18} 90 ${y}S140 ${y - 10} 170 ${y + 6}L170 ${y + 22}C140 ${y + 8} 110 ${y + 30} 80 ${y + 16}S20 ${y + 10} -10 ${y + a + 18}Z" fill="${hue[i % 2]}" fill-opacity="${(0.14 + rnd() * 0.12).toFixed(2)}"/>`; }
+    s += artHill(rnd, 62, 8, '#9fb2d3') + artHill(rnd, 72, 8, '#c9d6ea');
+    const cx = 30 + rnd() * 100, cy = 74; s += `<rect x="${cx}" y="${cy - 6}" width="12" height="6" fill="#4a3428"/>` + artPoly([[cx - 1.5, cy - 6], [cx + 6, cy - 11], [cx + 13.5, cy - 6]], '#eef3fa') + `<rect x="${cx + 7.5}" y="${cy - 4.5}" width="2.6" height="2.4" fill="#ffd77a"/><rect x="${cx + 2}" y="${cy - 4}" width="2.2" height="4" fill="#2d2019"/>`;
+    for (const x of [cx - 8, cx + 20, cx + 25]) s += artPine(x, cy + 1, 9 + rnd() * 5, '#1d3340');
+    return s + artHill(rnd, 84, 4, '#e6edf6');
+  },
+  fields(rnd, id, time) { // rows of lavender or wheat running off to the horizon, one tree
+    const t = time === 'night' ? 'dusk' : time, p = artSky[t], lav = rnd() < 0.5, hz = 46 + rnd() * 6, vx = 30 + rnd() * 100;
+    const row = lav ? ['#8a6fbf', '#6b52a0'] : ['#e6c36a', '#c79b45'], soil = lav ? '#7c9a5a' : '#b98d4a';
+    let s = artSkyFill(p, id, hz) + artSun(p, 20 + rnd() * 120, 14 + rnd() * 14, 6, t) + artCloud(rnd, 20 + rnd() * 120, 10 + rnd() * 10, 1.1, '#fff') + artRidge(rnd, hz, 5, 8, 0.2, artMix(p.land[0], p.sky[1], 0.4));
+    s += `<rect y="${hz}" width="160" height="${90 - hz}" fill="${soil}"/>`;
+    for (let i = -12; i <= 12; i++) { const x0 = vx + i * 1.2, x1 = vx + i * 22; s += artPoly([[x0 - 0.4, hz], [x0 + 0.4, hz], [x1 + 6.5, 90], [x1 - 6.5, 90]], i % 2 ? row[0] : row[1]); }
+    const tx = vx < 80 ? 105 + rnd() * 30 : 20 + rnd() * 30, ty = hz + 3; s += `<rect x="${tx - 0.7}" y="${ty - 7}" width="1.4" height="7" fill="#4d3a2a"/><ellipse cx="${tx}" cy="${ty - 10}" rx="7" ry="5" fill="#3f6a3c"/><ellipse cx="${tx - 2}" cy="${ty - 12}" rx="4" ry="3.2" fill="#4f7d47"/>`;
+    return s;
+  },
+};
+// The prints, each on a mat: drawn at the picture's own size and set, a little smaller, in the window cut in the mat
+const ART_PRINTS = {
+  shapes(rnd) { // a few blocks and circles in a mid-century palette
+    const pal = [['#e4572e', '#f3a712', '#29335c', '#a8c686', '#f0e6d2'], ['#264653', '#2a9d8f', '#e9c46a', '#f4a261', '#e76f51'], ['#3d405b', '#e07a5f', '#81b29a', '#f2cc8f', '#f4f1de']][Math.floor(rnd() * 3)];
+    let s = `<rect width="160" height="90" fill="${pal[4]}"/>`;
+    if (rnd() < 0.5) { const a = 40 + rnd() * 55, b = 28 + rnd() * 34; s += `<rect width="${a}" height="90" fill="${pal[0]}"/><rect x="${a}" y="${b}" width="${160 - a}" height="${90 - b}" fill="${pal[2]}"/><circle cx="${a + (160 - a) / 2}" cy="${b}" r="${16 + rnd() * 10}" fill="${pal[1]}"/><rect x="${a - 14}" y="${b + 14}" width="28" height="28" fill="${pal[3]}"/>`; }
+    else for (let i = 0; i < 5; i++) s += `<circle cx="${(20 + rnd() * 120).toFixed(1)}" cy="${(16 + rnd() * 58).toFixed(1)}" r="${(9 + rnd() * 19).toFixed(1)}" fill="${pal[i % 4]}" fill-opacity=".85"/>`;
+    return s;
+  },
+  bloom(rnd) { // flowers in a vase on a table
+    const wall = ['#efe3cf', '#dfe7e2', '#ece0e4'][Math.floor(rnd() * 3)], vase = ['#3f6f8f', '#c9714b', '#6b7f5a'][Math.floor(rnd() * 3)];
+    let s = `<rect width="160" height="90" fill="${wall}"/><rect y="68" width="160" height="22" fill="#a77d58"/><rect y="68" width="160" height="2" fill="#c49a72"/>`;
+    for (let i = 0; i < 8; i++) { const a = -1.3 + i * 0.37 + rnd() * 0.2, x = 80 + Math.sin(a) * (22 + rnd() * 12), y = 42 - Math.cos(a) * (20 + rnd() * 12), c = ['#d9534f', '#f0ad4e', '#f7f2e8', '#c77dba', '#e98aa5'][Math.floor(rnd() * 5)];
+      s += `<path d="M80 54Q${((80 + x) / 2).toFixed(1)} ${(y + 10).toFixed(1)} ${x.toFixed(1)} ${y.toFixed(1)}" stroke="#4e7a3f" stroke-width="1.3" fill="none"/><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${(4 + rnd() * 3).toFixed(1)}" fill="${c}"/><circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="1.4" fill="#f6d55c"/>`; }
+    return s + `<path d="M69 71C64 62 69 54 74 52L86 52C91 54 96 62 91 71Z" fill="${vase}"/><rect x="73" y="49" width="14" height="4" rx="1.5" fill="${artMix(vase, '#000000', 0.2)}"/>`;
+  },
+  cat(rnd, id, cats) { // one of the house's own cats on a sill, from behind, looking out at the moon
+    const c = cats[Math.floor(rnd() * cats.length)], p = artSky[rnd() < 0.5 ? 'night' : 'dusk'], sill = '#e8dccb';
+    let s = artSkyFill(p, id) + artStars(rnd, 30, 45) + `<circle cx="${(110 + rnd() * 25).toFixed(1)}" cy="${(18 + rnd() * 8).toFixed(1)}" r="7" fill="#f3efd9"/>` + artRidge(rnd, 62, 10, 8, 0.2, p.land[1]);
+    s += `<rect y="68" width="160" height="22" fill="${sill}"/><rect y="67" width="160" height="2.5" fill="#f4ece0"/><rect x="78" width="5" height="68" fill="${sill}"/><rect y="32" width="160" height="3" fill="${sill}"/>`;
+    const x = 42 + rnd() * 10, fur = c.fur; // sitting: haunches, body, head with ears, the tail down over the sill
+    s += `<path d="M${x + 11} 68C${x + 22} 70 ${x + 24} 80 ${x + 19} 87" stroke="${c.pat === 'calico' ? c.mark2 : fur}" stroke-width="4" fill="none" stroke-linecap="round"/><ellipse cx="${x}" cy="60" rx="12.5" ry="9.5" fill="${fur}"/><ellipse cx="${x}" cy="48" rx="9" ry="10.5" fill="${fur}"/><circle cx="${x}" cy="35" r="7" fill="${fur}"/>`;
+    s += artPoly([[x - 6.4, 32.5], [x - 5.8, 24], [x - 1.4, 29.5]], fur) + artPoly([[x + 6.4, 32.5], [x + 5.8, 24], [x + 1.4, 29.5]], fur);
+    if (c.pat === 'tabby') for (let i = 0; i < 4; i++) s += `<path d="M${x - 9.5 + i * 0.7} ${44 + i * 5.5}Q${x} ${47 + i * 5.5} ${x + 9.5 - i * 0.7} ${44 + i * 5.5}" stroke="${c.mark}" stroke-width="1.6" fill="none" stroke-opacity=".7"/>`;
+    if (c.pat === 'calico') s += `<ellipse cx="${x - 4}" cy="47" rx="5" ry="5.5" fill="${c.mark}"/><ellipse cx="${x + 5.5}" cy="58" rx="5.5" ry="5" fill="${c.mark2}"/><circle cx="${x + 3}" cy="33.5" r="3.6" fill="${c.mark}"/>`;
+    return s;
+  },
+};
+// What turn k of the clock shows (key: the TV's own, so two Frames show different things): a landscape mostly, at the time of day
+// its seed picks, else a print. Each run of a dozen turns deals the landscapes in a shuffle with no scene twice running, and two
+// prints between them, never side by side.
+const ART_LANDS = ['peaks', 'coast', 'hills', 'forest', 'dunes', 'fields', 'peaks', 'coast', 'aurora', 'forest'];
+const ART_TIMES = ['dawn', 'day', 'day', 'gold', 'dusk', 'night'];
+function artPick(k, key) {
+  const run = Math.floor(k / 12), r = catRng(Math.imul(run, 2654435761) ^ key), deck = [...ART_LANDS];
+  for (let n = 0; n < 8; n++) { for (let i = deck.length - 1; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [deck[i], deck[j]] = [deck[j], deck[i]]; } if (deck.every((x, i) => !i || x !== deck[i - 1])) break; }
+  deck.splice(6 + Math.floor(r() * 4), 0, 'print'); deck.splice(1 + Math.floor(r() * 4), 0, 'print');
+  return { scene: deck[k % 12], seed: catRng(Math.imul(k, 40503) ^ key)() * 2147483647 | 0 };
+}
+let artSeq = 0; // ids for the pictures' sky gradients: one page may hold several drawings, each with its own
+function artSvg(k, key, cats) {
+  const { scene, seed } = artPick(k, key), rnd = catRng(seed), id = `art-sky-${++artSeq}`;
+  if (scene !== 'print') return ART_SCENES[scene](rnd, id, ART_TIMES[Math.floor(rnd() * ART_TIMES.length)]);
+  const kinds = cats.length ? ['shapes', 'bloom', 'cat'] : ['shapes', 'bloom'], kind = kinds[Math.floor(rnd() * kinds.length)];
+  return `<rect width="160" height="90" fill="#f2ede3"/><rect x="23" y="12" width="114" height="66" fill="#d8d0c2"/><g transform="translate(24 13) scale(.7 .71)">${ART_PRINTS[kind](rnd, id, cats)}</g>`; // the mat, the window's bevel, the print in it
+}
+// A Frame TV: a TV whose name, type or make calls it a Frame (as Samsung's The Frame) or speaks of art mode. It shows pictures.
+const frameTv = a => !!a && /\bframe\b|\bart ?mode\b/i.test(`${a.name} ${a.type || ''} ${a.make || ''}`) && assetShape(a).kind === 'tv';
+const ART_TURN = 20000; // how long one picture stays up
+const artTurn = (t = Date.now()) => Math.floor(t / ART_TURN);
+// The picture on a Frame TV's screen: the face in front of the screen (u across from -hw to hw, at v = vf, from zA up to zB, turned to
+// face) is found on the drawing, and the picture is set on it whole, skewed as the face is, inside a thin bezel. A screen turned away
+// from the camera shows nothing. The picture is the one for this turn of the clock, so a redraw shows the same one (artFlip moves it on).
+function tvArt(a, cx, cy, z0, facing, hw, vf, zA, zB) {
+  const turn = UV_TURN[facing] || UV_TURN.s, [nx, ny] = turn(0, 1); if (!(nx + ny > 0)) return '';
+  const b = hw * 0.045, at = (u, z) => { const [dx, dy] = turn(u, vf); return isoP(cx + dx, cy + dy, z0 + z); };
+  const L = at(-hw + b, zB - b), R = at(hw - b, zB - b), D = at(-hw + b, zA + b), k = artTurn(), key = catHash(a.id);
+  const m = [(R.X - L.X) / 160, (R.Y - L.Y) / 160, (D.X - L.X) / 90, (D.Y - L.Y) / 90, L.X, L.Y].map(n => +n.toFixed(4)).join(' ');
+  return `<g class="tv-art" data-art="${key}" data-k="${k}" transform="matrix(${m})"><svg width="160" height="90" viewBox="0 0 160 90"><g class="art-pic">${artSvg(k, key, mapCats())}</g></svg><polygon class="art-glass" points="0,0 72,0 30,90 0,90"/></g>`;
+}
+// Each turn of the clock, every Frame TV on the screen fades the next picture in over the last (at once, if motion is turned down).
+// One scrolled off the screen, or on a page in the background, is left as it is: it catches up at the first turn it is seen.
+function artFlip() {
+  if (document.hidden) return; const k = artTurn();
+  for (const g of document.querySelectorAll('.tv-art')) {
+    if (+g.dataset.k === k) continue; const r = g.getBoundingClientRect(); if (!r.width || r.bottom < 0 || r.top > innerHeight) continue;
+    const svg = g.querySelector('svg'), old = [...svg.children]; g.dataset.k = k;
+    svg.insertAdjacentHTML('beforeend', `<g class="art-pic fresh">${artSvg(k, +g.dataset.art, mapCats())}</g>`);
+    setTimeout(() => old.forEach(e => e.remove()), catStill() ? 0 : 1500);
+  }
+}
+(function artClock() { setTimeout(() => { artFlip(); artClock(); }, ART_TURN - Date.now() % ART_TURN + 20); })();
 // Draw one component as a small model to scale, standing at (x, y) with its base at height z0, with its number. It has no name on
 // the drawing: pointing at it gives its name and status, and a click or tap opens its card.
 function isoObject({ a, x, y, auto, n, shape, z0 = 0 }, ed = null) {
@@ -4463,6 +4635,8 @@ function isoObject({ a, x, y, auto, n, shape, z0 = 0 }, ed = null) {
     for (let i = 0; i < N; i++) { const t0 = i / N * 2 * Math.PI, t1 = (i + 1) / N * 2 * Math.PI; const nx = Math.cos((t0 + t1) / 2), ny = Math.sin((t0 + t1) / 2); cap.push(isoP(x + r * Math.cos(t0), y + r * Math.sin(t0), z0 + h)); if (nx + ny > 0) { const p0 = [x + r * Math.cos(t0), y + r * Math.sin(t0)], p1 = [x + r * Math.cos(t1), y + r * Math.sin(t1)]; side += `<polygon style="fill:color-mix(in srgb, var(--model-x) ${Math.round((nx + 1) * 50)}%, var(--model-y))" points="${isoPts([isoP(p0[0], p0[1], z0), isoP(p1[0], p1[1], z0), isoP(p1[0], p1[1], z0 + h), isoP(p0[0], p0[1], z0 + h)])}"/>`; } }
     parts = `<g class="tank">${side}<polygon class="ft" points="${isoPts(cap)}"/></g>`;
   } else parts = renderFaces(objectFaces(shape, hasTv), x, y, z0, shape.facing);
+  if (kind === 'tv' && frameTv(a)) { const across = shape.facing === 'e' || shape.facing === 'w', fw = across ? d : w, fd = across ? w : d; parts += tvArt(a, x, y, z0, shape.facing, fw / 2, fd * 0.2, ft(0.25), h); } // the screen's face, as objectFaces has it
+  else if (hasTv) { const tv = st.parts.find(c => assetShape(c).kind === 'tv'); if (frameTv(tv)) { const tw = Math.min((shape.facing === 'e' || shape.facing === 'w' ? d : w) * 0.9, ft(4.8)); parts += tvArt(tv, x, y, z0, shape.facing, tw / 2, ft(0.2), h + ft(0.25), h + ft(0.25) + ft(2.9)); } } // a Frame on a console
   if (kind === 'box' || kind === 'bin') { const size = Math.max(11, Math.min(30, Math.min(w, d) * 0.6)); const G = isoP(x, y, z0 + h); parts += `<text class="glyph" x="${f1(G.X)}" y="${f1(G.Y + size * 0.36)}" text-anchor="middle" font-size="${size}">${shape.icon}</text>`; }
   if (ed) parts += `<polyline class="front" points="${isoPts(frontChevron(x, y, w, d, shape.facing).map(([u, v]) => isoP(u, v, z0 + top + 1)))}"/>`; // editing: which way it faces, on its top
   const pad = isoPts([isoP(x0 - 4, y0 - 4, z0), isoP(x1 + 4, y0 - 4, z0), isoP(x1 + 4, y1 + 4, z0), isoP(x0 - 4, y1 + 4, z0)]);

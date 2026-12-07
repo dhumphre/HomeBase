@@ -1186,6 +1186,11 @@ select.mini { font: 500 12px var(--body); padding: 4px 6px; border-radius: 8px; 
 .obj .burner.ft { fill: #2a3c55; }
 .obj .seam.fx, .obj .seam.fy { fill: #7d93ae; }
 .obj .screen.fy { fill: #16243a; } .obj .screen.fx { fill: #2b3b55; } .obj .screen.ft { fill: #3a4d6a; }
+/* A Frame TV's picture (tvArt): the next one fades in over the last, under a faint sheen of glass. It takes no pointer: the TV does */
+.tv-art { pointer-events: none; } .tv-art .art-glass { fill: #fff; fill-opacity: .07; }
+.tv-art .art-pic.fresh { animation: art-in 1.4s ease-out; }
+@keyframes art-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .tv-art .art-pic.fresh { animation: none; } }
 .obj .cabinet.ft { fill: #d9cdb8; } .obj .cabinet.fx { fill: #b89f7c; } .obj .cabinet.fy { fill: #a08662; }
 /* a bed (wood, dusty-blue covers, a darker blanket over the foot, white pillows) and a couch in slate fabric */
 .obj .frame.ft { fill: #cdb594; } .obj .frame.fx { fill: #ab8f69; } .obj .frame.fy { fill: #937756; }
