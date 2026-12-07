@@ -2041,8 +2041,9 @@ const MAP_W = 1200, MAP_H = 800, SNAP = 10;
 const mapState = { floor: null, mode: 'view', view: 'iso', selected: null, thing: null, placing: null, tool: null, drag: null, gesture: null, pendingRender: false, hover: null, cam: null, focus: null, sel: null, labels: null, list: 'all', help: false };
 try { const v = localStorage.getItem('hb.mapview'); if (v === 'plan' || v === 'iso') mapState.view = v; } catch {}
 try { const v = localStorage.getItem('hb.maplabels'); if (v === '1' || v === '0') mapState.labels = v === '1'; if (localStorage.getItem('hb.maplist') === 'attention') mapState.list = 'attention'; } catch {}
-// Room names on the drawing: as last chosen, else on in Plan and on a touch screen (no hover to name a room), off for 3D with a mouse.
-const labelsOn = () => mapState.labels ?? (mapState.view === 'plan' || matchMedia('(hover: none)').matches);
+// Room names on the drawing: Plan only, printed on the sheet, on unless turned off. The 3D drawing has none floating over it: a room's
+// name shows in the corner when it is pointed at, tapped or zoomed into (editing the layout still names every room on its floor).
+const labelsOn = () => mapState.view === 'plan' && (mapState.labels ?? true);
 // From this width the list is a rail beside the drawing and the title block stands on it (styles.css says the same); crossing it
 // redraws the map, since the plan's strip for the title block is in its viewBox
 const MAP_RAIL = '(min-width: 1360px)';
@@ -2620,7 +2621,7 @@ function map() {
 
   // a floor switcher only with a second floor to switch to (one floor's name is on the title block; Edit layout adds floors)
   const floorTabs = m.floors.length < 2 ? '' : `<div class="seg">${m.floors.map(f => `<button type="button" aria-pressed="${f.id === floor.id}" data-action="map-floor" data-id="${f.id}">${esc(f.name)}</button>`).join('')}</div>`;
-  const viewTabs = `<div class="seg"><button type="button" aria-pressed="${iso}" data-action="map-view" data-value="iso" data-keep-focus="map-view:iso">3D</button><button type="button" aria-pressed="${!iso}" data-action="map-view" data-value="plan" data-keep-focus="map-view:plan">Plan</button></div>${edit ? '' : `<div class="seg"><button type="button" aria-pressed="${labels}" data-action="map-labels" data-keep-focus="map-labels">Labels</button></div>`}`; // data-keep-focus: pressed from the keyboard, the rebuilt button keeps it
+  const viewTabs = `<div class="seg"><button type="button" aria-pressed="${iso}" data-action="map-view" data-value="iso" data-keep-focus="map-view:iso">3D</button><button type="button" aria-pressed="${!iso}" data-action="map-view" data-value="plan" data-keep-focus="map-view:plan">Plan</button></div>${edit || iso ? '' : `<div class="seg"><button type="button" aria-pressed="${labels}" data-action="map-labels" data-keep-focus="map-labels">Labels</button></div>`}`; // data-keep-focus: pressed from the keyboard, the rebuilt button keeps it
   const statusRows = placed.map(({ a, n }) => ({ a, n, st: assetStatusDeep(a.id) }));
   const worstRow = statusRows.filter(r => needsLook(r.st.cls)).sort((x, y) => WORST.indexOf(x.st.cls) - WORST.indexOf(y.st.cls))[0];
   const worstLine = worstRow ? (() => { const more = statusRows.filter(r => r !== worstRow && r.st.cls === worstRow.st.cls).length; return `<span class="worst-line"><button type="button" class="worst ${worstRow.st.cls}" data-action="map-show" data-id="${worstRow.a.id}">${LOOK[worstRow.st.cls]}: ${esc(worstRow.a.name)}${more ? ` +${more}` : ''}</button></span>`; })() : ''; // its own line, so the page head stays one row
@@ -2677,7 +2678,7 @@ function map() {
         <button type="button" class="map-help" data-action="map-help" aria-expanded="${mapState.help}" aria-controls="map-help-pop" aria-label="How to read the drawing">?</button>
         <div class="map-help-pop" id="map-help-pop" role="note" ${mapState.help ? '' : 'hidden'}><b>Reading the drawing</b><ul>
           <li>Scroll or pinch to zoom, drag to pan. Double-click empty ground for the whole floor.</li>
-          <li>Point at (or tap) a room to name it in the corner; click its floor to zoom in. <b>Labels</b> writes the names on the floor; zoom in for rooms too small to fit one.</li>
+          <li>Point at (or tap) a room to name it in the corner; click its floor to zoom in. In Plan, <b>Labels</b> writes the names on the floor; zoom in for rooms too small to fit one.</li>
           <li>Point at a thing for its name and status; click or tap it for its card. <b>Open page</b> leaves the map.</li>
           <li>A number on a thing counts the parts docked inside it.</li>
           <li>The light is the light outside now: the sun or moon out past the house the way it lies, the house's shadow, and after dark the windows lit. Windows you add (<b>Edit layout</b>, <b>Window</b>) let the sun in, and say there which way the top of the plan faces.</li>
