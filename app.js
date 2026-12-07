@@ -5582,6 +5582,17 @@ async function seed() {
   try { await batch.commit(); toast(`Added ${n} starter items`); } catch (e) { toast(`Couldn't add starter content (${e.code || e.message})`, true); }
 }
 
+// One-tap Done and a to-do's tick save and redraw at once, so the row moves off and the next slides under the pointer (on a to-do's
+// page, Log it… takes Mark done's place): the second click of a double-click, or a second tap soon after, would act on that one too.
+// So a click with detail 2+ on one of them is dropped, and so is one on another of them at the same spot within 0.7 s; keyboard
+// activations (detail 0) are left alone. Capture phase, ahead of todo-log's own listener; preventDefault keeps a checkbox as it was.
+let lastQuick = { t: -1e9, key: '', x: 0, y: 0 };
+document.addEventListener('click', e => {
+  const el = e.target.closest && e.target.closest('[data-action="complete"], [data-action="toggle-todo"], [data-action="todo-log"]'); if (!el || !e.detail) return;
+  const key = `${el.dataset.action}:${el.dataset.id}`, near = Math.hypot(e.clientX - lastQuick.x, e.clientY - lastQuick.y) < 24;
+  if (e.detail > 1 || (e.timeStamp - lastQuick.t < 700 && near && key !== lastQuick.key)) { e.preventDefault(); e.stopPropagation(); return; }
+  lastQuick = { t: e.timeStamp, key, x: e.clientX, y: e.clientY };
+}, true);
 document.addEventListener('click', async e => {
   const el = e.target.closest('[data-action]'); if (!el) return;
   const a = el.dataset.action;
