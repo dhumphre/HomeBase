@@ -2404,8 +2404,8 @@ async function loadHouseLayout() {
 // spot in its room that the things leave clear: top, middle, then bottom (a paved area from its front, where the cars are not),
 // else, at full size, the first. Editing (fit), a name too wide for its room goes on two lines, then down to 70% of its size, then
 // on its side in a room taller than wide, and is left off when none of that fits clear of the things (the sheet's corner still
-// names the room under the pointer). With Labels on, fitLabels sizes and fits the one-line name instead. things: boxes round
-// what stands on the floor.
+// names the room under the pointer). With Labels on, fitLabels sizes and fits the one-line name instead, and may move it to its
+// room's top, middle, bottom or a side, to get it clear of the things. things: boxes round what stands on the floor.
 const splitName = name => { const cuts = [...name].flatMap((c, i) => c === ' ' ? [i] : []); if (!cuts.length) return null; const i = cuts.reduce((b, j) => Math.max(j, name.length - j) < Math.max(b, name.length - b) ? j : b); return [name.slice(0, i), name.slice(i + 1)]; }; // the space that best balances two lines
 function planLabel(r, sum, fit, things) {
   const name = r.name.toUpperCase(), cx = r.x + r.w / 2, key = esc(roomKey(r)), across = ls => Math.max(...ls.map(l => l.length)) * 9.1; // 13-unit Plex Mono at .1em tracking
@@ -2902,7 +2902,7 @@ function isoSvg(rooms, doors, placed, bgData, summary = new Map(), opts = {}) {
   const winCls = w => sky && sky.night > 0.5 ? 'night' : lit.has(w.id) ? 'sun' : '';
   for (const b of beams) for (const pl of b.polys) flat.push(`<polygon class="sunbeam" points="${isoPts(pl.map(([x, y]) => isoP(x, y)))}"/>`);
   const taken = []; const free = r => !taken.some(t => r.x0 < t.x1 + 14 && r.x1 > t.x0 - 14 && r.y0 < t.y1 + 6 && r.y1 > t.y0 - 6);
-  const claim = (cands, box) => { const hit = cands.find(c => free(box(c))) || cands[0]; taken.push(box(hit)); return hit; };
+  let clash = false; const claim = (cands, box) => { const ok = cands.find(c => free(box(c))); clash = !ok; const hit = ok || cands[0]; taken.push(box(hit)); return hit; }; // clash: no spot was free (editing hides that name)
   for (const r of rooms) {
     const group = groups.get(roomKey(r)); const { color } = groupStyle(group); const cls = `room t${color}${ed && ed.sel === r.id ? ' sel' : ''}`;
     if (r.kind === 'outdoor') { ground.push(`<g class="${cls}" data-room="${r.id}"><polygon class="floor outdoor" points="${isoPts([isoP(r.x, r.y, -SLAB), isoP(r.x + r.w, r.y, -SLAB), isoP(r.x + r.w, r.y + r.h, -SLAB), isoP(r.x, r.y + r.h, -SLAB)])}"/></g>`); continue; }
@@ -2921,7 +2921,7 @@ function isoSvg(rooms, doors, placed, bgData, summary = new Map(), opts = {}) {
     // how wide the room's floor is, across the screen, at each spot (this one, then the others): fitLabels keeps a name in it
     const corners = [isoP(r.x, r.y, zr), isoP(r.x + r.w, r.y, zr), isoP(r.x + r.w, r.y + r.h, zr), isoP(r.x, r.y + r.h, zr)];
     const span = c => { const xs = corners.flatMap((p, i) => { const q = corners[(i + 1) % 4]; return (p.Y - c.Y) * (q.Y - c.Y) <= 0 && p.Y !== q.Y ? [p.X + (q.X - p.X) * (c.Y - p.Y) / (q.Y - p.Y)] : []; }); return xs.length ? Math.max(...xs) - Math.min(...xs) : 0; };
-    labels.push(`<g class="rlabel ${r.kind === 'outdoor' ? 'outdoor' : ''}" data-focus="${esc(roomKey(r))}" data-label-for="${r.id}" data-alt="${alt}" data-span="${[L, ...others].map(c => f1(span(c))).join(' ')}"><text class="room-label" x="${f1(bx)}" y="${f1(L.Y + 6)}">${esc(name)}</text><line class="rule" x1="${f1(bx)}" y1="${f1(L.Y + 14)}" x2="${f1(bx + w)}" y2="${f1(L.Y + 14)}"/>${badge(sum, bx + w + 8, L.Y - 10, 'start')}</g>`);
+    labels.push(`<g class="rlabel ${r.kind === 'outdoor' ? 'outdoor' : ''}${clash ? ' clash' : ''}" data-focus="${esc(roomKey(r))}" data-label-for="${r.id}" data-alt="${alt}" data-span="${[L, ...others].map(c => f1(span(c))).join(' ')}"><text class="room-label" x="${f1(bx)}" y="${f1(L.Y + 6)}">${esc(name)}</text><line class="rule" x1="${f1(bx)}" y1="${f1(L.Y + 14)}" x2="${f1(bx + w)}" y2="${f1(L.Y + 14)}"/>${badge(sum, bx + w + 8, L.Y - 10, 'start')}</g>`);
   }
   for (const p of pieces) {
     if (p.ext && (p.side === 'bottom' || p.side === 'right')) slab.push(`<polygon class="${p.side === 'bottom' ? 'fy' : 'fx'}" points="${isoPts(p.side === 'bottom' ? [isoP(p.x0, p.y1), isoP(p.x1, p.y1), isoP(p.x1, p.y1, -SLAB), isoP(p.x0, p.y1, -SLAB)] : [isoP(p.x1, p.y0), isoP(p.x1, p.y1), isoP(p.x1, p.y1, -SLAB), isoP(p.x1, p.y0, -SLAB)])}"/>`);
@@ -4697,7 +4697,8 @@ function setCam(svg, wrap, cam, animate = true) {
   mapState.anim = requestAnimationFrame(step);
 }
 // With Labels on, every room name stands on the drawing, 10.5-21 px tall on screen whatever the zoom. Names may not cover each other,
-// and must fit their room (in 3D, its floor's width at the spot); a name can take its room's other spots (3D) or two lines (Plan). As many names as
+// and must fit their room (in 3D, its floor's width at the spot); a name can take its room's other spots (3D), or two lines and, only to
+// get clear of the things, its room's top, middle, bottom or a side (Plan). As many names as
 // fit at 8 px are placed first (biggest rooms first), then each grows as far as its neighbours allow. Only a name that fits nowhere
 // steps aside (.crowd), and the title block counts those. Names are click-through (styles.css). Sizes come from getBBox in drawing
 // units, measured once per drawing (and again after a resize or a late web font) with the camera on the whole floor: Chrome sets
@@ -4720,21 +4721,28 @@ function fitLabels(svg, wrap, ppu = null) {
     const vb = svg.getAttribute('viewBox'), b0 = mapState.base || vbOf(svg), box = svg.getBoundingClientRect();
     settle = !wrap.classList.contains('fitting'); wrap.classList.add('fitting'); svg.setAttribute('viewBox', `${b0.x} ${b0.y} ${b0.w} ${b0.h}`); wrap.style.setProperty('--rscale', sAt(Math.min(box.width / b0.w, box.height / b0.h) || 1).toFixed(3)); for (const el of els) el.style.removeProperty('--s');
     for (const el of els) if (!el._ways) { // the ways this name can stand: 3D at each spot isoSvg found in its room, Plan on one line or (two or more words) on two
+      const r = el._room = !iso && here.filter(r => roomKey(r) === el.dataset.focus).sort((p, q) => q.w * q.h - p.w * p.h)[0]; // Plan: the room's biggest piece
+      const ms = iso ? [] : [false, true].flatMap(two => planLines(el, two) ? [{ two, b: el.getBBox() }] : []); // set, then measure, each in turn
+      // Plan, at planLabel's spot first, then with its box's top, middle or bottom at the room's (ay: that point of the box, ty: where it goes), then a quarter of the way to either side
+      const spots = r ? [[0, null, 0], [0, 0, r.y + 10], [0, 0.5, r.y + r.h / 2], [0, 1, r.y + r.h - 8], [-r.w / 4, null, 0], [r.w / 4, null, 0]] : [[0, null, 0]];
       el._ways = iso ? [[0, 0], ...(el.dataset.alt || '').split(' ').filter(Boolean).map(p => p.split(',').map(Number))].map(([dx, dy], i) => ({ dx, dy, b: el.getBBox(), span: Number((el.dataset.span || '').split(' ')[i]) || 0 }))
-        : [false, true].flatMap(two => planLines(el, two) ? [{ two, dx: 0, dy: 0, b: el.getBBox() }] : []); // set, then measure, each in turn
-      el._at = iso ? 0.5 : el.classList.contains('low') ? 1 : 0; el._room = !iso && here.filter(r => roomKey(r) === el.dataset.focus).sort((p, q) => q.w * q.h - p.w * p.h)[0];
+        : spots.flatMap(([dx, ay, ty]) => ms.map(m => ({ ...m, dx, dy: 0, ay, ty })));
+      el._at = iso ? 0.5 : el.classList.contains('low') ? 1 : 0;
     }
     // a thing's own shape, not the ring that marks it when picked; plan markers stand at a translate
     svg._things = svg._things || [...svg.querySelectorAll('.marker')].map(m => { const t = m.transform.baseVal.consolidate(), e = t ? t.matrix.e : 0, f = t ? t.matrix.f : 0; const bs = [...m.children].filter(c => c.getBBox && !c.classList.contains('foot-ring')).map(c => c.getBBox()).filter(b => b.width || b.height); if (!bs.length) bs.push(m.getBBox()); return { x0: Math.min(...bs.map(b => b.x)) + e, x1: Math.max(...bs.map(b => b.x + b.width)) + e, y0: Math.min(...bs.map(b => b.y)) + f, y1: Math.max(...bs.map(b => b.y + b.height)) + f }; });
     svg._w = box.width; if (vb) svg.setAttribute('viewBox', vb);
   }
   wrap.style.setProperty('--rscale', s.toFixed(3));
-  const inRoom = (el, b, w) => iso ? !w.span || b.x1 - b.x0 <= w.span * 1.3 : !el._room || (b.x1 - b.x0 <= el._room.w * 1.15 && b.y0 >= el._room.y - 2 && b.y1 <= el._room.y + el._room.h + 2); // inside its room, give or take a little width: in 3D the floor's width across the screen at the spot, in Plan the room's own
+  const inRoom = (el, b, w) => iso ? !w.span || b.x1 - b.x0 <= w.span * 1.3 : !el._room || (b.x0 >= el._room.x - 4 && b.x1 <= el._room.x + el._room.w + 4 && b.y0 >= el._room.y - 2 && b.y1 <= el._room.y + el._room.h + 2); // inside its room, give or take a little: in 3D the floor's width across the screen at the spot, in Plan its walls (4 units: half a wall and the last letter's spacing)
   const things = svg._things;
   const clear = b => !things.some(t => b.x0 < t.x1 && b.x1 > t.x0 && b.y0 < t.y1 && b.y1 > t.y0);
   // the first way that fits, biggest size first; with dodge, at each size a spot clear of the things on the floor is tried before
-  // the others (a name never shrinks just to dodge a thing)
-  const first = (el, sizes, others, dodge) => { for (const k of sizes) for (const d of dodge ? [true, false] : [false]) for (const w of el._ways) { const b = scaled(w.b, k, el._at, 0.5, w.dx, w.dy); if (inRoom(el, b, w) && !others.some(t => hit(b, t)) && (!d || clear(b))) return { ...w, k, b }; } return null; };
+  // the others (a name never shrinks just to dodge a thing). Plan's moved spots are only for getting clear: else planLabel's spot
+  const first = (el, sizes, others, dodge) => { for (const k of sizes) for (const d of dodge ? [true, false] : [false]) for (let w of el._ways) {
+    if (!iso && !d && (w.ay != null || w.dx)) continue;
+    let b = scaled(w.b, k, el._at, 0.5, w.dx, w.dy); if (w.ay != null) { const dy = w.ty - (b.y0 + w.ay * (b.y1 - b.y0)); b = { ...b, y0: b.y0 + dy, y1: b.y1 + dy }; w = { ...w, dy }; }
+    if (inRoom(el, b, w) && !others.some(t => hit(b, t)) && (!d || clear(b))) return { ...w, k, b }; } return null; };
   // first as many names as fit at the smallest size, then each (biggest rooms first) grows as far as the names around it allow
   const got = new Map();
   for (const el of els) { const g = first(el, [lo], [...got.values()].map(v => v.b), false); if (g) got.set(el, g); }
@@ -4742,7 +4750,7 @@ function fitLabels(svg, wrap, ppu = null) {
   for (const el of els) {
     const g = got.get(el); if (!iso) planLines(el, !!(g && g.two));
     el.classList.toggle('crowd', !g); if (!g) continue;
-    el.style.setProperty('--s', g.k.toFixed(3)); if (iso) el.style.setProperty('--at', `${g.dx}px, ${g.dy}px`);
+    el.style.setProperty('--s', g.k.toFixed(3)); el.style.setProperty('--at', `${g.dx}px, ${g.dy}px`);
   }
   const hidden = els.length - got.size, cue = wrap.querySelector('.map-crowd'); if (cue) cue.textContent = hidden ? `${hidden} name${hidden === 1 ? '' : 's'} hidden · zoom in` : '';
   if (settle) { for (const el of els) getComputedStyle(el).transform; wrap.classList.remove('fitting'); }

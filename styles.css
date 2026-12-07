@@ -1081,7 +1081,7 @@ a.tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
    The names stay click-through, so a thing under a name still opens its card and the floor under it still zooms in. */
 .map-wrap.labels:not(.edit) .rlabel, .map-wrap.labels:not(.edit) .plabel { opacity: 1; }
 .map-wrap.labels:not(.edit) .rlabel.crowd, .map-wrap.labels:not(.edit) .plabel.crowd { opacity: 0; }
-.map-wrap.labels .plabel { transform-box: fill-box; transform-origin: center top; transform: scale(var(--s, var(--rscale, 1))); }
+.map-wrap.labels .plabel { transform-box: fill-box; transform-origin: center top; transform: translate(var(--at, 0px, 0px)) scale(var(--s, var(--rscale, 1))); } /* --at: a spot clear of the things (fitLabels) */
 .map-wrap.labels .plabel.low { transform-origin: center bottom; } /* a paved area is named at its front, clear of the cars */
 .map-wrap.fitting .rlabel, .map-wrap.fitting .plabel { transition: none; } /* a rebuild does not replay the fade */
 /* in view mode the names live in the sheet title instead (see .sheet-room); edit mode keeps them on the floor */
@@ -1097,6 +1097,7 @@ a.tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .map-wrap.plan .room-label { font-size: 13px; letter-spacing: .1em; }
 .map-wrap.edit .room-label, .map-wrap.edit .rlabel { pointer-events: none; }
 .plabel.nofit { display: none; } /* editing: a name that fits its room no way at all (planLabel) */
+.map-wrap.edit .rlabel.clash { display: none; } /* editing in 3D: a name with no spot clear of the bigger rooms' names (isoSvg) */
 .rlabel { transform: scale(var(--lscale, 1)); }
 .map-wrap.labels .rlabel { transform: translate(var(--at, 0px, 0px)) scale(var(--s, var(--rscale, var(--lscale, 1)))); }
 .map-wrap svg .chip rect { fill: rgba(255,255,255,.16); stroke: rgba(255,255,255,.35); stroke-width: 1; pointer-events: none; }
