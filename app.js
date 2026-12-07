@@ -4861,8 +4861,14 @@ function focusRoom(svg, wrap, key, animate = true) {
   const pieces = mapData().rooms.filter(r => r.floor === mapState.floor && roomKey(r) === key); if (!pieces.length) return;
   const pts = [];
   for (const r of pieces) { const zr = r.kind === 'outdoor' ? -SLAB : 0; const cs = [[r.x, r.y], [r.x + r.w, r.y], [r.x, r.y + r.h], [r.x + r.w, r.y + r.h]]; for (const [x, y] of cs) { if (mapState.view === 'iso') { pts.push(isoP(x, y, zr - 6)); pts.push(isoP(x, y, zr + 110)); } else pts.push({ X: x, Y: y }); } }
-  const x0 = Math.min(...pts.map(p => p.X)) - 40, x1 = Math.max(...pts.map(p => p.X)) + 40, y0 = Math.min(...pts.map(p => p.Y)) - 30, y1 = Math.max(...pts.map(p => p.Y)) + 50;
-  const base = mapState.base; let w = x1 - x0, h = y1 - y0;
+  const x0 = Math.min(...pts.map(p => p.X)) - 40, x1 = Math.max(...pts.map(p => p.X)) + 40, y0 = Math.min(...pts.map(p => p.Y)) - 30, rb = Math.max(...pts.map(p => p.Y)); let y1 = rb + 50;
+  const base = mapState.base, t = svg.dataset.foot && wrap.querySelector('.sheet-title');
+  // Plan beside the rail: the title block, with its pane once framed, stands on the foot of the drawing, so the frame runs on down until
+  // the room's bottom (rb) ends clear of it: its height, its 18 px from the sheet's edge, the pane's 8 px and 16 px of air (as planFoot does
+  // for the whole floor). A wide room keeps its size and only slides up (yw); past that the frame grows taller, as little as it takes.
+  if (t) { const b = svg.getBoundingClientRect(), need = t.offsetHeight + 18 + 8 + 16, hw = (x1 - x0) * base.h / base.w, c = Math.min(b.width * base.h / base.w, b.height); // c / the frame's height: screen px per unit
+    if (b.height > need * 2) { const yw = 2 * (rb - (b.height / 2 - need) * hw / c) - y0; y1 = Math.max(y1, yw - y0 <= hw ? yw : y0 + (rb - y0) * c / (b.height / 2 + c / 2 - need)); } }
+  let w = x1 - x0, h = y1 - y0;
   if (w / h < base.w / base.h) w = h * base.w / base.h; else h = w * base.h / base.w;
   setCam(svg, wrap, { x: (x0 + x1) / 2 - w / 2, y: (y0 + y1) / 2 - h / 2, w, h }, animate);
   if (mapState.cam) svg.querySelectorAll(`[data-focus="${CSS.escape(key)}"]`).forEach(l => l.classList.add('pin'));
