@@ -989,7 +989,7 @@ document.addEventListener('click', e => {
   if (e.target.closest('a, button, input, select, textarea, summary, label') || String(getSelection() || '')) return;
   location.hash = row.dataset.rowHref;
 });
-document.addEventListener('click', e => { const el = e.target.closest('[data-action="log-clear"]'); if (el) { state.filters.log = {}; render(); } });
+document.addEventListener('click', e => { const el = e.target.closest('[data-action="log-clear"]'); if (el) { state.filters.log = {}; render(); refocusSearch(e, 'log'); } });
 
 // ----- costs
 // Spend from log.cost, reached from the Log's header (and More on a phone). Per year, newest first, undated last; then, for the year
@@ -1067,6 +1067,9 @@ document.addEventListener('click', e => {
   if (year) addEventListener('hashchange', () => requestAnimationFrame(() => { const want = costYearLabel(year), h = [...document.querySelectorAll('.log-year > h2, .log-yr > th')].find(x => x.firstChild && x.firstChild.textContent.trim() === want); if (h) h.scrollIntoView({ block: 'start' }); }), { once: true });
 });
 
+// After a "Show all ..." button clears a list's filters, the redraw takes the button away. Pressed from the keyboard, focus goes to the
+// now-empty search box rather than falling to the page; a tap leaves focus alone, so a phone's keyboard does not open over the list.
+const refocusSearch = (e, coll) => { if (!e.detail) { const q = $(`#main input[data-filter="${coll}"][data-key="q"]`); if (q) q.focus(); } };
 function toolbar(coll, f, extra = '') { // extra: more filter controls after the area buttons (a page's own seg or select)
   const areas = coll === 'todos' ? [...AREAS, 'Projects'] : AREAS;
   return `<div class="toolbar">
@@ -1149,7 +1152,7 @@ const laterMenu = s => !parseDate(s.nextDue) ? '' : `<details class="row-menu" d
 document.addEventListener('click', e => {
   for (const d of document.querySelectorAll('details.row-menu[open]')) if (!d.contains(e.target)) d.open = false; // a click elsewhere shuts it
   const el = e.target.closest('[data-action]'); if (!el) return;
-  if (el.dataset.action === 'sched-clear') { state.filters.schedule = { group: (state.filters.schedule || {}).group }; render(); return; } // keeps the grouping, as Assets' does
+  if (el.dataset.action === 'sched-clear') { state.filters.schedule = { group: (state.filters.schedule || {}).group }; render(); refocusSearch(e, 'schedule'); return; } // keeps the grouping, as Assets' does
   if (el.dataset.action !== 'sched-later') return;
   const s = store.schedule[el.dataset.id]; const o = s && laterOpts(s).find(x => x[0] === el.dataset.by); if (!o) return;
   const was = s.nextDue, id = s.id, task = s.task, d = el.closest('details'); d.open = false;
@@ -1239,7 +1242,7 @@ function todos(id) {
     <div class="card">${open.length ? `<ul class="rows">${open.map(todoRow).join('')}</ul>` : allOpen && (f.q || f.area) ? `<div class="empty">No open to-dos match.<div class="row" style="margin-top:10px">${btn('Show all to-dos', 'todos-clear')}</div></div>` : `<div class="empty">Nothing open.</div>`}</div>
     ${done.length ? `<div class="section todo-done"><h2>Done <span class="n">${allDone.length}</span></h2><div class="card"><ul class="rows">${done.map(todoRow).join('')}</ul>${allDone.length > done.length ? `<details class="setup-more" data-keep="todos-done"><summary>${allDone.length - done.length} older</summary><ul class="rows">${allDone.slice(done.length).map(todoRow).join('')}</ul></details>` : ''}</div></div>` : ''}`;
 }
-document.addEventListener('click', e => { if (e.target.closest('[data-action="todos-clear"]')) { state.filters.todos = {}; render(); } }); // area and search, all a to-do filter has
+document.addEventListener('click', e => { if (e.target.closest('[data-action="todos-clear"]')) { state.filters.todos = {}; render(); refocusSearch(e, 'todos'); } }); // area and search, all a to-do filter has
 
 // ----- spices
 // A jar is replaced by the date printed on it, or with none printed, the day it was bought plus its category's shelf life
@@ -1385,7 +1388,7 @@ function games(id) {
     : `<div class="card"><div class="empty">${all.length ? 'No games match.' : 'No games yet. Add one with + Game: where you own it, what it plays on, when it came out and its Metacritic scores.'}${all.length && narrowed ? `<div class="row" style="margin-top:10px">${btn('Show all games', 'games-clear')}</div>` : ''}</div></div>`}`;
 }
 // Show all games: the filters go, the sort and grouping stay
-document.addEventListener('click', e => { if (!e.target.closest('[data-action="games-clear"]')) return; const f = state.filters.games || {}; state.filters.games = { sort: f.sort, group: f.group }; render(); });
+document.addEventListener('click', e => { if (!e.target.closest('[data-action="games-clear"]')) return; const f = state.filters.games || {}; state.filters.games = { sort: f.sort, group: f.group }; render(); refocusSearch(e, 'games'); });
 // A list field in the editor (a game's platforms, its services): a tick for each value the shelf knows (gameValues) and any this
 // record holds, and a box for others, comma separated. Saved as a list (gameTags), or nothing when none is ticked or typed.
 function tagsBox(id, f, v) {
@@ -1471,7 +1474,7 @@ function assets(id) {
     : all.length ? `<div class="card"><div class="empty">No assets match.<div class="row" style="margin-top:10px">${btn('Show all assets', 'assets-clear')}</div></div></div>`
     : `<div class="card"><div class="empty">No assets yet. Start with the furnace, the water heater and each car. Put the filter size or oil spec in Specs and it's one tap away at the store.</div></div>`}`;
 }
-document.addEventListener('click', e => { if (e.target.closest('[data-action="assets-clear"]')) { state.filters.assets = { group: (state.filters.assets || {}).group }; render(); } }); // clears the search and area, keeps the grouping
+document.addEventListener('click', e => { if (e.target.closest('[data-action="assets-clear"]')) { state.filters.assets = { group: (state.filters.assets || {}).group }; render(); refocusSearch(e, 'assets'); } }); // clears the search and area, keeps the grouping
 
 function assetDetail(id) {
   const a = store.assets[id];
