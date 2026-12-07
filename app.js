@@ -3312,12 +3312,6 @@ function frontOf(h, p, gap, r = 12) {
   const [fx, fy] = FRONT[p.shape.facing] || FRONT.s, half = fx ? p.shape.w / 2 : p.shape.d / 2, x = p.x + fx * (half + gap), y = p.y + fy * (half + gap), room = roomOf(h, p.floor, x, y, 6);
   return room && roomKey(room) === roomKey(p.room) && floorClear(h, p.floor, x, y, r, p) ? { floor: p.floor, room, x, y, z: 0, facing: facingTo(-fx, -fy) } : null;
 }
-// beside a couch's arm, looking at it: a sectional's free end, either end of a sofa
-function armSide(h, p, gap, rnd) {
-  const [W, D] = modelWD(p.shape), sec = p.shape.kind === 'sectional', side = sec ? (p.shape.left ? 1 : -1) : rnd() < 0.5 ? -1 : 1, [x, y] = planPt(p, side * (W / 2 + gap), sec ? -D / 2 + ft(1.9) : 0);
-  const [dx, dy] = (UV_TURN[p.shape.facing] || UV_TURN.s)(-side, 0), room = roomOf(h, p.floor, x, y, 6);
-  return room && floorClear(h, p.floor, x, y, 7, p) ? { floor: p.floor, room, x, y, z: 0, facing: facingTo(dx, dy) } : null;
-}
 // would anything on the floor stand between a cat at s and the eye (the back of a rack that faces away, the fridge beside it, a couch's far arm)?
 const behindIt = (h, s, tall = 22) => hiddenBy(h.things.filter(q => q.floor === s.floor).flatMap(q => q.shape.kind === 'couch' || q.shape.kind === 'sectional' || q.shape.kind === 'bed' ? furnBoxes(q.shape).map(b => planBox(b, q)) : [{ x0: q.x - q.shape.w / 2, x1: q.x + q.shape.w / 2, y0: q.y - q.shape.d / 2, y1: q.y + q.shape.d / 2, z1: (q.z0 || 0) + q.shape.h }]), s.x, s.y, 0, 0, tall);
 // beside a thing, looking at it: the first of the spots (u, v about it, as its model has them) that is clear, in its room and in view
