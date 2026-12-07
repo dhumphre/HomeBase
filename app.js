@@ -1524,7 +1524,7 @@ function medRow(m, withPet) {
 const medLists = rows => { const cur = rows.filter(medCurrent).sort(by('name')), past = rows.filter(m => !medCurrent(m)).sort(by('until', -1)); return { cur, past }; };
 function medsBlock(id) {
   const { cur, past } = medLists(list('meds').filter(m => m.asset === id));
-  return `<div class="section"><h2>Medications${cur.length ? ` <span class="more">${cur.length}</span>` : ''}${list('meds').length ? '<a class="all" href="#/meds" aria-label="Medications for all pets">all pets</a>' : ''}</h2>
+  return `<div class="section"><div class="section-head"><h2>Medications${cur.length ? ` <span class="more">${cur.length}</span>` : ''}</h2>${list('meds').length ? '<a class="all" href="#/meds" aria-label="Medications for all pets">all pets</a>' : ''}</div>
     <div class="card">${cur.length ? `<ul class="rows wrap">${cur.map(m => medRow(m)).join('')}</ul>` : `<div class="empty">Not on anything just now.</div>`}</div>
     ${past.length ? `<details class="meds-past" data-keep="meds-past-${id}"><summary>Finished <span class="more">${past.length}</span></summary><div class="card"><ul class="rows wrap">${past.map(m => medRow(m)).join('')}</ul></div></details>` : ''}</div>`;
 }
