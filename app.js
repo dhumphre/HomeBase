@@ -1482,8 +1482,11 @@ function assetDetail(id) {
           <div class="card">${history.length ? `<ul class="rows" id="svc-rows">${history.map(l => `<li data-q="${esc(svcText(l))}" data-cost="${Number(l.cost) || 0}" data-mi="${esc(l.mileage ?? '')}"><a class="t" href="#/log/${l.id}">${esc(l.item)}<span class="sub">${[onPart(l) ? assetName(l.asset) : '', l.doneBy || '', logMi(l) ? `${miles(l.mileage)} mi` : ''].filter(Boolean).map(esc).join(' · ')}</span></a><span class="m">${money(l.cost, true)}</span><span class="m">${fmtDate(l.date)}</span></li>`).join('')}</ul><div class="empty" id="svc-none" hidden>No service matches that.</div>` : `<div class="empty">${pet ? 'No visits logged yet. Each visit can carry its own notes, cost and files.' : 'No work logged for this yet.'}</div>`}</div></details>`;
   // A car's notes are mostly links to manuals, read once in a while: they go last, under a heading. Anything else keeps its notes on top.
   const notesHtml = !a.notes ? '' : car ? `<div class="section"><h2>Notes</h2><div class="page-body prose">${md(a.notes)}</div></div>` : `<div class="page-body prose">${md(a.notes)}</div>`;
-  // What is installed in it, one row each with its status dot (the worst of the part and anything inside it), linking to the part.
   const filesHtml = filesBlock('assets', a, pet ? 'Nothing attached yet: vet records, vaccine certificates, lab results, a photo. Up to 25 MB each' : undefined); // after the notes, which often say what photo or label to add
+  // With nothing attached it waits at the bottom, under the schedule and history (a car's always does), and stays there for the
+  // rest of the visit, so the upload rows and the first file land where + Add file was tapped; the next visit shows them on top.
+  const low = !car && (!fileList(a).length || filesLow === state.route); if (low) filesLow = state.route;
+  // What is installed in it, one row each with its status dot (the worst of the part and anything inside it), linking to the part.
   const containsHtml = inside.length ? `<section class="card contains"><header><h2>Contains</h2><span class="more">${inside.length}</span></header><ul class="rows wrap">${inside.map(c => { const st = assetStatusDeep(c.id); return `<li><span class="dot ${st.cls}" title="${esc(st.label)}" aria-hidden="true"></span><a class="t" href="#/assets/${c.id}">${esc(c.name)}<span class="sub">${esc(st.label)}</span></a></li>`; }).join('')}</ul></section>` : '';
   const said = mentionsOf('assets', id), mentionsHtml = said.length ? `<section class="card contains mentions"><header><h2>Mentioned in</h2><span class="more">${said.length}</span></header><ul class="rows wrap">${said.map(m => `<li><a class="t" href="${esc(m.href)}">${esc(m.name)}<span class="sub">${m.what}</span></a></li>`).join('')}</ul></section>` : ''; // the wiki links that lead here
   return `
@@ -1491,7 +1494,7 @@ function assetDetail(id) {
     ${refBlock(a)}
     ${car ? carDash(a) : ''}
     <div class="detail">
-      <div>${car ? schedHtml + todosHtml + historyHtml + notesHtml + filesHtml : pet ? notesHtml + medsBlock(id) + filesHtml + schedHtml + todosHtml + historyHtml : notesHtml + filesHtml + schedHtml + todosHtml + historyHtml}</div>
+      <div>${car ? schedHtml + todosHtml + historyHtml + notesHtml + filesHtml : pet ? notesHtml + medsBlock(id) + (low ? '' : filesHtml) + schedHtml + todosHtml + historyHtml + (low ? filesHtml : '') : notesHtml + (low ? '' : filesHtml) + schedHtml + todosHtml + historyHtml + (low ? filesHtml : '')}</div>
       <aside class="side"><div class="card"><dl class="props">${props.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl></div>${containsHtml}${mentionsHtml}</aside>
     </div>`;
 }
@@ -1560,10 +1563,13 @@ const upState = u => u.task ? 'up' : u.prep ? 'prep' : 'wait';
 const upBar = u => { const p = Math.round(u.pct * 100); return u.task ? `<span class="ibar" role="progressbar" aria-label="Uploading ${esc(u.name)}" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${p}"><i style="width:${p}%"></i></span>` : `<span class="up-wait">${u.prep ? 'preparing' : 'waiting'}</span>`; };
 // One helper for every page that has files: thumbnails for photos (lazy, full size in a new tab), a chip with type and size for
 // anything else, a progress row per upload, and Add file (the input behind it takes several at once; desktop can drop them on).
-// With nothing attached it is the heading and one line, so it does not push the schedule and history down. A thumbnail's image has
-// no alt text: the caption beside it in the same link names the file, so a screen reader says it once.
+// With nothing attached it is the heading and one line, so it does not push the schedule and history down (on an asset's page it
+// goes last). A thumbnail's image has no alt text: the caption beside it in the same link names the file, so a screen reader says it once.
+// none: what to attach, said for the kind of record.
+const fileList = d => (Array.isArray(d.files) ? d.files : []).filter(f => f && typeof f === 'object' && (f.path || /^https:/i.test(String(f.url || ''))));
+let filesLow = null; // the visit (state.route) on which an asset's Files block went to the bottom: see assetDetail
 function filesBlock(coll, d, none = 'Nothing attached yet: a photo of the label, a receipt, the manual. Up to 25 MB each') {
-  const k = `${coll}/${d.id}`, files = (Array.isArray(d.files) ? d.files : []).filter(f => f && typeof f === 'object' && (f.path || /^https:/i.test(String(f.url || '')))), ups = uploads.get(k) || [];
+  const k = `${coll}/${d.id}`, files = fileList(d), ups = uploads.get(k) || [];
   const pics = files.filter(f => fileShows(f) && fileHref(f.url)), docs = files.filter(f => !pics.includes(f));
   const x = f => `<button type="button" class="file-x" data-action="file-remove" data-coll="${coll}" data-id="${esc(d.id)}" data-file="${esc(fileKey(f))}" aria-label="Remove ${esc(fileName(f))}" title="Remove">×</button>`;
   const meta = f => { const sz = fileSize(f.size); return `<span class="nm">${esc(fileName(f))}</span>${sz ? `<span class="sz">${esc(sz)}</span>` : ''}`; };
@@ -1796,7 +1802,7 @@ function projectDetail(id) {
     ${head(esc(p.name), { crumbs: `<a href="#/projects">Projects</a>`, actions: (p.liveUrl ? `<a class="btn small" href="${esc(p.liveUrl)}" target="_blank" rel="noopener">Open ↗</a>` : '') + btn('Edit', 'edit', `data-coll="projects" data-id="${id}"`) })}
     <div class="detail">
       <div>${p.summary ? `<p style="font-size:17px;color:var(--ink-2);margin:0 0 16px">${esc(p.summary)}</p>` : ''}
-        <div class="page-body prose">${p.body ? md(p.body) : '<p style="color:var(--ink-3)">No notes yet. Edit to add how it was built, what it depends on, and how to update it.</p>'}${(m => m.length ? `<div class="page-meta">Mentioned in ${m.map(x => `<a href="${esc(x.href)}">${esc(x.name)}</a>`).join(', ')}</div>` : '')(mentionsOf('projects', id))}</div>${filesBlock('projects', p)}</div>
+        <div class="page-body prose">${p.body ? md(p.body) : '<p style="color:var(--ink-3)">No notes yet. Edit to add how it was built, what it depends on, and how to update it.</p>'}${(m => m.length ? `<div class="page-meta">Mentioned in ${m.map(x => `<a href="${esc(x.href)}">${esc(x.name)}</a>`).join(', ')}</div>` : '')(mentionsOf('projects', id))}</div>${filesBlock('projects', p, 'Nothing attached yet: screenshots, a diagram, a receipt. Up to 25 MB each')}</div>
       <aside class="card"><dl class="props">${props.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl></aside>
     </div>`;
 }
@@ -1858,7 +1864,7 @@ function detail(coll, id) {
   return `
     ${head(esc(title), { crumbs: `${pager(coll, id)}<a href="#/${coll}">${s.many}</a>`, actions: extra + btn('Edit', 'edit', `data-coll="${coll}" data-id="${id}"`) + btn('Duplicate', 'duplicate', `data-coll="${coll}" data-id="${id}"`) })}
     <div class="detail">
-      <div>${notes ? `<div class="page-body prose">${md(notes)}</div>` : `<div class="card"><div class="empty">No notes.</div></div>`}${['schedule', 'spices', 'games'].includes(coll) ? '' : filesBlock(coll, d)}</div>
+      <div>${notes ? `<div class="page-body prose">${md(notes)}</div>` : `<div class="card"><div class="empty">No notes.</div></div>`}${['schedule', 'spices', 'games'].includes(coll) ? '' : filesBlock(coll, d, { meds: 'Nothing attached yet: the prescription label, a pharmacy receipt, the vet\'s instructions. Up to 25 MB each', log: isPet(store.assets[d.asset]) ? 'Nothing attached yet: the invoice, the visit summary, lab results. Up to 25 MB each' : 'Nothing attached yet: the receipt or invoice, a photo of the work. Up to 25 MB each', todos: 'Nothing attached yet: a photo of the problem, a quote. Up to 25 MB each' }[coll])}</div>
       <aside class="card"><dl class="props">${rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${v}</dd>`).join('')}</dl></aside>
     </div>`;
 }
