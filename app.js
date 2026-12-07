@@ -5089,7 +5089,11 @@ function openEditor(coll, data = {}, presets = {}) {
   if (coll === 'log' && isNew && !data.schedule) countsField(); // the Done sheet already knows its task
   dlg.showModal(); fields.querySelectorAll('.grow').forEach(growArea); fields.scrollTop = 0;
   const first = fields.querySelector('input, select, textarea'); if (first) first.focus();
+  dlg._start = editorVals(s); dlg._was = data.id && store[coll][data.id] ? { ...store[coll][data.id] } : null; // the form and the record on opening: see the editor's submit
 }
+// The form's values, one string per field (a game's ticked tags and its typed ones together): what Save compares with the opening
+// ones to tell a field edited here from one left alone.
+function editorVals(s) { return Object.fromEntries(s.fields.map(f => { const el = $(`#f-${f.k}`), v = el ? el.value : ''; return [f.k, f.t === 'tags' ? [...$('#editor-fields').querySelectorAll(`.tags input[name="${f.k}"]:checked`)].map(i => i.value).concat(v).join('\n') : v]; })); }
 // "Counts as", under the asset of a new log entry: that asset's scheduled tasks, preset to the one the title best matches (or none)
 // until a task is picked by hand. Saving with a task links the entry and rolls the task on from it, as its Done would, but only
 // forward (submit): the note says when the entry is older than what the task counts from, so saving would only link it.
@@ -5265,14 +5269,20 @@ $('#editor-form').addEventListener('submit', async e => {
   e.preventDefault();
   const loose = [...$('#editor-fields').querySelectorAll('.combo')].find(b => !comboSettle(b, true)); if (loose) { comboEls(loose).q.focus(); comboShow(loose); return; } // an asset typed but not picked
   const dlg = $('#editor'); const coll = dlg.dataset.coll; const s = SCHEMA[coll];
-  const out = { ...(dlg._base || {}) };
+  // Saved over the record as it is now, not as the editor found it: a field left alone here keeps what another device (or an agent
+  // through the MCP tools) gave it meanwhile (a Done, an odometer reading, a file), while a field edited here wins. With nothing
+  // changed elsewhere it is as before.
+  const b0 = dlg._base || {}, was = dlg._was, fresh = b0.id && store[coll][b0.id], cur = fresh || b0, now = editorVals(s), start = dlg._start || {};
+  const theirs = k => !!(fresh && was) && now[k] === start[k] && JSON.stringify(fresh[k] ?? null) !== JSON.stringify(was[k] ?? null);
+  const out = { ...cur };
   const carOk = $('#editor-fields').classList.contains('car') || s.fields.some(f => f.car && dlg._base && dlg._base[f.k] != null && dlg._base[f.k] !== '');
   for (const f of s.fields) {
     const el = $(`#f-${f.k}`); let v = el.value;
     if (f.car && !carOk) continue; // mileage fields that were never shown and never held anything stay untouched
     if (f.pet && !$('#editor-fields').classList.contains('pet')) continue; // the same for a pet's fields on anything else
-    if (f.t === 'room') { if (v !== el.dataset.initial) { const [floor, ...rest] = v.split('|'); out.map = v ? { floor, room: rest.join('|'), ...keepOnMove(dlg._base.map) } : null; } continue; }
-    if (f.t === 'facing') { if (v !== el.dataset.initial) { const m = out.map !== undefined ? out.map : dlg._base.map; if (m) { out.map = { ...m }; if (v) out.map.facing = v; else delete out.map.facing; } } continue; }
+    if (theirs(f.k)) continue; // not edited here, changed elsewhere since it opened: the newer value stays
+    if (f.t === 'room') { if (v !== el.dataset.initial) { const [floor, ...rest] = v.split('|'); out.map = v ? { floor, room: rest.join('|'), ...keepOnMove(cur.map) } : null; } continue; }
+    if (f.t === 'facing') { if (v !== el.dataset.initial) { const m = out.map; if (m) { out.map = { ...m }; if (v) out.map.facing = v; else delete out.map.facing; } } continue; }
     if (f.t === 'tags') { const vals = gameTags(f.k, [...[...$('#editor-fields').querySelectorAll(`.tags input[name="${f.k}"]:checked`)].map(i => i.value), ...v.split(',')]); out[f.k] = vals.length ? vals : null; continue; } // ticked, then typed
     if (f.t === 'number') v = v === '' ? null : Number(v);
     if (f.req && (v === '' || v == null)) { el.focus(); return; }
@@ -5280,7 +5290,7 @@ $('#editor-form').addEventListener('submit', async e => {
   }
   if (coll === 'pages') { const wanted = dlg._base.slug || slugify(out.title); out.slug = wanted; const clash = list('pages').find(p => p.slug === wanted && p.id !== out.id); if (clash) out.slug = `${wanted}-${uid().slice(0, 4)}`; }
   if (coll === 'assets' && out.odometer != null && !out.odometerOn) out.odometerOn = today(); // a reading needs a date to count
-  if (coll === 'todos') out.doneOn = out.status !== 'done' ? null : dlg._base.status === 'done' && parseDate(dlg._base.doneOn) ? dlg._base.doneOn : today(); // done here: today, as its tick says; reopened: no date
+  if (coll === 'todos') out.doneOn = out.status !== 'done' ? null : cur.status === 'done' && parseDate(cur.doneOn) ? cur.doneOn : today(); // done here: today, as its tick says; reopened: no date
   if (coll === 'schedule' && out.unit === 'miles') { if (out.everyMiles == null) out.everyMiles = out.every; out.every = null; out.unit = 'months'; } // an old miles-only row becomes a mileage interval
   if (coll === 'schedule' && !parseDate(out.nextDue) && parseDate(out.lastDone) && Number(out.every) > 0) out.nextDue = addInterval(out.lastDone, Number(out.every), out.unit || 'months'); // a last-done date and an interval give the next date, as a Done would
   const odo = editorOdo(); // a reading out of step with the car's others waits for a second Save
@@ -5437,7 +5447,7 @@ function openDoneSheet(s) {
   const lastBy = (list('log').filter(l => l.asset === s.asset && l.doneBy).sort(by('date', -1))[0] || {}).doneBy || 'Me';
   openEditor('log', { schedule: s.id }, { item: s.task, area: s.area || (a && a.area) || 'House', asset: s.asset || '', date: today(), doneBy: lastBy });
   $('#editor-title').textContent = `Done: ${s.task}`;
-  $('#editor')._after = (saved, o) => rollSchedule(s, saved, o && o.confirmed);
+  $('#editor')._after = (saved, o) => rollSchedule(store.schedule[s.id] || s, saved, o && o.confirmed); // the task as it is by then, not as the sheet found it
   const mi = $('#f-mileage'); if (mi && isCar(a)) { mi.placeholder = odo ? `last ${miles(odo.miles)} mi · ${fmtDate(odo.on)}` : 'odometer now'; mi.focus(); }
 }
 // What a title is about, for matching work to tasks: its words lower-cased, accents and a plural s dropped, without the filler
