@@ -704,7 +704,7 @@ a.tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 /* ---------- map: a blueprint sheet with the house built on it as a white model ---------- */
 :root {
-  --sheet: #1c4270; --sheet-2: #112a4d; --sheet-ink: #eef3fa; --sheet-ink-2: #b9cbe0; --sheet-ink-3: #7e97b5; --sheet-line: rgba(255,255,255,.1);
+  --sheet: #1c4270; --sheet-2: #112a4d; --sheet-ink: #eef3fa; --sheet-ink-2: #b9cbe0; --sheet-ink-3: #9ab0ca; --sheet-line: rgba(255,255,255,.1);
   --model-top: #eef3f8; --model-x: #c3d2e3; --model-y: #94a9c3; --slab-x: #16325a; --slab-y: #0c1f3b;
   --bp-door: #a99c88; --bp-ok: #5fd39a; --bp-soon: #f4b942; --bp-over: #ff6b6b; --bp-todo: #c9b7f0; --bp-none: #8ea3bb;
   --tint-0: rgba(126,214,178,.20); --tint-1: rgba(150,170,240,.22); --tint-2: rgba(240,205,140,.20); --tint-3: rgba(206,160,236,.22); --tint-4: rgba(130,196,236,.22); --tint-5: rgba(240,160,150,.20);
@@ -783,6 +783,9 @@ a.tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .map-reset { position: absolute; top: 18px; left: 18px; z-index: 4; background: rgba(255,255,255,.12); color: #fff; border-color: rgba(255,255,255,.3); backdrop-filter: blur(6px); }
 .map-reset:hover { background: rgba(255,255,255,.22); }
 .sheet-title { position: absolute; left: 22px; bottom: 18px; z-index: 3; pointer-events: none; font-family: var(--mono); border-left: 2px solid rgba(255,255,255,.45); padding-left: 12px; display: grid; gap: 2px; text-shadow: 0 1px 2px rgba(8,24,46,.9), 0 0 14px rgba(8,24,46,.85); }
+/* zoomed or panned, the white walls and light floors pass under the title block: it stands on a dark pane then (setCam's .framed),
+   behind its text so the block keeps its size and place; taps still go through it to the drawing */
+.map-wrap.framed .sheet-title::before { content: ""; position: absolute; inset: -8px -12px -8px -2px; z-index: -1; border-radius: 8px; background: rgba(8,24,46,.84); backdrop-filter: blur(6px); }
 .sheet-title b { font: 700 17px var(--display); letter-spacing: .08em; text-transform: uppercase; color: #fff; }
 .sheet-title span { font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--sheet-ink-3); }
 /* the status key, one line in the title block, coloured like the pads on the sheet */
@@ -792,7 +795,7 @@ a.tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .map-key i.over { background: var(--bp-over); } .map-key i.soon { background: var(--bp-soon); } .map-key i.todo { background: var(--bp-todo); } .map-key i.ok { background: var(--bp-ok); }
 /* between phone and rail widths the drawing fills the sheet edge to edge, so the title block steps under it instead of onto the rooms;
    on a laptop the drawing stops short enough that the block under it still shows in the window */
-@media (min-width: 761px) and (max-width: 1359px) { .map-layout > .map-wrap:not(.edit) .sheet-title { position: static; margin: 2px 22px 18px; } .map-layout > .map-wrap:not(.edit) > svg { max-height: calc(100vh - 250px); } }
+@media (min-width: 761px) and (max-width: 1359px) { .map-layout > .map-wrap:not(.edit) .sheet-title { position: static; margin: 2px 22px 18px; } .map-layout > .map-wrap:not(.edit) .sheet-title::before { content: none; } .map-layout > .map-wrap:not(.edit) > svg { max-height: calc(100vh - 250px); } }
 .ground { fill: var(--sheet); }
 .gridline { fill: none; stroke: rgba(255,255,255,.07); stroke-width: 1; }
 .gridline.major { stroke: rgba(255,255,255,.13); }
@@ -1346,11 +1349,13 @@ select.mini { font: 500 12px var(--body); padding: 4px 6px; border-radius: 8px; 
   .props dt { margin-top: 8px; }
   .map-wrap > svg { min-height: 300px; max-height: 70vh; } /* a little taller than the fitted model, so the pill and title block sit clear of it */
   .sheet-title { left: 12px; bottom: 10px; padding-left: 8px; }
+  .map-wrap.framed .sheet-title::before { inset: -6px -10px -6px -2px; } /* clear of the sheet's edge, 10 px under it */
   .sheet-title b { font-size: 13px; }
   .sheet-title span { font-size: 9.5px; }
   .sheet-title .sheet-view .sv, .sheet-title .map-crowd::before { display: none; } /* the key takes its line; the 3D/Plan switch already says which view this is */
   .sheet-title .sheet-view:not(:has(.map-crowd:not(:empty))) { display: none; } /* the line is back only to say names are hidden */
   .map-layout > .map-wrap.plan:not(.edit) .sheet-title { position: static; margin: 4px 12px 12px; } /* the plan fills the width, so its title stands under it */
+  .map-layout > .map-wrap.plan:not(.edit) .sheet-title::before { content: none; } /* under the drawing, nothing passes under it */
   .map-layout > .map-wrap.plan:not(.edit) > svg { min-height: 260px; } /* only the pill stands on the plan, at the top (the plan sits at the bottom of its box) */
   .map-reset { top: 12px; right: 12px; left: auto; }
 }

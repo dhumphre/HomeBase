@@ -4672,7 +4672,7 @@ function setCam(svg, wrap, cam, animate = true) {
   const target = cam || base; const from = vbOf(svg);
   mapState.cam = cam ? { ...cam, floor: mapState.floor, view: mapState.view } : null;
   svg.querySelectorAll('[data-focus].pin').forEach(l => l.classList.remove('pin'));
-  wrap.classList.toggle('zoomed', !!cam && base.w / target.w >= 1.8);
+  wrap.classList.toggle('zoomed', !!cam && base.w / target.w >= 1.8); wrap.classList.toggle('framed', !!cam); // framed: off the whole floor, so the title block takes a pane (styles.css)
   const box = svg.getBoundingClientRect(); const ppu = Math.min(box.width / target.w, box.height / target.h) || 1; // screen pixels per map unit
   wrap.style.setProperty('--lscale', Math.min(1, 1.1 / ppu).toFixed(3)); // labels keep a readable size on screen as the camera comes closer
   fitLabels(svg, wrap, ppu);
