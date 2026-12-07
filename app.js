@@ -720,17 +720,18 @@ function renderNav() {
   const openTodos = list('todos').filter(t => t.status !== 'done').length;
   let dueSoon = 0, overdue = 0; for (const s of list('schedule')) { const n = dueInfo(s).eff; if (n != null && n <= 30) { dueSoon++; if (n < 0) overdue++; } }
   const cur = state.route.view, toBuy = list('spices').filter(s => spiceBuy(spiceState(s))).length; // running low or out
+  const sec = cur === 'meds' ? 'assets' : cur; // Medications has no link of its own: it lives under Assets, as a pet's do
   setHtml($('#nav'), NAV.map(([v, label, k]) => {
     const count = v === 'todos' ? openTodos : v === 'schedule' ? dueSoon : v === 'spices' ? toBuy : 0;
-    return `<a href="#/${v === 'home' ? '' : v}" ${cur === v || (cur === 'costs' && v === 'log') ? 'aria-current="page"' : ''}><span class="k"${goKey(v, k) ? ` data-go="${goKey(v, k)}"` : ''}>${k}</span>${label}${count ? `<span class="count">${count}</span>` : ''}</a>`;
+    return `<a href="#/${v === 'home' ? '' : v}" ${sec === v || (cur === 'costs' && v === 'log') ? 'aria-current="page"' : ''}><span class="k"${goKey(v, k) ? ` data-go="${goKey(v, k)}"` : ''}>${k}</span>${label}${count ? `<span class="count">${count}</span>` : ''}</a>`;
   }).join(''));
   // Tab bar: the count rides on the icon (red while anything is overdue) and is spelled out for screen readers.
   setHtml($('#tabbar'), TABS.map(v => {
     const n = v === 'todos' ? openTodos : v === 'schedule' ? dueSoon : 0, label = navLabel(v);
     const say = !n ? '' : v === 'todos' ? `${label}, ${n} open` : `${label}, ${n} due within 30 days${overdue ? `, ${overdue} overdue` : ''}`;
     return `<a href="#/${v === 'home' ? '' : v}" ${cur === v ? 'aria-current="page"' : ''}${say ? ` aria-label="${say}"` : ''}><span class="ti">${navIco(v)}${n ? `<span class="count${v === 'schedule' && overdue ? ' over' : ''}">${n}</span>` : ''}</span><span class="tl">${label}</span></a>`;
-  }).join('') + `<button type="button" data-action="more" aria-haspopup="dialog" ${MORE.includes(cur) ? `aria-current="true" aria-label="More (current: ${navLabel(cur)})"` : ''}><span class="ti">${navIco('more')}</span><span class="tl">More</span></button>`);
-  setHtml($('#more-list'), MORE.map(v => { const n = store[v] ? list(v).length : 0; return `<a href="#/${v}" ${cur === v ? 'aria-current="page"' : ''}>${navIco(v)}<span class="t">${navLabel(v)}</span>${n ? `<span class="m">${n}</span>` : ''}</a>`; }).join(''));
+  }).join('') + `<button type="button" data-action="more" aria-haspopup="dialog" ${MORE.includes(sec) ? `aria-current="true" aria-label="More (current: ${navLabel(sec)})"` : ''}><span class="ti">${navIco('more')}</span><span class="tl">More</span></button>`);
+  setHtml($('#more-list'), MORE.map(v => { const n = store[v] ? list(v).length : 0; return `<a href="#/${v}" ${sec === v ? 'aria-current="page"' : ''}>${navIco(v)}<span class="t">${navLabel(v)}</span>${n ? `<span class="m">${n}</span>` : ''}</a>`; }).join(''));
   moreExpanded();
 }
 // More: opens on the current section (or the first), arrow keys move, and a pick, Esc, a tap on the backdrop or growing past
@@ -1515,11 +1516,12 @@ function medRow(m, withPet) {
 const medLists = rows => { const cur = rows.filter(medCurrent).sort(by('name')), past = rows.filter(m => !medCurrent(m)).sort(by('until', -1)); return { cur, past }; };
 function medsBlock(id) {
   const { cur, past } = medLists(list('meds').filter(m => m.asset === id));
-  return `<div class="section"><h2>Medications${cur.length ? ` <span class="more">${cur.length}</span>` : ''}</h2>
+  return `<div class="section"><h2>Medications${cur.length ? ` <span class="more">${cur.length}</span>` : ''}${list('meds').length ? '<a class="all" href="#/meds" aria-label="Medications for all pets">all pets</a>' : ''}</h2>
     <div class="card">${cur.length ? `<ul class="rows wrap">${cur.map(m => medRow(m)).join('')}</ul>` : `<div class="empty">Not on anything just now.</div>`}</div>
     ${past.length ? `<details class="meds-past" data-keep="meds-past-${id}"><summary>Finished <span class="more">${past.length}</span></summary><div class="card"><ul class="rows wrap">${past.map(m => medRow(m)).join('')}</ul></div></details>` : ''}</div>`;
 }
-// Every medication in the house, on one page (reached from a pet's page or the finder; it has no tab of its own).
+// Every medication in the house, on one page: linked from a pet's Medications heading and from Settings, and lit as Assets in the
+// navigation, as it has no link of its own.
 function meds(id) {
   if (id) return detail('meds', id);
   const { cur, past } = medLists(list('meds'));
@@ -1917,7 +1919,7 @@ document.addEventListener('click', e => {
 const themeMetas = [...document.querySelectorAll('meta[name="theme-color"]')].map(m => [m, m.dataset.sys || m.content]);
 const syncThemeColor = () => { const bg = document.documentElement.dataset.theme && getComputedStyle(document.body).backgroundColor; for (const [m, sys] of themeMetas) m.content = bg || sys; };
 function settings() {
-  const counts = COLLS.map(c => `<li><span class="t">${SCHEMA[c].many}</span><span class="m">${list(c).length}</span></li>`).join('');
+  const counts = COLLS.map(c => `<li><a class="t" href="#/${c}">${SCHEMA[c].many}</a><span class="m">${list(c).length}</span></li>`).join('');
   const theme = document.documentElement.dataset.theme || 'system';
   return `
     ${head('Settings', { eyebrow: 'this account' })}
