@@ -390,11 +390,12 @@ a.cost-line:focus-visible { outline: 2px solid var(--accent); outline-offset: -2
 .toolbar input[type="search"] { min-width: 200px; flex: 1; max-width: 360px; }
 .toolbar select { min-width: 0; max-width: min(240px, 100%); } /* a long asset name must not push the page wider than a phone */
 .toolbar select:focus { outline: 2px solid color-mix(in srgb, var(--accent) 50%, transparent); outline-offset: 1px; border-color: var(--accent); }
-.toolbar-more { flex: 1 1 100%; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; } /* a page's own filters, on a line of their own */
+.toolbar-more { flex: 1 1 100%; min-width: 0; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; } /* a page's own filters, on a line of their own */
 @media (max-width: 760px) { .toolbar select { flex: 1 1 160px; max-width: 100%; } } /* on a phone a select that wraps takes the whole line */
 .seg { display: inline-flex; border: 1px solid var(--rule); border-radius: 8px; overflow: hidden; background: var(--surface); }
 .seg button { border: 0; background: none; padding: 6px 11px; color: var(--ink-2); cursor: pointer; font-size: 13.5px; }
 .seg button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-ink); font-weight: 500; }
+@media (max-width: 760px) { .toolbar .seg { max-width: 100%; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain; } .toolbar .seg::-webkit-scrollbar { display: none; } .toolbar .seg button { flex: none; white-space: nowrap; } } /* on a phone a filter bar wider than the screen scrolls sideways, rather than cutting off or wrapping its options */
 .account { padding: 14px 16px; display: grid; gap: 12px; }
 .account p { margin: 0; color: var(--ink-2); font-size: 14px; }
 .who-line { display: flex; align-items: center; gap: 12px; min-width: 0; }

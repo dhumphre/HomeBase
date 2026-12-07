@@ -628,12 +628,16 @@ function keepState(main) {
     else if (el.tagName !== 'SELECT' && el.value !== el.defaultValue) out.values.push([k, el.value]); // typed into, then left
   }
   for (const el of main.querySelectorAll('[data-keep-scroll]')) out.scroll.push([el.dataset.keepScroll, el.scrollTop]);
+  out.segs = [...main.querySelectorAll('.toolbar .seg')].map(s => s.scrollLeft);
   return out;
 }
 function restoreState(main, kept) {
   keep.route = routeKey();
   for (const d of main.querySelectorAll('details[data-keep]')) if (keep.open.has(d.dataset.keep)) d.open = keep.open.get(d.dataset.keep);
   for (const [k, top] of kept.scroll) { const el = main.querySelector(`[data-keep-scroll="${CSS.escape(k)}"]`); if (el) el.scrollTop = top; }
+  // A phone's filter bars scroll sideways: a tap or a live update leaves the bar where the finger left it, and a fresh visit (a link,
+  // Back) shows the picked option. Not scrollIntoView, which would also pull the page up to the toolbar on every live update.
+  main.querySelectorAll('.toolbar .seg').forEach((s, i) => { if (s.scrollWidth <= s.clientWidth) return; if (kept.segs && kept.segs[i] != null) { s.scrollLeft = kept.segs[i]; return; } const b = s.querySelector('[aria-pressed="true"]'), d = b ? b.getBoundingClientRect().right - s.getBoundingClientRect().right : 0; if (d > 0) s.scrollLeft = d + 24; });
   for (const k of kept.here || []) { const d = main.querySelector(`details[data-keep-here="${CSS.escape(k)}"]`); if (d) { d.open = true; if (d.matches('.row-menu')) placeMenu(d); } } // before focus, so a button inside can take it back
   if (kept.btn) { const b = main.querySelector(`[data-keep-focus="${CSS.escape(kept.btn)}"]`); if (b) b.focus({ preventScroll: true }); }
   if (!kept.focus && !kept.values.length) return;
