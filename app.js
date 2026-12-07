@@ -1496,9 +1496,10 @@ function assetDetail(id) {
   // A car's notes are mostly links to manuals, read once in a while: they go last, under a heading. Anything else keeps its notes on top.
   const notesHtml = !a.notes ? '' : car ? `<div class="section"><h2>Notes</h2><div class="page-body prose">${md(a.notes)}</div></div>` : `<div class="page-body prose">${md(a.notes)}</div>`;
   const filesHtml = filesBlock('assets', a, pet ? 'Nothing attached yet: vet records, vaccine certificates, lab results, a photo. Up to 25 MB each' : undefined); // after the notes, which often say what photo or label to add
-  // With nothing attached it waits at the bottom, under the schedule and history (a car's always does), and stays there for the
-  // rest of the visit, so the upload rows and the first file land where + Add file was tapped; the next visit shows them on top.
-  const low = !car && (!fileList(a).length || filesLow === state.route); if (low) filesLow = state.route;
+  // With nothing attached it waits at the bottom, under the schedule and history (a car's always does); with files it sits on top.
+  // The place is settled when the page opens and holds for the visit, so the upload rows and the first file land where + Add file
+  // was tapped, and removing the last file (or its Undo) leaves the block where it was; the next visit settles it afresh.
+  if (filesAt.route !== state.route) filesAt = { route: state.route, low: !fileList(a).length }; const low = !car && filesAt.low;
   // What is installed in it, one row each with its status dot (the worst of the part and anything inside it), linking to the part.
   const containsHtml = inside.length ? `<section class="card contains"><header><h2>Contains</h2><span class="more">${inside.length}</span></header><ul class="rows wrap">${inside.map(c => { const st = assetStatusDeep(c.id); return `<li><span class="dot ${st.cls}" title="${esc(st.label)}" aria-hidden="true"></span><a class="t" href="#/assets/${c.id}">${esc(c.name)}<span class="sub">${esc(st.label)}</span></a></li>`; }).join('')}</ul></section>` : '';
   const said = mentionsOf('assets', id), mentionsHtml = said.length ? `<section class="card contains mentions"><header><h2>Mentioned in</h2><span class="more">${said.length}</span></header><ul class="rows wrap">${said.map(m => `<li><a class="t" href="${esc(m.href)}">${esc(m.name)}<span class="sub">${m.what}</span></a></li>`).join('')}</ul></section>` : ''; // the wiki links that lead here
@@ -1581,7 +1582,7 @@ const upBar = u => { const p = Math.round(u.pct * 100); return u.task ? `<span c
 // goes last). A thumbnail's image has no alt text: the caption beside it in the same link names the file, so a screen reader says it once.
 // none: what to attach, said for the kind of record.
 const fileList = d => (Array.isArray(d.files) ? d.files : []).filter(f => f && typeof f === 'object' && (f.path || /^https:/i.test(String(f.url || ''))));
-let filesLow = null; // the visit (state.route) on which an asset's Files block went to the bottom: see assetDetail
+let filesAt = { route: null, low: false }; // where an asset's Files block sits for this visit (state.route), settled when the page opens: see assetDetail
 function filesBlock(coll, d, none = 'Nothing attached yet: a photo of the label, a receipt, the manual. Up to 25 MB each') {
   const k = `${coll}/${d.id}`, files = fileList(d), ups = uploads.get(k) || [];
   const pics = files.filter(f => fileShows(f) && fileHref(f.url)), docs = files.filter(f => !pics.includes(f));
