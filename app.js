@@ -27,6 +27,7 @@ const parseDate = s => { if (!s) return null; const [y, m, d] = String(s).split(
 const fmtDate = s => { const d = parseDate(s); return d ? d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: d.getFullYear() === new Date().getFullYear() ? undefined : 'numeric' }) : ''; };
 const daysUntil = s => { const d = parseDate(s); if (!d) return null; const t = parseDate(today()); return Math.round((d - t) / 86400000); };
 const ymd = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const pageDate = p => p.updated ? fmtDate(ymd(new Date(p.updated))) : ''; // when a wiki page was last edited, with the year when it is not this one, as fmtDate does
 const addDays = (s, n) => { const d = parseDate(s) || parseDate(today()); d.setDate(d.getDate() + n); return ymd(d); };
 const daysBetween = (a, b) => { const p = parseDate(a), q = parseDate(b); return p && q ? Math.round((q - p) / 86400000) : null; };
 const miles = n => Number(n).toLocaleString();
@@ -823,7 +824,7 @@ function home() {
       ${(() => { const aging = list('assets').map(a => ({ a, lf: lifespan(a) })).filter(x => x.lf && x.lf.pct >= .7).sort((x, y) => y.lf.pct - x.lf.pct).slice(0, 6); return aging.length ? `<section class="card hc k-aging">${hcHead('aging', 'Getting on in years', '<a class="more" href="#/assets">assets</a>')}
         <ul class="rows">${aging.map(({ a, lf }) => `<li><a class="t" href="#/assets/${a.id}">${esc(a.name)}<span class="sub">${esc(a.make || a.type || '')}</span>${lifeBar(lf)}</a><span class="m ${lf.pct >= 1 ? 'due' : ''}">${lf.pct >= 1 ? 'past typical life' : `${lf.age.years} of ~${lf.years} yrs`}</span></li>`).join('')}</ul></section>` : ''; })()}
       <section class="card hc k-pages">${hcHead('pages', 'Recently edited pages', '<a class="more" href="#/pages?" aria-label="All pages">all</a>')}
-        ${pages.length ? `<ul class="rows">${pages.map(p => `<li><a class="t" href="#/pages/${p.slug}">${esc(p.title)}</a>${chip(p.area)}<span class="m">${new Date(p.updated).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</span></li>`).join('')}</ul>` : `<div class="empty">No pages yet. Pages are free-form notes: a house overview, a car's quirks, a contractor list.</div>`}
+        ${pages.length ? `<ul class="rows">${pages.map(p => `<li><a class="t" href="#/pages/${p.slug}">${esc(p.title)}</a>${chip(p.area)}<span class="m">${pageDate(p)}</span></li>`).join('')}</ul>` : `<div class="empty">No pages yet. Pages are free-form notes: a house overview, a car's quirks, a contractor list.</div>`}
       </section>
     </div>`;
 }
@@ -1772,7 +1773,7 @@ function pages(slug) {
   return `
     ${head('Pages', { eyebrow: 'the wiki', actions: btn('+ Page', 'new', 'data-coll="pages"', 'btn primary small') })}
     <div class="toolbar"><input type="search" placeholder="Search pages" value="${esc(f.q || '')}" data-filter="pages" data-key="q"></div>
-    ${rows.length ? `<div class="grid">${Object.entries(groups).map(([area, items]) => `<section class="card"><header><h2>${esc(area)}</h2><span class="more">${items.length}</span></header><ul class="rows">${items.map(p => `<li><a class="t" href="#/pages/${p.slug}">${esc(p.title)}<span class="sub">${esc((p.body || '').replace(/[#*_\[\]>`]/g, '').split('\n').find(l => l.trim()) || '')}</span></a><span class="m">${new Date(p.updated).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })}</span></li>`).join('')}</ul></section>`).join('')}</div>`
+    ${rows.length ? `<div class="grid">${Object.entries(groups).map(([area, items]) => `<section class="card"><header><h2>${esc(area)}</h2><span class="more">${items.length}</span></header><ul class="rows">${items.map(p => `<li><a class="t" href="#/pages/${p.slug}">${esc(p.title)}<span class="sub">${esc((p.body || '').replace(/[#*_\[\]>`]/g, '').split('\n').find(l => l.trim()) || '')}</span></a><span class="m">${pageDate(p)}</span></li>`).join('')}</ul></section>`).join('')}</div>`
     : `<div class="card"><div class="empty">No pages yet. Good first pages: a house overview with shutoff locations, each car's quirks, a list of people you call.</div></div>`}`;
 }
 
