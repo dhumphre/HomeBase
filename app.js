@@ -1153,7 +1153,7 @@ function icsFile() {
   for (const s of list('schedule').sort(by('task'))) {
     const i = dueInfo(s); if (!Number.isFinite(i.eff)) continue; // needs setup (no date to give), or a mileage that is not a number
     // By miles, "over" is known only when the last reading is past the interval; when miles were left then but the pace says the day
-    // has come, the task goes on today as "about now", still an estimate (the Schedule row says "in N mi · about now").
+    // has come, the task goes on today as "about now", still an estimate (the Schedule row says "due about now (est.)").
     const est = i.basis === 'miles', over = i.eff < 0, milesOver = est && i.milesLeft < 0, day = over ? t0 : est ? addDays(t0, i.eff) : s.nextDue, where = assetName(s.asset) || s.area || '';
     const iv = intervalText(s), mi = s.lastMiles != null && s.lastMiles !== '' ? ` at ${miles(s.lastMiles)} mi` : '', last = s.lastDone ? `Last done ${longDate(s.lastDone)}${mi}` : mi ? `Last done${mi}` : '';
     const reading = est ? `the last odometer reading (${miles(i.odo.miles)} mi on ${longDate(i.odo.on)})` : '', pace = est ? `the car’s pace (about ${miles(Math.round(i.odo.perDay))} mi a day${i.odo.estimated ? ', a guess until there are more readings' : ''})` : '';
@@ -2142,6 +2142,9 @@ function dueInfo(s) {
   }
   return i;
 }
+// Miles were left at the last reading, but the car's pace says they have been driven since: one wording for it everywhere (with
+// none left it is simply due). Not "in N mi", which reads as miles still to go, nor a negative "mi over".
+const paceDue = i => !!i && i.basis === 'miles' && i.milesLeft >= 0 && i.estDays <= 0 ? (i.milesLeft ? 'due about now (est.)' : 'due now') : '';
 // Whether the service history is unfolded: remembered per browser, open until it is first folded away.
 const svcOpen = () => { try { return localStorage.getItem('hb.svcOpen') !== '0'; } catch { return true; } };
 document.addEventListener('toggle', e => { if (e.target.matches && e.target.matches('details.svc')) try { localStorage.setItem('hb.svcOpen', e.target.open ? '1' : '0'); } catch {} }, true);
@@ -2188,7 +2191,7 @@ function serviceOrder(logs) {
 
 function dueText(s) {
   const i = dueInfo(s);
-  if (i.basis === 'miles') { const cls = i.eff < 0 ? 'm over' : i.eff <= 30 ? 'm due' : 'm'; const est = i.milesLeft < 0 ? '' : i.estDays <= 0 ? ' · about now' : i.estDays <= 60 ? ` · ~${fmtDate(addDays(today(), i.estDays))}` : ''; return [i.milesLeft < 0 ? `${miles(-i.milesLeft)} mi over` : `in ${miles(i.milesLeft)} mi${est}`, cls]; }
+  if (i.basis === 'miles') { const cls = i.eff < 0 ? 'm over' : i.eff <= 30 ? 'm due' : 'm'; if (i.milesLeft < 0) return [`${miles(-i.milesLeft)} mi over`, cls]; const now = paceDue(i); if (now) return [now, cls]; const est = i.estDays <= 60 ? ` · ~${fmtDate(addDays(today(), i.estDays))}` : ''; return [`in ${miles(i.milesLeft)} mi${est}`, cls]; }
   if (i.basis === 'date') return dueLabel(s.nextDue);
   if (i.needsOdometer) return ['needs odometer', 'm need'];
   if (noBasis(s, i)) return ['no baseline', 'm need']; // the button beside it says "Set last done…"; this says why
@@ -2228,10 +2231,10 @@ function assetStatus(id) {
   const mine = withParts(id); const last = list('log').filter(l => mine.has(l.asset)).sort(by('date', -1))[0] || null;
   const needs = all.some(x => x.i.needsOdometer) ? 'odometer' : all.some(x => noBasis(x.s, x.i)) ? 'baseline' : null; // as its rows say
   const cls = worst == null ? (todos.length ? 'todo' : 'none') : worst < 0 ? 'over' : worst <= 30 ? 'soon' : 'ok';
-  const label = cls === 'over' ? (top.basis === 'miles' ? `${miles(-top.milesLeft)} mi over` : `${-worst}d overdue`)
+  const label = paceDue(top) || (cls === 'over' ? (top.basis === 'miles' ? `${miles(-top.milesLeft)} mi over` : `${-worst}d overdue`)
     : cls === 'soon' ? (top.basis === 'miles' ? `due in ${miles(top.milesLeft)} mi` : worst === 0 ? 'due today' : `due in ${worst}d`)
     : cls === 'ok' ? 'all good' : cls === 'todo' ? `${todos.length} open to-do${todos.length > 1 ? 's' : ''}`
-    : needs === 'odometer' ? 'needs an odometer reading' : needs === 'baseline' ? 'no baseline' : all.length ? `${all.length} task${all.length > 1 ? 's' : ''}, no date yet` : 'nothing scheduled';
+    : needs === 'odometer' ? 'needs an odometer reading' : needs === 'baseline' ? 'no baseline' : all.length ? `${all.length} task${all.length > 1 ? 's' : ''}, no date yet` : 'nothing scheduled');
   return { cls, worst, todos, items, last, label, needs };
 }
 // Docking: parts(id) are the assets installed in it; hostOf(a) is the placed asset that carries a docked part on the map; isInside guards against loops.
