@@ -10,7 +10,7 @@ export const TITLE: Record<Coll, string> = { assets: 'name', log: 'item', schedu
 // files: the site's attachments on assets, log entries, to-dos and projects, each { name, path, url, type, size, added }, the file
 // itself an object at path in Firebase Storage (attach_file adds one; no tool deletes them). Keep identical to FIELDS in tools/lib.mjs.
 export const FIELDS: Record<Coll, readonly string[]> = {
-  assets: ['name', 'area', 'type', 'make', 'serial', 'year', 'color', 'purchased', 'life', 'odometer', 'odometerOn', 'specs', 'contact', 'manual', 'notes', 'map', 'parent', 'files', 'born', 'sex', 'weight', 'coat', 'chip'], // the last five are a pet's (area Pets)
+  assets: ['name', 'area', 'type', 'make', 'serial', 'year', 'color', 'purchased', 'life', 'odometer', 'odometerOn', 'specs', 'contact', 'manual', 'notes', 'map', 'parent', 'files', 'born', 'sex', 'weight', 'coat', 'chip', 'sale', 'condition', 'asking', 'listedAt', 'soldFor', 'soldOn'], // born to chip: a pet's (area Pets); sale to soldOn: something being sold (the site's To Sell)
   log: ['item', 'date', 'area', 'asset', 'cost', 'doneBy', 'mileage', 'notes', 'schedule', 'files'],
   schedule: ['task', 'area', 'asset', 'every', 'unit', 'everyMiles', 'lastMiles', 'nextDue', 'lastDone', 'season', 'notes'],
   todos: ['name', 'status', 'priority', 'due', 'area', 'asset', 'notes', 'doneOn', 'files'],
@@ -46,7 +46,7 @@ export const TOOLS = {
 // Words that mean a field without being spelt like it, checked before the spelling match, so a log entry's 'miles' means mileage, not files.
 // Keys are lower case with no separators (dueDate and due_date are both duedate). Keep identical to ALIASES in tools/lib.mjs.
 const ALIASES: Partial<Record<Coll, Record<string, string>>> = {
-  assets: { mileage: 'odometer', miles: 'odometer' },
+  assets: { mileage: 'odometer', miles: 'odometer', forsale: 'sale', salestatus: 'sale', price: 'asking', askingprice: 'asking', listedon: 'listedAt', listed: 'listedAt', soldprice: 'soldFor', saleprice: 'soldFor', solddate: 'soldOn' },
   log: { miles: 'mileage', odometer: 'mileage', odo: 'mileage' },
   schedule: { mileage: 'lastMiles', miles: 'lastMiles', odometer: 'lastMiles', duedate: 'nextDue', due: 'nextDue', interval: 'every' },
   todos: { done: 'status', completed: 'status', complete: 'status' },
@@ -222,7 +222,7 @@ export interface Room { id?: string; name?: string; floor?: string; x: number; y
 export interface Door { id?: string; floor?: string; x: number; y: number; dir: 'h' | 'v'; w: number }
 export interface Layout extends Doc { floors?: Floor[]; rooms?: Room[]; doors?: Door[] }
 /** An asset's map field: assigned to a room by name (floor, room), or hand-pinned (floor, x, y); facing is n, s, e or w. */
-export interface MapRef { floor?: string; room?: string; x?: number; y?: number; facing?: string; w?: number; d?: number } // w, d: a size set on the component, across and deep as it faces, in map units
+export interface MapRef { floor?: string; room?: string; x?: number; y?: number; facing?: string; w?: number; d?: number; stored?: boolean } // w, d: a size set on the component, across and deep as it faces, in map units; stored: in the room's storage, listed with it and not drawn
 const FACINGS = ['n', 's', 'e', 'w'];
 const firstFloor = (m: Layout): string => m.floors && m.floors[0] ? m.floors[0].id : 'main';
 const roomNames = (m: Layout): string => [...new Set((m.rooms || []).map(r => r.name))].join(', ');
@@ -371,12 +371,13 @@ export class HomeBase {
     return { ...doc, placedIn };
   }
   // facing (optional): which way a car or other long object points: n (toward the back of the map), s (toward the viewer), e, w. Outdoors a car faces n by default.
-  async place(assetQ: string, room: string, facing?: string) {
+  async place(assetQ: string, room: string, facing?: string, stored?: boolean) {
     const a = await this.find('assets', assetQ); const m = await this.layout(); const was = a.map as MapRef | null | undefined;
     const ref = roomRef(m.rooms || [], room); if (!ref) throw new Error(`No room named "${room}" on the map. Rooms: ${roomNames(m)}`);
     if (facing && !FACINGS.includes(facing)) throw new Error('facing must be n, s, e or w'); if (facing || was?.facing) ref.facing = facing || was?.facing; // moving a car keeps the way it points
     if (was?.w != null) ref.w = was.w; if (was?.d != null) ref.d = was.d; // and a component keeps a size set on it
-    await this.setOnAsset(a.id, { map: ref }); return { asset: a.name, room, floor: ref.floor, facing: ref.facing || null }; // replaces the map field; a merge would keep old x,y
+    if (stored ?? was?.stored) ref.stored = true; // in the room's storage: listed with the room, not drawn (stored left out keeps what it was)
+    await this.setOnAsset(a.id, { map: ref }); return { asset: a.name, room, floor: ref.floor, facing: ref.facing || null, stored: !!ref.stored }; // replaces the map field; a merge would keep old x,y
   }
   async saveLayout(patch: Partial<Layout>): Promise<Layout> {
     const m = await this.layout(); const next: Layout = { ...m, ...patch, id: 'layout', updated: Date.now() };
