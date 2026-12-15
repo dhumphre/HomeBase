@@ -1184,6 +1184,12 @@ select.mini { font: 500 12px var(--body); padding: 4px 6px; border-radius: 8px; 
 .obj .port.fx, .obj .port.fy { fill: #34496a; stroke: #e2e9f1; stroke-width: 1.5; }
 .obj .strip.ft { fill: #b5c4d6; } .obj .strip.fx, .obj .strip.fy { fill: #8ea3bb; }
 .obj .burner.ft { fill: #2a3c55; }
+/* a fan on the ceiling (fanBlades): its model, the plumb line and floor mark under it, the same on the plan (a dashed footprint: overhead), and its icon */
+.obj .blade.ft { fill: #dbe5f0; stroke: #16243a; stroke-width: .5; stroke-linejoin: round; } .obj .hub.ft { fill: #8ea3bb; stroke: #16243a; stroke-width: .5; }
+.plumb { fill: none; stroke: rgba(255,255,255,.5); stroke-width: 1.1; stroke-dasharray: 2 3.5; pointer-events: none; } .plumb-mark { fill: rgba(5,12,24,.38); pointer-events: none; }
+.plan-fan { pointer-events: none; } .plan-fan .well { fill: #2a3c55; } .plan-fan path { fill: #b9c8da; stroke: #16243a; stroke-width: .6; stroke-linejoin: round; } .plan-fan .hub { fill: #8ea3bb; stroke: #16243a; stroke-width: .6; }
+.marker.up .foot { stroke-dasharray: 4 3; }
+.fan-glyph { width: 1em; height: 1em; flex: none; vertical-align: -.12em; } .fan-glyph rect { fill: none; stroke: currentColor; stroke-width: 1.8; } .fan-glyph path, .fan-glyph circle { fill: currentColor; }
 .obj .seam.fx, .obj .seam.fy { fill: #7d93ae; }
 .obj .screen.fy { fill: #16243a; } .obj .screen.fx { fill: #2b3b55; } .obj .screen.ft { fill: #3a4d6a; }
 /* The piece of wall a hung TV is on (objectFaces), where the drawing cuts that wall lower: coloured as the wall, and the pointer goes through it */

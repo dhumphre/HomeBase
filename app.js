@@ -2362,7 +2362,15 @@ function planCar(w, d, facing, tall) {
       ${tall ? `<path class="rail" d="M${f1(-iu + 2.5)} ${f1(t0 + 5)}V${f1(t1 - 6)}M${f1(iu - 2.5)} ${f1(t0 + 5)}V${f1(t1 - 6)}"/>` : ''}
       <path class="hl" d="${[-1, 1].map(k => quad([k * u * 0.9, v - 5.5], [k * u * 0.45, v - 2.4], [k * u * 0.45, v - 1], [k * u * 0.93, v - 3.6])).join('')}"/><path class="tl" d="${[-1, 1].map(k => quad([k * u * 0.92, -v + 5.5], [k * u * 0.4, -v + 2.6], [k * u * 0.4, -v + 1], [k * u * 0.94, -v + 3.4])).join('')}"/></g>`;
 }
-function assetIcon(a) { if (isCar(a)) return carGlyph(a); if (isPet(a)) return '🐈'; const t = `${a.name} ${a.type || ''} ${a.make || ''}`; for (const [re, ic] of ICONS) if (re.test(t)) return ic; return a.area === 'Car' ? '🚗' : a.area === 'Yard' ? '🌿' : '🔧'; }
+// A fan up on the ceiling (a bath's exhaust fan in its square grille, or a ceiling fan with its blades in the open), by name or type; a
+// PC's case fans and a furnace's fan timer are not. Its blades: five, each swept round from the hub (r0) to the rim (r1), as plan points.
+const VENT_FAN = /\b(exhaust|extractor|vent(ilation|ing)?|bath(room)?) fan\b/i, isCeilFan = a => { const t = `${a.name} ${a.type || ''}`; return VENT_FAN.test(t) || /\bceiling fan\b(?! (light )?(bulb|remote|switch|timer|part)s?\b)/i.test(t); };
+const fanBlades = (r0, r1, sweep = 0.5) => Array.from({ length: 5 }, (_, i) => { const t = i / 5 * 2 * Math.PI, at = (r, a) => [r * Math.cos(t + a), r * Math.sin(t + a)], m = (r0 + r1) / 2; return [at(r0, -0.25), at(m, sweep * 0.2 - 0.2), at(r1 * 0.96, sweep - 0.3), at(r1, sweep), at(r1 * 0.96, sweep + 0.3), at(m, sweep * 0.6 + 0.35), at(r0, 0.45)]; });
+const fanPath = (r0, r1, sweep) => fanBlades(r0, r1, sweep).map(b => `M${b.map(([x, y]) => `${f1(x)} ${f1(y)}`).join('L')}Z`).join('');
+// Its icon in a list, and the same fan from below for the plan (grille: the square it sits in)
+const fanGlyph = () => `<svg class="fan-glyph" viewBox="-12 -12 24 24" aria-hidden="true"><rect x="-11" y="-11" width="22" height="22" rx="3.5"/><path d="${fanPath(2.2, 8.6)}"/><circle r="2"/></svg>`;
+const planFan = (w, d, grille) => { const r = Math.min(w, d) / 2; return `<g class="plan-fan">${grille ? `<circle class="well" r="${f1(r * 0.84)}"/>` : ''}<path d="${fanPath(r * 0.2, r * (grille ? 0.78 : 0.96), grille ? 0.5 : 0.1)}"/><circle class="hub" r="${f1(r * 0.2)}"/></g>`; };
+function assetIcon(a) { if (isCar(a)) return carGlyph(a); if (isPet(a)) return '🐈'; if (isCeilFan(a)) return fanGlyph(); const t = `${a.name} ${a.type || ''} ${a.make || ''}`; for (const [re, ic] of ICONS) if (re.test(t)) return ic; return a.area === 'Car' ? '🚗' : a.area === 'Yard' ? '🌿' : '🔧'; }
 const SCALE = 11; // map units per foot: the garage is 250 units across, about a 23 ft two-car garage
 const ft = v => Math.round(v * SCALE);
 const feetOf = (w, h) => `${Math.round(w / SCALE)}′ × ${Math.round(h / SCALE)}′`; // a room's size as the editor shows it, from map units
@@ -2396,8 +2404,12 @@ const SHAPES = [
   [/panel|breaker/i, { kind: 'box', w: 1.4, d: 0.6, h: 3.2 }],
   [/bulb|spare|filter|box of|\bbin\b|supplies|parts|kit/i, { kind: 'bin', w: 1.6, d: 1.6, h: 1.2 }],
 ];
+// A fan on the ceiling (isCeilFan), ahead of the list above. up: it hangs at the ceiling, its top at the height of the back walls, with the
+// floor under it free (isoSvg, isoObject; the cats walk under it). The exhaust fan is drawn over its true 13 in. or so, to be seen.
+const CEIL_FAN = { vent: { kind: 'ceilfan', up: true, grille: true, w: 1.8, d: 1.8, h: 0.35 }, open: { kind: 'ceilfan', up: true, w: 4.3, d: 4.3, h: 0.5 } };
 function assetShape(a, room = null) {
   const t = `${a.name} ${a.type || ''} ${a.make || ''}`; let sh = null; for (const [re, x] of SHAPES) if (re.test(t)) { sh = x; break; }
+  if (isCeilFan(a)) sh = CEIL_FAN[VENT_FAN.test(t) ? 'vent' : 'open'];
   if (!sh) sh = isCar(a) ? SHAPES[1][1] : { kind: 'box', w: 2.2, d: 2.2, h: 2.4 };
   // facing: the way the nose points (n = toward the back of the map, s = toward the viewer, e, w); parked outdoors a car faces the house
   const facing = (a.map && a.map.facing) || (room && room.kind === 'outdoor' ? 'n' : 's'); const across = facing === 'e' || facing === 'w';
@@ -2610,9 +2622,9 @@ function map() {
   const windowsSvg = windows.map(w => {
     const h = w.dir === 'h', hw = w.w / 2, x0 = h ? w.x - hw : w.x, y0 = h ? w.y : w.y - hw, x1 = h ? w.x + hw : w.x, y1 = h ? w.y : w.y + hw;
     return `<g class="window" data-window="${w.id}"><line class="glass" x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}"/><line class="pane" x1="${x0}" y1="${y0}" x2="${x1}" y2="${y1}"/>${edit ? `<rect class="hit" x="${h ? x0 - 4 : x0 - 10}" y="${h ? y0 - 10 : y0 - 4}" width="${h ? w.w + 8 : 20}" height="${h ? 20 : w.w + 8}"/>` : ''}</g>`; }).join('');
-  const markersSvg = placed.map(({ a, x, y, auto, n, shape }) => { const st = assetStatusDeep(a.id); const { w, d } = shape; const gs = Math.max(11, Math.min(26, Math.min(w, d) * 0.6)); const fe = edit && frontEdge(0, 0, w, d, shape.facing); return `<g class="marker ${st.cls} ${auto ? 'auto' : ''} ${thingP && thingP.a.id === a.id ? 'sel' : ''}" data-asset="${a.id}" data-x="${x}" data-y="${y}" transform="translate(${x},${y})"${paintStyle(a)}>
+  const markersSvg = placed.map(({ a, x, y, auto, n, shape }) => { const st = assetStatusDeep(a.id); const { w, d } = shape; const gs = Math.max(11, Math.min(26, Math.min(w, d) * 0.6)); const fe = edit && frontEdge(0, 0, w, d, shape.facing); return `<g class="marker ${shape.up ? 'up ' : ''}${st.cls} ${auto ? 'auto' : ''} ${thingP && thingP.a.id === a.id ? 'sel' : ''}" data-asset="${a.id}" data-x="${x}" data-y="${y}" transform="translate(${x},${y})"${paintStyle(a)}>
       <rect class="foot-ring" x="${-w / 2 - 6}" y="${-d / 2 - 6}" width="${w + 12}" height="${d + 12}" rx="7"/><rect class="foot" x="${-w / 2}" y="${-d / 2}" width="${w}" height="${d}" rx="3"/>${fe ? `<path class="front" d="M${f1(fe[0][0])} ${f1(fe[0][1])}L${f1(fe[1][0])} ${f1(fe[1][1])}"/>` : ''}
-      ${shape.kind === 'car' ? planCar(Math.min(w, d), Math.max(w, d), shape.facing, shape.tall) : `<text class="glyph" y="${gs * 0.36}" text-anchor="middle" font-size="${gs}">${assetIcon(a)}</text>`}
+      ${shape.kind === 'car' ? planCar(Math.min(w, d), Math.max(w, d), shape.facing, shape.tall) : shape.up ? planFan(w, d, shape.grille) : `<text class="glyph" y="${gs * 0.36}" text-anchor="middle" font-size="${gs}">${assetIcon(a)}</text>`}
       ${st.parts.length ? `<g class="num"><circle cx="${w / 2}" cy="${-d / 2}" r="9"/><text x="${w / 2}" y="${-d / 2 + 3.5}" text-anchor="middle">${st.parts.length}</text></g>` : ''}
     </g>`; }).join('');
   const pinsSvg = placed.map(({ a, x, y, shape: { d } }) => thingPin(a, x, y - d / 2 - 4)).join(''); // over the room names, as in 3D
@@ -2978,7 +2990,7 @@ function isoSvg(rooms, doors, placed, bgData, summary = new Map(), opts = {}) {
   const all = ed ? [isoP(0, 0, ISO_H), isoP(MAP_W, 0, ISO_H), isoP(0, MAP_H, -SLAB - 16), isoP(MAP_W, MAP_H, -SLAB - 16)] : [];
   for (const r of rooms) all.push(isoP(r.x, r.y, ISO_H), isoP(r.x + r.w, r.y, ISO_H), isoP(r.x, r.y + r.h, -SLAB - 16), isoP(r.x + r.w, r.y + r.h, -SLAB - 16), isoP(r.x + r.w, r.y), isoP(r.x, r.y + r.h));
   const indoor = rooms.filter(r => r.kind !== 'outdoor');
-  for (const p of placed) { p.z0 = baseZOf(p); const { w, d, h } = p.shape; all.push(isoP(p.x - w / 2, p.y + d / 2, p.z0 - 6), isoP(p.x + w / 2, p.y + d / 2, p.z0 - 6), isoP(p.x + w / 2, p.y - d / 2, p.z0 + h + 40)); }
+  for (const p of placed) { p.z0 = baseZOf(p); const { w, d, h } = p.shape; all.push(isoP(p.x - w / 2, p.y + d / 2, p.z0 - 6), isoP(p.x + w / 2, p.y + d / 2, p.z0 - 6), isoP(p.x + w / 2, p.y - d / 2, p.z0 + (p.shape.up ? ISO_H : h + 40))); }
   if (!all.length) all.push(isoP(gx0, gy0), isoP(gx1, gy0), isoP(gx1, gy1), isoP(gx0, gy1));
   const minX = Math.min(...all.map(p => p.X)) - 36, maxX = Math.max(...all.map(p => p.X)) + 36, minY = Math.min(...all.map(p => p.Y)) - 36, maxY = Math.max(...all.map(p => p.Y)) + 36;
 
@@ -3035,14 +3047,21 @@ function isoSvg(rooms, doors, placed, bgData, summary = new Map(), opts = {}) {
     const h = w.dir === 'h', o = WALL_EXT / 2, rx = h ? w.w * 0.8 : 36, ry = h ? 36 : w.w * 0.8;
     pools.push(`<ellipse cx="${f1(h ? w.x : w.x + o)}" cy="${f1(h ? w.y + o : w.y)}" rx="${f1(rx)}" ry="${f1(ry)}"/>`);
   }
-  for (const p of placed) { const { w, d, h } = p.shape; ents.push({ d: p.x + p.y, k: 1, aid: p.a.id, html: isoObject(p, ed), box: [p.x - w / 2, p.y - d / 2, p.x + w / 2, p.y + d / 2], eye: [isoP(p.x, p.y, p.z0 + h), isoP(p.x, p.y, p.z0 + h / 2)], rim: [[p.x - w / 2, p.y - d / 2], [p.x + w / 2, p.y - d / 2], [p.x + w / 2, p.y + d / 2], [p.x - w / 2, p.y + d / 2]].flatMap(([x, y]) => [isoP(x, y, p.z0 + h), isoP(x, y, p.z0 + h / 2)]) }); if (!opts.mini) { const T = isoP(p.x, p.y, p.z0 + thingTop(p) + 4); pins.push(thingPin(p.a, T.X, T.Y)); } }
+  // What is on the ceiling is as high as anything drawn, so it goes over it all (nothing here reaches up in front of it), with a plumb
+  // line to a mark on the floor straight under it, to show which room it is in
+  const above = placed.filter(p => p.shape.up), pinUp = p => { if (!opts.mini) { const T = isoP(p.x, p.y, p.z0 + thingTop(p) + 4); pins.push(thingPin(p.a, T.X, T.Y)); } };
+  for (const p of above) {
+    const F = isoP(p.x, p.y, p.z0), T = isoP(p.x, p.y, drawnZ(p.shape, p.z0)), r = Math.min(p.shape.w, p.shape.d) * 0.36;
+    flat.push(`<ellipse class="plumb-mark" cx="${f1(F.X)}" cy="${f1(F.Y)}" rx="${f1(r * 1.22)}" ry="${f1(r * 0.71)}"/>`); ents.push({ d: p.x + p.y, k: 1, html: `<path class="plumb" d="M${f1(F.X)} ${f1(F.Y)}V${f1(T.Y)}"/>` }); pinUp(p);
+  }
+  for (const p of placed) { if (p.shape.up) continue; const { w, d, h } = p.shape; ents.push({ d: p.x + p.y, k: 1, aid: p.a.id, html: isoObject(p, ed), box: [p.x - w / 2, p.y - d / 2, p.x + w / 2, p.y + d / 2], eye: [isoP(p.x, p.y, p.z0 + h), isoP(p.x, p.y, p.z0 + h / 2)], rim: [[p.x - w / 2, p.y - d / 2], [p.x + w / 2, p.y - d / 2], [p.x + w / 2, p.y + d / 2], [p.x - w / 2, p.y + d / 2]].flatMap(([x, y]) => [isoP(x, y, p.z0 + h), isoP(x, y, p.z0 + h / 2)]) }); pinUp(p); }
   if (!ed) { const cats = catsOn(indoor); flat.push(...cats.flat); ents.push(...cats.ents); catWalks.set(svgId, cats.walks); } else catWalks.delete(svgId);
   seeThrough(ents); ents.splice(0, ents.length, ...depthSort(ents));
   // editing: over everything, a resize handle at the selected room piece's front corner (the one nearest the viewer, as Plan's sits
   // at the bottom right; one per piece would crowd a small drawing) and the selected component's turn handle under its pad's front corner; scratch takes the shapes drawn while
   // dragging, in plan units (the group carries the projection), and scratch-top their size tags, upright
   const handles = ed ? rooms.filter(r => r.id === ed.sel).map(r => { const c = isoP(r.x + r.w, r.y + r.h, r.kind === 'outdoor' ? -SLAB : 0); return `<g class="rhandle" data-handle="${r.id}" data-at="${f1(c.X)},${f1(c.Y)}" transform="translate(${f1(c.X)},${f1(c.Y)})"><circle class="handle" r="${matchMedia('(hover: none)').matches ? 10 : 6}"/></g>`; }).join('')
-    + (() => { const p = ed.thing && placed.find(q => q.a.id === ed.thing); if (!p) return ''; const c = isoP(p.x + p.shape.w / 2 + 4, p.y + p.shape.d / 2 + 4, p.z0); return turnHandle(p.a.id, c.X, c.Y, 0, 22); })() : '';
+    + (() => { const p = ed.thing && placed.find(q => q.a.id === ed.thing); if (!p) return ''; const c = isoP(p.x + p.shape.w / 2 + 4, p.y + p.shape.d / 2 + 4, drawnZ(p.shape, p.z0)); return turnHandle(p.a.id, c.X, c.Y, 0, 22); })() : '';
   const plane = 'matrix(0.866,0.5,-0.866,0.5,0,0)';
   // under: the title block stands under the drawing (below the rail width), so the model sits at the bottom of a taller box, as Plan does
   return `<svg id="${svgId}"${sky ? ` style="${sky.vars}"` : ''}${opts.under ? ' preserveAspectRatio="xMidYMax meet"' : ''} viewBox="${minX.toFixed(0)} ${minY.toFixed(0)} ${(maxX - minX).toFixed(0)} ${(maxY - minY).toFixed(0)}" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -3065,7 +3084,7 @@ function isoSvg(rooms, doors, placed, bgData, summary = new Map(), opts = {}) {
       ${ground.join('')}<g class="shadow" filter="url(#soft${sfx})"${cs ? ` style="opacity:${cs.op.toFixed(2)}"` : ''}>${shadows.join('')}</g>
       ${pools.length ? `<g class="win-pools" fill="url(#pool${sfx})" transform="translate(0,${SLAB}) ${plane}" style="opacity:${sky.night.toFixed(2)}">${pools.join('')}</g>` : ''}
       <g class="slab">${slab.join('')}</g>
-      ${floors.join('')}${flat.join('')}${ents.map(e => e.html).join('')}${labels.join('')}${pins.length ? `<g class="thing-pins">${pins.join('')}</g>` : ''}
+      ${floors.join('')}${flat.join('')}${ents.map(e => e.html).join('')}${above.map(p => isoObject(p, ed)).join('')}${labels.join('')}${pins.length ? `<g class="thing-pins">${pins.join('')}</g>` : ''}
       ${ed ? `<g id="handles">${handles}</g><g id="scratch" transform="${plane}"></g><g id="scratch-top"></g>` : ''}
     </svg>`;
 }
@@ -3273,7 +3292,7 @@ function catHouse(n) {
   if (memo && memo.gen === catGen && memo.n === n) return { ...memo.base, base: memo.base, taken: [], rider: false };
   const m = mapData(), rooms = m.rooms.filter(r => r.kind !== 'outdoor' && r.w >= 44 && r.h >= 44).sort((a, b) => String(a.id).localeCompare(String(b.id)));
   const things = m.floors.flatMap(f => resolvePlaced(f.id)).filter(p => !p.lost && p.x != null).map(p => ({ ...p, floor: p.a.map.floor, room: roomAt({ floor: p.a.map.floor, x: p.x, y: p.y }) }))
-    .filter(p => p.room && p.room.kind !== 'outdoor').sort((p, q) => String(p.a.id).localeCompare(String(q.a.id)));
+    .filter(p => p.room && p.room.kind !== 'outdoor' && !p.shape.up).sort((p, q) => String(p.a.id).localeCompare(String(q.a.id)));
   const h = { rooms, all: m.rooms, doors: m.doors, windows: m.windows.filter(w => windowRoom(m.rooms, w)), north: m.north, things, taken: [], station: null, grids: {} };
   h.perches = things.map(perchOf).filter(Boolean); h.station = bowlStation(h, n);
   catHouse.memo = { gen: catGen, n, base: h };
@@ -4441,6 +4460,12 @@ function objectFaces(shape, hasTv) {
   else if (kind === 'shelf') { faceBox(faces, u0, v0, u1, v1, 0, h, 'cabinet'); for (const k of [0.2, 0.4, 0.6, 0.8]) faces.push({ cls: 'seam', n: [0, 1, 0], pts: [[u0, v1 + 0.5, h * k - 0.4], [u1, v1 + 0.5, h * k - 0.4], [u1, v1 + 0.5, h * k + 0.4], [u0, v1 + 0.5, h * k + 0.4]] }); }
   else if (kind === 'range') { faceBox(faces, u0, v0, u1, v1, 0, h, 'appliance'); for (const [du, dv] of [[-0.22, -0.22], [0.22, -0.22], [-0.22, 0.22], [0.22, 0.22]]) faceRing(faces, du * w, dv * d, w * 0.13, h + 0.5, 'burner'); }
   else if (kind === 'fan') { faceBox(faces, u0, v0, u1, v1, 0, h, 'appliance'); faceRing(faces, 0, 0, w * 0.36, h + 0.5, 'burner'); }
+  else if (kind === 'ceilfan') { // seen through the ceiling, so its blades face up
+    const r = w / 2;
+    if (shape.grille) { faceBox(faces, u0, v0, u1, v1, 0, h, 'appliance'); faceRing(faces, 0, 0, r * 0.84, h + 0.1, 'burner'); }
+    for (const b of fanBlades(r * 0.2, r * (shape.grille ? 0.78 : 0.96), shape.grille ? 0.5 : 0.1)) faces.push({ cls: 'blade', n: [0, 0, 1], pts: b.map(([u, v]) => [u, v, h + 0.2]) });
+    faceRing(faces, 0, 0, r * 0.2, h + 0.4, 'hub');
+  }
   else if (kind === 'tv') {
     const sc = tvScreen(shape), m = shape.mount;
     if (!m) faceBox(faces, -w * 0.18, v0, w * 0.18, v1, 0, ft(0.25), 'strip'); // its stand
@@ -4469,8 +4494,10 @@ function baseZOf(p) { const r = p.a.map.room ? mapData().rooms.find(x => x.floor
 // The pins' layer keeps them one size on screen: --pscale is the drawing units per screen pixel with the viewBox at v. The camera
 // sets it at each frame it moves, and a resize of the drawing sets it again (bindCamera).
 const pinScale = (svg, v = vbOf(svg), box = svg.getBoundingClientRect()) => { const g = svg.querySelector('.thing-pins'); if (g) g.style.setProperty('--pscale', (1 / (Math.min(box.width / v.w, box.height / v.h) || 1)).toFixed(3)); };
-// How high a thing's model stands: its own height, and a docked TV on a console; a TV hung on a wall, the top of the wall behind it.
-const thingTop = p => p.shape.mount ? tvScreen(p.shape).z1 + 4 : p.shape.h + (p.shape.kind === 'console' && parts(p.a.id).some(c => assetShape(c).kind === 'tv') ? ft(3.2) : 0);
+// The height a thing's model is drawn from: what it stands on (z0), or for one on the ceiling (shape.up) just under the tops of the back walls
+const drawnZ = (shape, z0) => shape.up ? ISO_H - shape.h : z0;
+// How high a thing's model stands: its own height, and a docked TV on a console; a TV hung on a wall, the top of the wall behind it; a fan on the ceiling, the ceiling.
+const thingTop = p => p.shape.up ? ISO_H : p.shape.mount ? tvScreen(p.shape).z1 + 4 : p.shape.h + (p.shape.kind === 'console' && parts(p.a.id).some(c => assetShape(c).kind === 'tv') ? ft(3.2) : 0);
 // A pin with its point at (X, Y), over a thing, on the layer of pins over everything else (.thing-pins): shown only while the thing
 // is picked or its row in the list is pointed at, the same size on screen at any zoom (pinScale), and never in the pointer's way
 // (styles.css). It carries the thing's id, so light() lights it with the thing.
@@ -4649,7 +4676,8 @@ function artFlip() {
 (function artClock() { setTimeout(() => { artFlip(); artClock(); }, ART_TURN - Date.now() % ART_TURN + 20); })();
 // Draw one component as a small model to scale, standing at (x, y) with its base at height z0, with its number. It has no name on
 // the drawing: pointing at it gives its name and status, and a click or tap opens its card.
-function isoObject({ a, x, y, auto, n, shape, z0 = 0 }, ed = null) {
+function isoObject({ a, x, y, auto, n, shape, z0: base = 0 }, ed = null) {
+  const z0 = drawnZ(shape, base); // one on the ceiling has its pad up there round it, like a piece of the ceiling
   const st = assetStatusDeep(a.id); const { kind, w, d, h } = shape;
   const x0 = x - w / 2, x1 = x + w / 2, y0 = y - d / 2, y1 = y + d / 2;
   const hasTv = kind === 'console' && st.parts.some(c => assetShape(c).kind === 'tv'); const top = shape.mount ? tvScreen(shape).z1 + 4 : h + (hasTv ? ft(3.2) : 0);
@@ -4665,7 +4693,7 @@ function isoObject({ a, x, y, auto, n, shape, z0 = 0 }, ed = null) {
   if (ed) parts += `<polyline class="front" points="${isoPts(frontChevron(x, y, w, d, shape.facing).map(([u, v]) => isoP(u, v, z0 + top + 1)))}"/>`; // editing: which way it faces, on its top
   const pad = isoPts([isoP(x0 - 4, y0 - 4, z0), isoP(x1 + 4, y0 - 4, z0), isoP(x1 + 4, y1 + 4, z0), isoP(x0 - 4, y1 + 4, z0)]);
   const N = isoP(x1, y0, z0 + top);
-  return `<g class="marker obj iso ${st.cls} ${auto ? 'auto' : ''} ${ed && ed.thing === a.id ? 'sel' : ''}" data-asset="${a.id}" data-x="${x}" data-y="${y}"${paintStyle(a)}>
+  return `<g class="marker obj iso ${shape.up ? 'up ' : ''}${st.cls} ${auto ? 'auto' : ''} ${ed && ed.thing === a.id ? 'sel' : ''}" data-asset="${a.id}" data-x="${x}" data-y="${y}"${paintStyle(a)}>
       <polygon class="pad" points="${pad}"/>${parts}
       ${st.parts.length ? `<g class="num" aria-label="${st.parts.length} inside"><circle cx="${f1(N.X + 9)}" cy="${f1(N.Y - 9)}" r="10"/><text x="${f1(N.X + 9)}" y="${f1(N.Y - 5)}" text-anchor="middle">${st.parts.length}</text></g>` : ''}
     </g>`;
