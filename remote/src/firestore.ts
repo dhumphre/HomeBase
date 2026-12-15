@@ -81,12 +81,20 @@ export function maskPaths(o: Doc, prefix = ''): string[] {
   return out;
 }
 
+/** path, refused when a segment is empty, '.' or '..' (none of which Firestore allows as a collection or document id). */
+export function checkPath(path: string): string {
+  if (String(path).split('/').some(s => s === '' || s === '.' || s === '..')) throw new Error(`"${path}" is not a valid document path.`);
+  return path;
+}
+
 export class Firestore {
   private base: string;
   constructor(private sa: ServiceAccount, project = sa.project_id) {
     this.base = `https://firestore.googleapis.com/v1/projects/${project}/databases/(default)/documents`;
   }
-  private url(path: string) { return `${this.base}/${path.split('/').map(encodeURIComponent).join('/')}`; }
+  // fetch() folds '.' and '..' out of a URL, so a segment like that (an id field set to '../../<uid>/assets/x') would move a read or
+  // write into another household's data, and this service account is not held to the rules. Firestore never allows such an id.
+  private url(path: string) { return `${this.base}/${checkPath(path).split('/').map(encodeURIComponent).join('/')}`; }
   private async call(method: string, url: string, body?: unknown): Promise<any> {
     const res = await fetch(url, { method, headers: { Authorization: `Bearer ${await accessToken(this.sa)}`, ...(body ? { 'Content-Type': 'application/json' } : {}) }, body: body ? JSON.stringify(body) : undefined });
     if (res.status === 404) return null;
@@ -123,7 +131,7 @@ export class Firestore {
   /** Add one element to an array field of a document that exists, as the Admin SDK's arrayUnion does, and set the given fields with it,
    *  in one write: a file the site adds at the same moment is kept, where reading the list and writing it back could drop it. */
   async append(path: string, field: string, value: unknown, set: Doc = {}): Promise<void> {
-    const name = `${this.base.replace(/^https:\/\/[^/]+\/v1\//, '')}/${path}`, keys = Object.keys(set).filter(k => set[k] !== undefined);
+    const name = `${this.base.replace(/^https:\/\/[^/]+\/v1\//, '')}/${checkPath(path)}`, keys = Object.keys(set).filter(k => set[k] !== undefined);
     const d = await this.call('POST', `${this.base}:commit`, { writes: [{ update: { name, fields: encodeFields(set) }, updateMask: { fieldPaths: keys.map(quote) }, updateTransforms: [{ fieldPath: quote(field), appendMissingElements: { values: [encodeValue(value)] } }], currentDocument: { exists: true } }] });
     if (!d) throw new Error(`No document at ${path} to add to.`);
   }

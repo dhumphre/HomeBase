@@ -421,7 +421,8 @@ const accessDoc = e => db.collection('access').doc(String(e).trim().toLowerCase(
 const holder = a => a ? (a.owner || a.invitedBy || null) : null;
 const invitedOwners = list => new Set(list.filter(a => a.owner && a.invitedBy).map(a => a.owner));
 const originalOwners = list => { const inv = invitedOwners(list); return [...new Set(list.filter(a => a.owner && !inv.has(a.owner)).map(a => a.owner))]; };
-async function entry(e) { const d = await accessDoc(e).get(), a = d.exists ? d.data() : null; if (a && holder(a) !== UID) throw new Error(`${e} is on another household's list; that household has to remove it.`); return a; }
+const EMAIL = /^[^\s/@]+@[^\s/@]+\.[^\s/@]+$/; // keep identical to remote/src/lib.ts; no '/', which would make a deeper document path
+async function entry(e) { if (!EMAIL.test(e)) throw new Error(`"${e}" is not an email address.`); const d = await accessDoc(e).get(), a = d.exists ? d.data() : null; if (a && holder(a) !== UID) throw new Error(`${e} is on another household's list; that household has to remove it.`); return a; }
 export async function share(email) { await init(); const e = String(email).trim().toLowerCase(); const a = await entry(e); const keep = a && a.owner === UID ? { added: a.added || Date.now(), ...(a.invitedBy ? { invitedBy: a.invitedBy } : {}) } : { added: Date.now() }; await accessDoc(e).set({ owner: UID, email: e, ...keep }); return e; }
 // Only a household that was not itself invited hands out new logbooks.
 export async function invite(email) {

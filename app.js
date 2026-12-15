@@ -875,7 +875,7 @@ function home() {
         ${recent.length ? `<ul class="rows wrap">${recent.map(l => `<li>${dateStub(l.date)}<a class="t" href="#/log/${l.id}">${esc(l.item)}<span class="sub">${esc(assetName(l.asset) || l.area || '')}${logCost(l) ? ' · ' + money(l.cost, true) : ''}</span></a></li>`).join('')}</ul>` : `<div class="empty">No work logged yet.</div>`}
       </section>
       <section class="card hc k-projects">${hcHead('projects', 'Projects', '<a class="more" href="#/projects" aria-label="All projects">all</a>')}
-        ${projects.length ? `<ul class="rows">${projects.map(p => `<li><a class="t" href="#/projects/${p.id}">${esc(p.name)}<span class="sub">${esc(p.summary || '')}</span></a>${chip(p.status)}${p.liveUrl ? `<a class="m" href="${esc(p.liveUrl)}" target="_blank" rel="noopener">open ↗</a>` : ''}</li>`).join('')}</ul>` : `<div class="empty">No live projects.</div>`}
+        ${projects.length ? `<ul class="rows">${projects.map(p => `<li><a class="t" href="#/projects/${p.id}">${esc(p.name)}<span class="sub">${esc(p.summary || '')}</span></a>${chip(p.status)}${webHref(p.liveUrl) ? `<a class="m" href="${esc(webHref(p.liveUrl))}" target="_blank" rel="noopener">open ↗</a>` : ''}</li>`).join('')}</ul>` : `<div class="empty">No live projects.</div>`}
       </section>
       ${(() => { const aging = list('assets').map(a => ({ a, lf: lifespan(a) })).filter(x => x.lf && x.lf.pct >= .7).sort((x, y) => y.lf.pct - x.lf.pct).slice(0, 6); return aging.length ? `<section class="card hc k-aging">${hcHead('aging', 'Getting on in years', '<a class="more" href="#/assets">assets</a>')}
         <ul class="rows">${aging.map(({ a, lf }) => `<li><a class="t" href="#/assets/${a.id}">${esc(a.name)}<span class="sub">${esc(a.make || a.type || '')}</span>${lifeBar(lf)}</a><span class="m ${lf.pct >= 1 ? 'due' : ''}">${lf.pct >= 1 ? 'past typical life' : `${lf.age.years} of ~${lf.years} yrs`}</span></li>`).join('')}</ul></section>` : ''; })()}
@@ -1359,6 +1359,8 @@ function releaseText(s) {
 }
 const releaseKey = s => { const t = String(s ?? '').trim(); return RELEASED_RE.test(t) ? `${t}-00-00`.slice(0, 10) : ''; }; // 2025 sorts as the start of 2025
 const gameTitleKey = t => fnorm(t).replace(/^(the|a|an)\s+/, ''); // The Witcher files under W
+// A web address from the data, or '' (a javascript: or other address must not become a link: the MCP tools and other members write these)
+const webHref = v => /^https?:\/\//i.test(String(v || '')) ? String(v) : '';
 const webLink = v => /^https?:\/\//i.test(String(v)) ? `<a href="${esc(v)}" target="_blank" rel="noopener">${esc(String(v).replace(/^https?:\/\/(www\.)?/i, ''))}</a>` : esc(v);
 // k: the list the rows are grouped by, which the line under the title leaves out (its heading says it)
 function gameRow(g, k) {
@@ -1526,7 +1528,7 @@ function assetDetail(id) {
   const open = list('todos').filter(t => mine.has(t.asset) && t.status !== 'done').sort(todoOrder);
   const spent = history.reduce((s, l) => s + (Number(l.cost) || 0), 0);
   const room = assetRoom(a); const host = a.parent ? store.assets[a.parent] : null; const inside = parts(id); const carrier = hostOf(a); const carrierRoom = carrier && assetRoom(carrier);
-  const props = [['Area', chip(a.area)], ['Installed in', host ? `<a href="#/assets/${host.id}">${esc(host.name)}</a>` : ''], ['Type', esc(a.type)], ['Make / model', esc(a.make)], ['Year', esc(a.year)], ['Color', isCar(a) ? esc(a.color) : ''], ['Purchased', fmtDate(a.purchased)], ['Age', (() => { const age = ageOf(a), lf = lifespan(a); return age ? `${ageText(age)} · ${esc(age.since)}${lf ? `${lifeBar(lf)}<span class="sub">${esc(lf.text)}</span>` : ''}` : ''; })()], ['Contact', esc(a.contact)], ['Manual', a.manual ? `<a href="${esc(a.manual)}" target="_blank" rel="noopener">${/\.pdf(\?|$)/i.test(a.manual) ? 'PDF' : 'open'} ↗</a>` : ''], ['On map', isPet(a) || goneWith(a) ? '' : isStored(a) && room ? `<a href="#/map" data-action="map-goto" data-floor="${esc(a.map.floor)}" data-focus="${esc(roomKey(room))}">in ${esc(room.name)}'s storage</a>` : a.map && (room || a.map.x != null) ? `<a href="#/map" data-action="map-goto" data-floor="${esc(a.map.floor)}" data-focus="${esc(room ? roomKey(room) : '')}">${esc(room ? room.name : floorName(a.map.floor))}</a>` : carrier ? `<a href="#/map" data-action="map-goto" data-floor="${esc(carrier.map.floor)}" data-focus="${esc(carrierRoom ? roomKey(carrierRoom) : '')}">with ${esc(carrier.name)}${carrierRoom ? ` in ${esc(carrierRoom.name)}` : ''}</a>` : btn('Place on map', 'map-place', `data-id="${id}"`, 'btn small')], ['Spent', spent ? money(spent) : ''],
+  const props = [['Area', chip(a.area)], ['Installed in', host ? `<a href="#/assets/${host.id}">${esc(host.name)}</a>` : ''], ['Type', esc(a.type)], ['Make / model', esc(a.make)], ['Year', esc(a.year)], ['Color', isCar(a) ? esc(a.color) : ''], ['Purchased', fmtDate(a.purchased)], ['Age', (() => { const age = ageOf(a), lf = lifespan(a); return age ? `${ageText(age)} · ${esc(age.since)}${lf ? `${lifeBar(lf)}<span class="sub">${esc(lf.text)}</span>` : ''}` : ''; })()], ['Contact', esc(a.contact)], ['Manual', webHref(a.manual) ? `<a href="${esc(webHref(a.manual))}" target="_blank" rel="noopener">${/\.pdf(\?|$)/i.test(a.manual) ? 'PDF' : 'open'} ↗</a>` : esc(a.manual)], ['On map', isPet(a) || goneWith(a) ? '' : isStored(a) && room ? `<a href="#/map" data-action="map-goto" data-floor="${esc(a.map.floor)}" data-focus="${esc(roomKey(room))}">in ${esc(room.name)}'s storage</a>` : a.map && (room || a.map.x != null) ? `<a href="#/map" data-action="map-goto" data-floor="${esc(a.map.floor)}" data-focus="${esc(room ? roomKey(room) : '')}">${esc(room ? room.name : floorName(a.map.floor))}</a>` : carrier ? `<a href="#/map" data-action="map-goto" data-floor="${esc(carrier.map.floor)}" data-focus="${esc(carrierRoom ? roomKey(carrierRoom) : '')}">with ${esc(carrier.name)}${carrierRoom ? ` in ${esc(carrierRoom.name)}` : ''}</a>` : btn('Place on map', 'map-place', `data-id="${id}"`, 'btn small')], ['Spent', spent ? money(spent) : ''],
     ['For sale', a.sale ? `<a href="#/sell">${esc(a.sale)}</a>${a.sale !== 'Sold' && finiteOf(a.asking) != null ? ` · asking ${money(a.asking, true)}` : ''}` : ''], ['Condition', a.sale ? esc(a.condition) : ''], ['Listed on', a.sale && a.sale !== 'Sold' ? esc(a.listedAt) : ''],
     ['Sold', a.sale === 'Sold' ? [money(a.soldFor, true), fmtDate(a.soldOn)].filter(Boolean).join(' · ') : '']].filter(([, v]) => v); // what it is selling for, and where, while it is on To Sell
   const car = isCar(a), pet = isPet(a);
@@ -1614,6 +1616,7 @@ const fileShows = f => /^image\/(jpeg|png|gif|webp|avif|bmp)$/.test(f.type || ''
 // Which entry an × removes: its Storage path, or, for a link an agent listed through the MCP tools with no path, its URL.
 const fileKey = f => String(f.path || f.url || '');
 const fileName = f => { if (f.name) return String(f.name); const s = String(f.url || '').split(/[?#]/)[0].split('/').pop(); try { return decodeURIComponent(s) || 'File'; } catch { return s || 'File'; } }; // a link with no name: the end of its URL
+const bgHref = v => /^data:image\/(jpeg|png|webp);base64,/.test(String(v || '')) ? String(v) : ''; // a floor plan's picture (mapBackground stores a JPEG data: address)
 const fileHref = u => /^(https:|blob:)/i.test(String(u || '')) ? String(u) : ''; // the record's URL (the MCP tools can write one) opens only as a web or in-page address
 const safeName = n => { const m = String(n || '').normalize('NFKD').replace(/\p{M}/gu, '').match(/^(.*?)(\.[a-z0-9]{1,5})?$/is); return (m[1].replace(/[^\w-]+/g, '-').replace(/-{2,}/g, '-').replace(/^-|-$/g, '').slice(0, 72) || 'file') + (m[2] || '').toLowerCase(); }; // a Storage path's name: plain letters, accents dropped, extension kept
 let fileStamp = 0; const stamp = () => (fileStamp = Math.max(Date.now(), fileStamp + 1)); // two "image.jpg" from one pick never share a path
@@ -1851,16 +1854,16 @@ function projects(id) {
     ${head('Projects', { eyebrow: `${rows.length} projects`, actions: btn('+ Project', 'new', 'data-coll="projects"', 'btn primary small') })}
     ${rows.length ? `<div class="grid">${rows.map(p => `<section class="card"><header><h2><a href="#/projects/${p.id}">${esc(p.name)}</a></h2>${chip(p.status)}</header>
       <div style="padding:12px 16px;font-size:14px;color:var(--ink-2)">${esc(p.summary || '')}</div>
-      <div style="padding:0 16px 12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">${p.liveUrl ? `<a class="btn small" href="${esc(p.liveUrl)}" target="_blank" rel="noopener">Open ↗</a>` : ''}${p.repo ? `<a class="btn small ghost" href="${esc(p.repo)}" target="_blank" rel="noopener">Repo</a>` : ''}${commaList(p.tags).map(t => chip(t, 'tag')).join('')}</div></section>`).join('')}</div>`
+      <div style="padding:0 16px 12px;display:flex;gap:8px;flex-wrap:wrap;align-items:center">${webHref(p.liveUrl) ? `<a class="btn small" href="${esc(webHref(p.liveUrl))}" target="_blank" rel="noopener">Open ↗</a>` : ''}${webHref(p.repo) ? `<a class="btn small ghost" href="${esc(webHref(p.repo))}" target="_blank" rel="noopener">Repo</a>` : ''}${commaList(p.tags).map(t => chip(t, 'tag')).join('')}</div></section>`).join('')}</div>`
     : `<div class="card"><div class="empty">No projects yet. Keep each one's live link, repo, the services it runs on and how it was built.</div></div>`}`;
 }
 
 function projectDetail(id) {
   const p = store.projects[id];
   if (!p) return head('Not found', { crumbs: `<a href="#/projects">Projects</a>` });
-  const props = [['Status', chip(p.status)], ['Started', fmtDate(p.started)], ['Live', p.liveUrl ? `<a href="${esc(p.liveUrl)}" target="_blank" rel="noopener">${esc(String(p.liveUrl).replace(/^https?:\/\//, ''))}</a>` : ''], ['Repo', p.repo ? `<a href="${esc(p.repo)}" target="_blank" rel="noopener">${esc(String(p.repo).replace(/^https?:\/\//, ''))}</a>` : ''], ['Services', esc(commaList(p.services).join(', '))], ['Tags', esc(commaList(p.tags).join(', '))]].filter(([, v]) => v);
+  const props = [['Status', chip(p.status)], ['Started', fmtDate(p.started)], ['Live', webHref(p.liveUrl) ? `<a href="${esc(webHref(p.liveUrl))}" target="_blank" rel="noopener">${esc(String(p.liveUrl).replace(/^https?:\/\//, ''))}</a>` : ''], ['Repo', webHref(p.repo) ? `<a href="${esc(webHref(p.repo))}" target="_blank" rel="noopener">${esc(String(p.repo).replace(/^https?:\/\//, ''))}</a>` : ''], ['Services', esc(commaList(p.services).join(', '))], ['Tags', esc(commaList(p.tags).join(', '))]].filter(([, v]) => v);
   return `
-    ${head(esc(p.name), { crumbs: `<a href="#/projects">Projects</a>`, actions: (p.liveUrl ? `<a class="btn small" href="${esc(p.liveUrl)}" target="_blank" rel="noopener">Open ↗</a>` : '') + btn('Edit', 'edit', `data-coll="projects" data-id="${id}"`) })}
+    ${head(esc(p.name), { crumbs: `<a href="#/projects">Projects</a>`, actions: (webHref(p.liveUrl) ? `<a class="btn small" href="${esc(webHref(p.liveUrl))}" target="_blank" rel="noopener">Open ↗</a>` : '') + btn('Edit', 'edit', `data-coll="projects" data-id="${id}"`) })}
     <div class="detail">
       <div>${p.summary ? `<p style="font-size:17px;color:var(--ink-2);margin:0 0 16px">${esc(p.summary)}</p>` : ''}
         <div class="page-body prose">${p.body ? md(p.body) : '<p style="color:var(--ink-3)">No notes yet. Edit to add how it was built, what it depends on, and how to update it.</p>'}${(m => m.length ? `<div class="page-meta">Mentioned in ${m.map(x => `<a href="${esc(x.href)}">${esc(x.name)}</a>`).join(', ')}</div>` : '')(mentionsOf('projects', id))}</div>${filesBlock('projects', p, 'Nothing attached yet: screenshots, a diagram, a receipt. Up to 25 MB each')}</div>
@@ -2690,7 +2693,7 @@ function map() {
       ${st.parts.length ? `<g class="num"><circle cx="${w / 2}" cy="${-d / 2}" r="9"/><text x="${w / 2}" y="${-d / 2 + 3.5}" text-anchor="middle">${st.parts.length}</text></g>` : ''}
     </g>`; }).join('');
   const pinsSvg = placed.map(({ a, x, y, shape: { d } }) => thingPin(a, x, y - d / 2 - 4)).join(''); // over the room names, as in 3D
-  const bg = m.bg[floor.id] ? `<image href="${m.bg[floor.id]}" x="0" y="0" width="${MAP_W}" height="${MAP_H}" preserveAspectRatio="xMidYMid meet" class="bgimg"/>` : '';
+  const bg = bgHref(m.bg[floor.id]) ? `<image href="${esc(bgHref(m.bg[floor.id]))}" x="0" y="0" width="${MAP_W}" height="${MAP_H}" preserveAspectRatio="xMidYMid meet" class="bgimg"/>` : '';
   const iso = mapState.view === 'iso'; // editing works in either view (3D maps the pointer back onto the plan: bindMap's pt)
 
   // a floor switcher only with a second floor to switch to (one floor's name is on the title block; Edit layout adds floors)
@@ -3152,7 +3155,7 @@ function isoSvg(rooms, doors, placed, bgData, summary = new Map(), opts = {}) {
       </defs>
       <g transform="${plane}" ${ed ? '' : `mask="url(#gmask${sfx})"`}>
         ${ed ? `<rect class="canvas" x="0" y="0" width="${MAP_W}" height="${MAP_H}"/>` : ''}
-        ${bgData ? `<image href="${bgData}" x="0" y="0" width="${MAP_W}" height="${MAP_H}" preserveAspectRatio="xMidYMid meet" class="bgimg"/>` : ''}
+        ${bgHref(bgData) ? `<image href="${esc(bgHref(bgData))}" x="0" y="0" width="${MAP_W}" height="${MAP_H}" preserveAspectRatio="xMidYMid meet" class="bgimg"/>` : ''}
         <rect x="${gx0}" y="${gy0}" width="${gx1 - gx0}" height="${gy1 - gy0}" fill="url(#grid${sfx})"/><rect x="${gx0}" y="${gy0}" width="${gx1 - gx0}" height="${gy1 - gy0}" fill="url(#grid2${sfx})"/>
       </g>
       ${sky ? `<g class="sky">${skyBody(sky, houseSil(indoor), [minX, minY, maxX, maxY], sfx)}</g>` : ''}
@@ -4808,7 +4811,7 @@ function cardHtml(id, rail = false) {
     ${st.todos.length ? `<div class="tip-line">${st.todos.length} open to-do${st.todos.length > 1 ? 's' : ''}: ${esc(st.todos.slice(0, 2).map(t => t.name).join(', '))}</div>` : ''}
     ${st.last ? `<div class="tip-line">Last: ${esc(st.last.item)} · ${fmtDate(st.last.date)}</div>` : '<div class="tip-line">No work logged yet</div>'}
     ${a.specs ? `<div class="tip-line mono">${esc(a.specs)}</div>` : ''}
-    <div class="row card-more">${btn('+ To-do', 'new', `data-coll="todos" data-asset="${a.id}" data-area="${esc(a.area || '')}"`, 'btn small ghost')}${a.manual ? `<a class="btn small ghost" href="${esc(a.manual)}" target="_blank" rel="noopener">Manual ↗</a>` : ''}</div>
+    <div class="row card-more">${btn('+ To-do', 'new', `data-coll="todos" data-asset="${a.id}" data-area="${esc(a.area || '')}"`, 'btn small ghost')}${webHref(a.manual) ? `<a class="btn small ghost" href="${esc(webHref(a.manual))}" target="_blank" rel="noopener">Manual ↗</a>` : ''}</div>
     </div>
     <footer class="card-foot"><a class="btn small primary" href="#/assets/${a.id}">Open page ↗</a>${btn('+ Log work', 'new', `data-coll="log" data-asset="${a.id}" data-area="${esc(a.area || '')}"`)}</footer>`;
 }

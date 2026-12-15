@@ -14,9 +14,11 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="styles.css">
-<!-- deferred: they download while the page parses and still run, in order, before app.js (a module script, which runs after them) -->
-<script defer src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/marked.min.js"></script>
-<script defer src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.0.9/purify.min.js"></script>
+<!-- deferred: they download while the page parses and still run, in order, before app.js (a module script, which runs after them).
+     integrity pins each file's exact bytes (the browser refuses anything else the CDN sends); a new version needs its own hash, from
+     https://api.cdnjs.com/libraries/<name>/<version>?fields=sri. DOMPurify is what keeps notes and pages from running script: keep it current. -->
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/marked/12.0.2/lib/marked.umd.min.js" integrity="sha512-dNJ0VqLKXhYCEeyr7d2/rh0f7qyOUYSGTme9tfdvfkrBgYANI/DqcCMSIbEW30nAM2N4xrAANvMUb+nG+8fzZQ==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+<script defer src="https://cdnjs.cloudflare.com/ajax/libs/dompurify/3.5.1/purify.min.js" integrity="sha512-Gax0tQQhImGYpKEOVM84Ih7gAPk3ifSw5tI+89dITqqpE0/a8j890GlATmDT/RhsNjkwmtb/zm69uxDUF2RfTg==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 </head>
 <body>
 <!-- The theme chosen in Settings, before the boot wordmark paints (app.js waits on the Firebase modules, so it would come too late for that), and the browser bar with it: both theme-color metas take the page's background, read once styles.css is in. Each keeps its own colour in data-sys for System (app.js syncThemeColor). The only copy of this start-up step. -->

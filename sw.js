@@ -1,7 +1,7 @@
 // Home Base service worker: keeps the app files so Home Base opens with no signal. The data has its own offline cache in
 // Firestore (persistentLocalCache in app.js), so Firebase traffic is never touched here. Every path is relative to this file,
 // because the live site is served under /HomeBase/.
-const CACHE = 'hb-shell-v1'; // bump when SHELL changes; activate drops every other hb- cache
+const CACHE = 'hb-shell-v2'; // bump when SHELL changes; activate drops every other hb- cache (v2: drops v1's no-cors copies of the CDN scripts)
 const SHELL = ['./', 'index.html', 'styles.css', 'app.js', 'manifest.webmanifest', 'favicon.svg', 'icons/apple-touch-icon.png', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png'];
 // Versioned CDN scripts (marked, DOMPurify) and Google Fonts: answered from the cache at once and refreshed behind it.
 const CDN = /^https:\/\/(cdnjs\.cloudflare\.com|fonts\.googleapis\.com|fonts\.gstatic\.com)\//;
@@ -36,10 +36,11 @@ async function networkFirst(e) {
   }
 }
 
-// CDN files: the cached copy now, a fresh one stored for next time. Scripts and the font CSS come back opaque (no-cors), so an
-// opaque answer is kept too, as there is no status to read.
+// CDN files: the cached copy now, a fresh one stored for next time. The font CSS comes back opaque (no-cors), so an opaque answer is
+// kept too, as there is no status to read. The scripts are fetched with CORS (crossorigin, for their integrity check), and a page
+// refuses an opaque answer to a CORS request, so an opaque copy is never handed to one.
 async function staleWhileRevalidate(e) {
-  const r = e.request, cache = await caches.open(CACHE), hit = await cache.match(r);
+  const r = e.request, cache = await caches.open(CACHE), cached = await cache.match(r), hit = cached && !(r.mode === 'cors' && cached.type === 'opaque') ? cached : undefined;
   const net = fetch(r).then(res => { if (res.ok || res.type === 'opaque') e.waitUntil(cache.put(r, res.clone())); return res; });
   if (hit) { e.waitUntil(net.catch(() => {})); return hit; }
   return net.catch(() => Response.error());

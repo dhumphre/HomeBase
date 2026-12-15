@@ -236,6 +236,9 @@ const hasWall = (rooms: Room[] | undefined, d: Door): boolean => (rooms || []).s
 // due). The map field and the task dates are kept, so a sale that falls through (sale set back) brings both back. Same in ../tools/lib.mjs.
 const soldWith = (assets: Doc[]) => { const byId = new Map(assets.map(a => [a.id, a])); return (a: Doc | undefined): boolean => { let x = a; for (let i = 0; x && i < 12; x = x.parent ? byId.get(x.parent) : undefined, i++) if (x.sale === 'Sold') return true; return false; }; };
 
+/** An email address the household tool accepts; keep identical to tools/lib.mjs. No '/', which would make a deeper document path. */
+const EMAIL = /^[^\s/@]+@[^\s/@]+\.[^\s/@]+$/;
+
 /** One household's logbook: the subcollections of users/{owner}. */
 export class HomeBase {
   constructor(private db: Firestore, readonly owner: string, private tz: string) {}
@@ -438,6 +441,7 @@ export class HomeBase {
   // a pending invite; no household can change another's entries. An invited household is one whose own entry still carries
   // invitedBy after the claim (share() keeps that mark); only the others hand out new logbooks.
   private async entry(e: string) {
+    if (!EMAIL.test(e)) throw new Error(`"${e}" is not an email address.`); // also keeps a '/' from reaching the document path
     const d = await this.db.get(`access/${e}`);
     if (d && (d.owner || d.invitedBy || null) !== this.owner) throw new Error(`${e} is on another household's list; that household has to remove it.`);
     return d;

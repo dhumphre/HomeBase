@@ -79,7 +79,7 @@ async function callback(req: Request, env: AuthEnv): Promise<Response> {
   const user = await who.json() as { sub?: string; email?: string; email_verified?: boolean; name?: string };
   const email = String(user.email || '').trim().toLowerCase();
   if (!who.ok || !user.sub || !email) return errorPage('Google did not say who signed in.', 502);
-  if (user.email_verified === false) return html(notHouseholdPage(email), headers, 403);
+  if (user.email_verified !== true) return html(notHouseholdPage(email), headers, 403); // only an address Google has verified counts, as in firestore.rules
 
   const owner = await ownerFor(env, email, true);
   if (!owner) return html(notHouseholdPage(email), headers, 403);
