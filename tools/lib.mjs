@@ -276,12 +276,16 @@ export async function setOdometer(assetQ, miles, date) {
   return clean({ asset: a.name, previous: r.previous, odometer: { miles: m, on }, warning: [!isCar(a) ? (a.parent ? `${a.name} is part of another asset, not a car of its own.` : `${a.name} is in area ${a.area || 'none'}, not Car.`) : null, r.warning].filter(Boolean).join(' ') || undefined });
 }
 
+// Sold, or installed in something sold: gone from the house, as the site has it: off its map, and its scheduled tasks stopped (never
+// due). The map field and the task dates are kept, so a sale that falls through (sale set back) brings both back. Same in remote/src/lib.ts.
+const soldWith = assets => { const byId = new Map(assets.map(a => [a.id, a])); return a => { for (let x = a, i = 0; x && i < 12; x = x.parent ? byId.get(x.parent) : null, i++) if (x.sale === 'Sold') return true; return false; }; };
+
 export async function status() {
   const [sched, todos, assets, logs] = await Promise.all([all('schedule'), all('todos'), all('assets'), all('log')]);
-  const name = id => (assets.find(a => a.id === id) || {}).name || null;
+  const name = id => (assets.find(a => a.id === id) || {}).name || null; const gone = soldWith(assets);
   const odo = new Map(assets.map(a => { const o = odometerOf(a, logs), r = mileRate(a, logs); return [a.id, { reading: o ? { ...o, perDay: r.perDay } : null, rate: r }]; })); // every asset, since a task is projected from its own asset's readings
-  const cars = assets.filter(isCar).map(a => ({ id: a.id, name: a.name, ...odo.get(a.id) }));
-  const rows = sched.map(s => { const i = dueInfo(s, (odo.get(s.asset) || {}).reading || null); return { id: s.id, task: s.task, asset: name(s.asset), assetId: s.asset || null, nextDue: s.nextDue || null, ...i, label: dueText(i) }; });
+  const cars = assets.filter(a => isCar(a) && !gone(a)).map(a => ({ id: a.id, name: a.name, ...odo.get(a.id) }));
+  const rows = sched.filter(s => !gone(assets.find(a => a.id === s.asset))).map(s => { const i = dueInfo(s, (odo.get(s.asset) || {}).reading || null); return { id: s.id, task: s.task, asset: name(s.asset), assetId: s.asset || null, nextDue: s.nextDue || null, ...i, label: dueText(i) }; }); // a sold thing's tasks are stopped
   const due = rows.filter(r => r.eff != null).sort((a, b) => a.eff - b.eff); const brief = r => ({ id: r.id, task: r.task, asset: r.asset });
   return {
     overdue: due.filter(r => r.eff < 0),
@@ -402,9 +406,7 @@ export async function turn(assetQ, facing) {
 }
 export async function mapSummary() {
   const m = await layout(); const every = await all('assets'); const floors = m.floors || [{ id: 'main', name: 'Main floor' }];
-  // sold, or installed in something sold: gone from the house and off the site's map (its map field kept, in case the sale falls through)
-  const byId = new Map(every.map(a => [a.id, a])); const gone = a => { for (let x = a, i = 0; x && i < 12; x = x.parent ? byId.get(x.parent) : null, i++) if (x.sale === 'Sold') return true; return false; };
-  const assets = every.filter(a => !gone(a));
+  const gone = soldWith(every), assets = every.filter(a => !gone(a)); // sold things are off the site's map
   return { floors: floors.map(f => ({ ...f, rooms: (m.rooms || []).filter(r => r.floor === f.id).map(r => ({ id: r.id, name: r.name, x: r.x, y: r.y, w: r.w, h: r.h, color: r.color ?? 0 })), doors: (m.doors || []).filter(d => d.floor === f.id), assets: assets.filter(a => a.map && a.map.floor === f.id).map(a => ({ id: a.id, name: a.name, parts: assets.filter(c => c.parent === a.id).map(c => c.name), room: a.map.room || ((m.rooms || []).find(r => r.floor === f.id && a.map.x >= r.x && a.map.x <= r.x + r.w && a.map.y >= r.y && a.map.y <= r.y + r.h) || {}).name || null, pinned: a.map.x != null ? [a.map.x, a.map.y] : null, ...(a.map.stored ? { stored: true } : {}) })) })), unplaced: assets.filter(a => !a.map && !(a.parent && assets.some(p => p.id === a.parent && p.map))).map(a => a.name) };
 }
 export async function dump() { const out = {}; for (const c of COLLS) out[c] = await all(c); out.map = await layout(); return out; }

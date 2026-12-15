@@ -232,6 +232,9 @@ export function roomRef(rooms: Room[], name: unknown): MapRef | null { const key
 // A door sits on a wall of room r when it lies on one of r's edges, strictly inside that edge (the site's test; doors on no wall are pruned on save).
 export const onWall = (d: Door, r: Room): boolean => d.dir === 'h' ? (r.y === d.y || r.y + r.h === d.y) && d.x > r.x && d.x < r.x + r.w : (r.x === d.x || r.x + r.w === d.x) && d.y > r.y && d.y < r.y + r.h;
 const hasWall = (rooms: Room[] | undefined, d: Door): boolean => (rooms || []).some(r => r.floor === d.floor && onWall(d, r));
+// Sold, or installed in something sold: gone from the house, as the site has it: off its map, and its scheduled tasks stopped (never
+// due). The map field and the task dates are kept, so a sale that falls through (sale set back) brings both back. Same in ../tools/lib.mjs.
+const soldWith = (assets: Doc[]) => { const byId = new Map(assets.map(a => [a.id, a])); return (a: Doc | undefined): boolean => { let x = a; for (let i = 0; x && i < 12; x = x.parent ? byId.get(x.parent) : undefined, i++) if (x.sale === 'Sold') return true; return false; }; };
 
 /** One household's logbook: the subcollections of users/{owner}. */
 export class HomeBase {
@@ -296,11 +299,11 @@ export class HomeBase {
   async status() {
     const [sched, todos, assets, logs] = await Promise.all([this.all('schedule'), this.all('todos'), this.all('assets'), this.all('log')]);
     const now = this.today();
-    const name = (id: unknown) => (assets.find(a => a.id === id) || {}).name || null;
+    const name = (id: unknown) => (assets.find(a => a.id === id) || {}).name || null; const gone = soldWith(assets);
     type Odo = { reading: CarReading | null; rate: Rate };
     const odo = new Map<unknown, Odo>(assets.map((a): [unknown, Odo] => { const o = odometerOf(a, logs), r = mileRate(a, logs); return [a.id, { reading: o ? { ...o, perDay: r.perDay } : null, rate: r }]; })); // every asset, since a task is projected from its own asset's readings
-    const cars = assets.filter(isCar).map(a => ({ id: a.id, name: a.name, ...(odo.get(a.id) as Odo) }));
-    const rows = sched.map(s => { const i = dueInfo(s, odo.get(s.asset)?.reading ?? null, now); return { id: s.id, task: s.task, asset: name(s.asset), assetId: s.asset || null, nextDue: s.nextDue || null, ...i, label: dueText(i, now) }; });
+    const cars = assets.filter(a => isCar(a) && !gone(a)).map(a => ({ id: a.id, name: a.name, ...(odo.get(a.id) as Odo) }));
+    const rows = sched.filter(s => !gone(assets.find(a => a.id === s.asset))).map(s => { const i = dueInfo(s, odo.get(s.asset)?.reading ?? null, now); return { id: s.id, task: s.task, asset: name(s.asset), assetId: s.asset || null, nextDue: s.nextDue || null, ...i, label: dueText(i, now) }; }); // a sold thing's tasks are stopped
     type Row = (typeof rows)[number];
     const due = rows.filter(r => r.eff != null).sort((a, b) => (a.eff as number) - (b.eff as number)); const brief = (r: Row) => ({ id: r.id, task: r.task, asset: r.asset });
     return {
@@ -419,9 +422,7 @@ export class HomeBase {
   }
   async mapSummary() {
     const m = await this.layout(); const every = await this.all('assets'); const floors: Floor[] = m.floors || [{ id: 'main', name: 'Main floor' }];
-    // sold, or installed in something sold: gone from the house and off the site's map (its map field kept, in case the sale falls through)
-    const byId = new Map(every.map(a => [a.id, a])); const gone = (a: Doc) => { let x: Doc | undefined = a; for (let i = 0; x && i < 12; x = x.parent ? byId.get(x.parent) : undefined, i++) if (x.sale === 'Sold') return true; return false; };
-    const assets = every.filter(a => !gone(a));
+    const gone = soldWith(every), assets = every.filter(a => !gone(a)); // sold things are off the site's map
     const rooms = m.rooms || [], doors = m.doors || []; const at = (a: Doc) => a.map as MapRef;
     const roomAt = (f: Floor, p: MapRef) => { const { x, y } = p; return x != null && y != null ? rooms.find(r => r.floor === f.id && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h)?.name : undefined; }; // the room a hand-pinned asset stands in
     return {

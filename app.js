@@ -892,7 +892,7 @@ function home() {
 function setupCard() {
   const cars = new Map(), rows = [], name = s => `${assetName(s.asset) || s.area || '~'} ${s.task}`, KIND = { car: 0, base: 1, date: 2 };
   for (const s of list('schedule')) {
-    const i = dueInfo(s), car = s.asset && store.assets[s.asset]; if (i.eff != null) continue;
+    const i = dueInfo(s), car = s.asset && store.assets[s.asset]; if (i.eff != null || i.sold) continue; // sold: stopped, nothing to set up
     if (i.needsOdometer && isCar(car)) { if (!cars.has(car.id)) cars.set(car.id, []); cars.get(car.id).push(s); }
     else rows.push({ s, kind: i.needsOdometer ? 'car' : noBasis(s, i) ? 'base' : 'date' }); // needsOdometer off a car: no reading can ever come
   }
@@ -1093,10 +1093,11 @@ function toolbar(coll, f, extra = '') { // extra: more filter controls after the
 
 // ----- schedule
 // Tasks grouped by their due estimate (dueInfo().eff, by date or by miles): overdue, the next 30 days (counted as Home's "due in
-// 30 days" tile counts them: today to 30 days out), later, and needs setup (no estimate at all). When narrows to one group
-// (state.filters.schedule.when: '', 'overdue', 'soon', 'setup'); the asset select keeps a thing's tasks and its parts'.
-const whenOf = eff => eff == null ? 'setup' : eff < 0 ? 'overdue' : eff <= 30 ? 'soon' : 'later';
-const SCHED_GROUPS = [['overdue', 'Overdue', 'Nothing overdue.'], ['soon', 'Next 30 days', 'Nothing due in the next 30 days.'], ['later', 'Later', ''], ['setup', 'Needs setup', 'Every task has a due date.']];
+// 30 days" tile counts them: today to 30 days out), later, needs setup (no estimate at all), and last the stopped tasks of things
+// that were sold. When narrows to one group (state.filters.schedule.when: '', 'overdue', 'soon', 'setup'); the asset select keeps a
+// thing's tasks and its parts'. i: the task's dueInfo.
+const whenOf = i => i.sold ? 'sold' : i.eff == null ? 'setup' : i.eff < 0 ? 'overdue' : i.eff <= 30 ? 'soon' : 'later';
+const SCHED_GROUPS = [['overdue', 'Overdue', 'Nothing overdue.'], ['soon', 'Next 30 days', 'Nothing due in the next 30 days.'], ['later', 'Later', ''], ['setup', 'Needs setup', 'Every task has a due date.'], ['sold', 'Stopped: sold', '']];
 // Group by (state.filters.schedule.group): '' by due estimate, as above, or 'season' by the task's season field: the season we are
 // in first, then round the year from it, then the tasks with no season as "Any time". Seasons go by month, northern hemisphere:
 // winter Dec–Feb, spring Mar–May, summer Jun–Aug, fall Sep–Nov. The filters apply either way; within a season, soonest due first.
@@ -1115,20 +1116,20 @@ function seasonGroups(rows, whole) {
 // Home's pointer to this season's checklist, when the season has tasks: how many, and how many are still due before it ends (or
 // have no date yet). It opens Schedule grouped by season with nothing else narrowing it (the hash's query sets the filters exactly).
 function seasonLine() {
-  const now = seasonNow(), mine = list('schedule').filter(s => seasonOf(s) === now); if (!mine.length) return '';
+  const now = seasonNow(), mine = list('schedule').filter(s => seasonOf(s) === now && !dueInfo(s).sold); if (!mine.length) return ''; // a sold thing's tasks are stopped
   const toEnd = daysUntil(seasonEnd()), left = mine.filter(s => { const e = dueInfo(s).eff; return e == null || e <= toEnd; }).length, n = mine.length;
   return `<a class="season-line" href="#/schedule?group=season"><span class="l">This season</span> <span>${now} · ${seasonMonths(now)}: ${n} task${n === 1 ? '' : 's'}, ${left ? `${left} still to do` : 'none left to do'}</span></a>`;
 }
 function schedule(id) {
   if (id) return detail('schedule', id);
   const f = state.filters.schedule || {}; const asset = f.asset && store.assets[f.asset] ? f.asset : ''; // a deleted asset filters nothing
-  const all = list('schedule'); const eff = new Map(all.map(s => [s.id, dueInfo(s).eff]));
-  let rows = all.sort((a, b) => (eff.get(a.id) ?? 1e9) - (eff.get(b.id) ?? 1e9) || String(a.task).localeCompare(String(b.task)));
+  const all = list('schedule'); const info = new Map(all.map(s => [s.id, dueInfo(s)])), when = s => whenOf(info.get(s.id));
+  let rows = all.sort((a, b) => (info.get(a.id).eff ?? 1e9) - (info.get(b.id).eff ?? 1e9) || String(a.task).localeCompare(String(b.task)));
   if (f.area) rows = rows.filter(r => r.area === f.area);
   if (asset) { const mine = withParts(asset); rows = rows.filter(r => mine.has(r.asset)); }
   if (f.q) rows = rows.filter(r => `${r.task} ${r.notes || ''} ${assetName(r.asset)}`.toLowerCase().includes(f.q.toLowerCase()));
-  if (f.when) rows = rows.filter(r => whenOf(eff.get(r.id)) === f.when);
-  const groups = f.group === 'season' ? seasonGroups(rows, !(f.q || f.area || asset || f.when)) : SCHED_GROUPS.map(([k, label]) => [k, label, rows.filter(s => whenOf(eff.get(s.id)) === k)]).filter(g => g[2].length);
+  if (f.when) rows = rows.filter(r => when(r) === f.when);
+  const groups = f.group === 'season' ? seasonGroups(rows, !(f.q || f.area || asset || f.when)) : SCHED_GROUPS.map(([k, label]) => [k, label, rows.filter(s => when(s) === k)]).filter(g => g[2].length);
   // the things that have tasks (on themselves or a part), in the chosen area; the chosen one stays listed whatever the area
   const owners = list('assets').filter(a => a.id === asset || ((!f.area || a.area === f.area) && all.some(s => s.asset && isInside(store.assets[s.asset], a.id)))).sort(by('name'));
   const extra = `<div class="toolbar-more"><div class="seg" role="group" aria-label="When">${[['', 'All'], ['overdue', 'Overdue'], ['soon', 'Soon'], ['setup', 'Needs setup']].map(([v, l]) => `<button type="button" aria-pressed="${(f.when || '') === v}" data-filter="schedule" data-key="when" data-value="${v}">${l}</button>`).join('')}</div>
@@ -1160,7 +1161,7 @@ function laterOpts(s) {
 }
 // A month on, kept inside the next month (addInterval clamps): Jan 31 snoozes to Feb 28
 const nextMonth = s => addInterval(s, 1, 'months');
-const laterMenu = s => !parseDate(s.nextDue) ? '' : `<details class="row-menu" data-id="${s.id}" data-keep-here="later:${s.id}"><summary class="btn small ghost" title="Skip or snooze" aria-label="Skip or snooze: ${esc(s.task)}" data-keep-focus="later:${s.id}">⋯</summary><div class="menu">
+const laterMenu = s => !parseDate(s.nextDue) || dueInfo(s).sold ? '' : `<details class="row-menu" data-id="${s.id}" data-keep-here="later:${s.id}"><summary class="btn small ghost" title="Skip or snooze" aria-label="Skip or snooze: ${esc(s.task)}" data-keep-focus="later:${s.id}">⋯</summary><div class="menu">
   ${laterOpts(s).map(([k, l, to]) => `<button type="button" data-action="sched-later" data-id="${s.id}" data-by="${k}" data-keep-focus="later:${s.id}:${k}">${l}<span class="m">${fmtDate(to)}</span></button>`).join('')}${dueInfo(s).everyMiles ? '<p>Moves the date only; the mileage still counts.</p>' : ''}</div></details>`;
 document.addEventListener('click', e => {
   for (const d of document.querySelectorAll('details.row-menu[open]')) if (!d.contains(e.target)) d.open = false; // a click elsewhere shuts it
@@ -2020,7 +2021,7 @@ function helpHome() {
         <li><a href="#/todos">To-dos</a>: one-off work still to do</li>
         <li><a href="#/log">Log</a>: work that was done, with its <a href="#/costs">costs</a></li>
         <li><a href="#/assets">Assets</a>: the things themselves, with specs, serials and files</li>
-        <li><a href="#/sell">To Sell</a>: things you are getting rid of, with condition, asking price and where they are listed. Set <b>For sale</b> in an asset's editor, or add one from To Sell. Once it is <b>Sold</b> it leaves the map, and comes back if the sale falls through</li>
+        <li><a href="#/sell">To Sell</a>: things you are getting rid of, with condition, asking price and where they are listed. Set <b>For sale</b> in an asset's editor, or add one from To Sell. Once it is <b>Sold</b> it leaves the map and its scheduled tasks stop coming due; both come back if the sale falls through</li>
         <li><a href="#/map">Map</a>: the house drawn room by room, and where each asset is. Small things with no spot of their own (a hose, a tarp, spares) can be kept in a room's storage instead: set <b>In the room</b> in the asset's editor, or <b>Put in storage</b> on the map. The map's list shows them under the room</li>
         <li><a href="#/spices">Spices</a>: the jars, when they expire and what to buy</li>
         <li>Pets: add each one under <a href="#/assets">Assets</a> with the area Pets. Its page holds its medications, vet visits, care schedule and files (records, vaccine certificates, lab results); a cat with a coat chosen walks the <a href="#/map">map</a></li>
@@ -2264,6 +2265,9 @@ function odometerOf(id) {
 function dueInfo(s) {
   const days = s.nextDue ? daysUntil(s.nextDue) : null;
   const everyMiles = s.everyMiles != null && s.everyMiles !== '' ? Number(s.everyMiles) : s.unit === 'miles' && s.every ? Number(s.every) : null;
+  // sold: its thing (or what that is installed in) has left the house, so the task is stopped: never due, nothing to set up. Its
+  // dates and interval are kept, so a sale that falls through (the status set back) starts it again.
+  if (goneWith(store.assets[s.asset])) return { days: null, everyMiles, milesLeft: null, estDays: null, eff: null, basis: null, needsOdometer: false, needsBaseline: false, odo: null, sold: true };
   const i = { days, everyMiles, milesLeft: null, estDays: null, eff: days, basis: days != null ? 'date' : null, needsOdometer: false, needsBaseline: false, odo: null };
   if (everyMiles) {
     const odo = s.asset ? odometerOf(s.asset) : null; i.odo = odo;
@@ -2324,6 +2328,7 @@ function dueText(s) {
   const i = dueInfo(s);
   if (i.basis === 'miles') { const cls = i.eff < 0 ? 'm over' : i.eff <= 30 ? 'm due' : 'm'; if (i.milesLeft < 0) return [`${miles(-i.milesLeft)} mi over`, cls]; const now = paceDue(i); if (now) return [now, cls]; const est = i.estDays <= 60 ? ` · ~${fmtDate(addDays(today(), i.estDays))}` : ''; return [`in ${miles(i.milesLeft)} mi${est}`, cls]; }
   if (i.basis === 'date') return dueLabel(s.nextDue);
+  if (i.sold) return ['stopped: sold', 'm'];
   if (i.needsOdometer) return ['needs odometer', 'm need'];
   if (noBasis(s, i)) return ['no baseline', 'm need']; // the button beside it says "Set last done…"; this says why
   return ['no date', 'm'];
@@ -2332,7 +2337,7 @@ function dueText(s) {
 // no last-done mileage (needsBaseline), or a task with an interval that was never done at all. A task with no interval is not one
 // (a last-done date would still give it no due date), nor a task with a baseline whose car only lacks a reading (doneBtn).
 const hasBase = s => !!s.lastDone || finiteOf(s.lastMiles) != null;
-const noBasis = (s, i = dueInfo(s)) => i.eff == null && (i.needsBaseline || (!hasBase(s) && (!!i.everyMiles || !!Number(s.every))));
+const noBasis = (s, i = dueInfo(s)) => !i.sold && i.eff == null && (i.needsBaseline || (!hasBase(s) && (!!i.everyMiles || !!Number(s.every))));
 const intervalText = s => { const parts = []; if (s.every && s.unit !== 'miles') { const u = s.unit || 'months'; parts.push(Number(s.every) === 1 ? `every ${u.replace(/s$/, '')}` : `every ${s.every} ${u}`); } const i = dueInfo(s); if (i.everyMiles) parts.push(`${parts.length ? 'or ' : 'every '}${miles(i.everyMiles)} mi`); return parts.join(' ') || 'no interval'; }; // one of a unit reads "every month", not "every 1 months"
 // The Done button for a task row. Whenever a task has a due estimate (by date or by miles, overdue or not) it is Done: one tap for
 // house and yard tasks, "Done…" for car and mileage tasks, whose sheet asks for the reading (completeSchedule). A task with
@@ -2342,6 +2347,7 @@ const intervalText = s => { const parts = []; if (s.every && s.unit !== 'miles')
 const doneBtn = (s, cls = 'btn small') => {
   const i = dueInfo(s), car = s.asset && store.assets[s.asset];
   const kf = `data-keep-focus="done:${s.id}"`; // a redraw (the Done's own save) puts the keyboard back on the same task's button
+  if (i.sold) return ''; // stopped: its thing was sold
   if (noBasis(s, i)) return btn('Set last done…', 'baseline', `data-id="${s.id}" ${kf} aria-label="Set last done: ${esc(s.task)}"`, cls + ' ghost');
   if (i.eff == null && i.needsOdometer && isCar(car)) return btn('Add reading…', 'odo-go', `data-id="${car.id}" ${kf} aria-label="Add reading: ${esc(car.name)}"`, cls + ' ghost');
   return btn(isCar(car) || i.everyMiles ? 'Done…' : 'Done', 'complete', `data-id="${s.id}" ${kf} aria-label="Done: ${esc(s.task)}"`, cls);
@@ -2350,7 +2356,7 @@ const doneBtn = (s, cls = 'btn small') => {
 // projected at the car's pace since the last reading, as dueInfo does); its colour is the row's due label's, so it agrees with the
 // label and the group the row is in (cls: dueText's class, which both callers already have).
 function intervalBar(s, cls = dueText(s)[1]) {
-  const i = dueInfo(s); const fr = [];
+  const i = dueInfo(s); const fr = []; if (i.sold) return ''; // stopped: no way through any interval
   if (s.lastDone && s.every && s.unit !== 'miles') { const total = daysBetween(s.lastDone, s.nextDue > s.lastDone && parseDate(s.nextDue) ? s.nextDue : addInterval(s.lastDone, Number(s.every), s.unit || 'months')); if (total > 0) fr.push(-daysUntil(s.lastDone) / total); } // to the next due date, which a skip or snooze may have moved
   if (i.everyMiles && i.odo && finiteOf(s.lastMiles) != null) fr.push((i.odo.miles + i.odo.perDay * i.odo.since - Number(s.lastMiles)) / i.everyMiles);
   if (!fr.length) return '';
@@ -2369,7 +2375,7 @@ function assetStatus(id) {
   const label = paceDue(top) || (cls === 'over' ? (top.basis === 'miles' ? `${miles(-top.milesLeft)} mi over` : `${-worst}d overdue`)
     : cls === 'soon' ? (top.basis === 'miles' ? `due in ${miles(top.milesLeft)} mi` : worst === 0 ? 'due today' : `due in ${worst}d`)
     : cls === 'ok' ? 'all good' : cls === 'todo' ? `${todos.length} open to-do${todos.length > 1 ? 's' : ''}`
-    : needs === 'odometer' ? 'needs an odometer reading' : needs === 'baseline' ? 'no baseline' : all.length ? `${all.length} task${all.length > 1 ? 's' : ''}, no date yet` : 'nothing scheduled');
+    : needs === 'odometer' ? 'needs an odometer reading' : needs === 'baseline' ? 'no baseline' : goneWith(store.assets[id]) ? 'sold' : all.length ? `${all.length} task${all.length > 1 ? 's' : ''}, no date yet` : 'nothing scheduled'); // sold: its tasks are stopped (dueInfo)
   return { cls, worst, todos, items, last, label, needs };
 }
 // Docking: parts(id) are the assets installed in it; hostOf(a) is the placed asset that carries a docked part on the map; isInside guards against loops.
