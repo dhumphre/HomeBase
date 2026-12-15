@@ -570,9 +570,11 @@ dialog::backdrop { background: rgba(10, 14, 12, .45); backdrop-filter: blur(2px)
 .field label.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; } /* the only field under its heading: named by the heading on screen */
 .fields:not(.car) .car-only { display: none; }
 .fields:not(.pet) .pet-only { display: none; }
+.fields:not(.sale) .sale-only { display: none; } /* an asset's For sale details: once it has a status (app.js syncCar) */
 .fields.pet .not-pet { display: none; } /* a house thing's field on a pet: only when empty (app.js openEditor), so nothing saved hides */
 /* a pet's finished medications, folded under the current ones */
-.meds-past { margin-top: 10px; } .meds-past > summary { cursor: pointer; color: var(--ink-2); font-size: 14px; margin-bottom: 8px; } .meds-past > summary:hover { color: var(--accent-ink); }
+.meds-past, .sold-past { margin-top: 10px; } .sold-past > summary { cursor: pointer; color: var(--ink-2); font-size: 14px; margin-bottom: 8px; } .sold-past > summary:hover { color: var(--accent-ink); } .sold-past > summary .more { font: 400 12px var(--mono); color: var(--ink-3); }
+.meds-past > summary { cursor: pointer; color: var(--ink-2); font-size: 14px; margin-bottom: 8px; } .meds-past > summary:hover { color: var(--accent-ink); }
 .field label { font-family: var(--mono); font-size: 11.5px; letter-spacing: .06em; text-transform: uppercase; color: var(--ink-3); }
 .field label.btn { font-family: inherit; font-size: inherit; text-transform: none; letter-spacing: 0; color: var(--ink); } /* a label that is a button (Upload) looks like the buttons beside it, not like a field's caption */
 .field label.btn.small { font-size: 13.5px; }

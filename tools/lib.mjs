@@ -16,7 +16,7 @@ export const TITLE = { assets: 'name', log: 'item', schedule: 'task', todos: 'na
 // files: the site's attachments on assets, log entries, to-dos and projects, each { name, path, url, type, size, added }, the file
 // itself an object at path in Firebase Storage (attach_file adds one; no tool deletes them). Keep identical to FIELDS in remote/src/lib.ts.
 export const FIELDS = {
-  assets: ['name', 'area', 'type', 'make', 'serial', 'year', 'color', 'purchased', 'life', 'odometer', 'odometerOn', 'specs', 'contact', 'manual', 'notes', 'map', 'parent', 'files', 'born', 'sex', 'weight', 'coat', 'chip'], // the last five are a pet's (area Pets)
+  assets: ['name', 'area', 'type', 'make', 'serial', 'year', 'color', 'purchased', 'life', 'odometer', 'odometerOn', 'specs', 'contact', 'manual', 'notes', 'map', 'parent', 'files', 'born', 'sex', 'weight', 'coat', 'chip', 'sale', 'condition', 'asking', 'listedAt', 'soldFor', 'soldOn'], // born to chip: a pet's (area Pets); sale to soldOn: something being sold (the site's To Sell)
   log: ['item', 'date', 'area', 'asset', 'cost', 'doneBy', 'mileage', 'notes', 'schedule', 'files'],
   schedule: ['task', 'area', 'asset', 'every', 'unit', 'everyMiles', 'lastMiles', 'nextDue', 'lastDone', 'season', 'notes'],
   todos: ['name', 'status', 'priority', 'due', 'area', 'asset', 'notes', 'doneOn', 'files'],
@@ -52,7 +52,7 @@ export const TOOLS = {
 // Words that mean a field without being spelt like it, checked before the spelling match, so a log entry's 'miles' means mileage, not files.
 // Keys are lower case with no separators (dueDate and due_date are both duedate). Keep identical to ALIASES in remote/src/lib.ts.
 const ALIASES = {
-  assets: { mileage: 'odometer', miles: 'odometer' },
+  assets: { mileage: 'odometer', miles: 'odometer', forsale: 'sale', salestatus: 'sale', price: 'asking', askingprice: 'asking', listedon: 'listedAt', listed: 'listedAt', soldprice: 'soldFor', saleprice: 'soldFor', solddate: 'soldOn' },
   log: { miles: 'mileage', odometer: 'mileage', odo: 'mileage' },
   schedule: { mileage: 'lastMiles', miles: 'lastMiles', odometer: 'lastMiles', duedate: 'nextDue', due: 'nextDue', interval: 'every' },
   todos: { done: 'status', completed: 'status', complete: 'status' },
@@ -354,12 +354,13 @@ export async function addAsset({ name, area, type, make, serial, year, purchased
   return { ...doc, placedIn };
 }
 // facing (optional): which way a car or other long object points: n (toward the back of the map), s (toward the viewer), e, w. Outdoors a car faces n by default.
-export async function place(assetQ, room, facing) {
+export async function place(assetQ, room, facing, stored) {
   const a = await find('assets', assetQ); const m = await layout();
   const ref = roomRef(m.rooms || [], room); if (!ref) throw new Error(`No room named "${room}" on the map. Rooms: ${[...new Set((m.rooms || []).map(r => r.name))].join(', ')}`);
   if (facing && !['n', 's', 'e', 'w'].includes(facing)) throw new Error('facing must be n, s, e or w'); if (facing || (a.map && a.map.facing)) ref.facing = facing || a.map.facing; // moving a car keeps the way it points
   for (const k of ['w', 'd']) if (a.map && a.map[k] != null) ref[k] = a.map[k]; // and a component keeps a size set on it
-  await coll('assets').doc(a.id).update({ map: ref, updated: Date.now() }); return { asset: a.name, room, floor: ref.floor, facing: ref.facing || null }; // update() replaces the map field; set-merge would keep old x,y
+  if (stored ?? (a.map && a.map.stored)) ref.stored = true; // in the room's storage: listed with the room, not drawn (stored left out keeps what it was)
+  await coll('assets').doc(a.id).update({ map: ref, updated: Date.now() }); return { asset: a.name, room, floor: ref.floor, facing: ref.facing || null, stored: !!ref.stored }; // update() replaces the map field; set-merge would keep old x,y
 }
 // A door sits on a wall of room r when it lies on one of r's edges, strictly inside that edge (the site's test; doors on no wall are pruned on save).
 export const onWall = (d, r) => d.dir === 'h' ? (r.y === d.y || r.y + r.h === d.y) && d.x > r.x && d.x < r.x + r.w : (r.x === d.x || r.x + r.w === d.x) && d.y > r.y && d.y < r.y + r.h;
@@ -401,7 +402,7 @@ export async function turn(assetQ, facing) {
 }
 export async function mapSummary() {
   const m = await layout(); const assets = await all('assets'); const floors = m.floors || [{ id: 'main', name: 'Main floor' }];
-  return { floors: floors.map(f => ({ ...f, rooms: (m.rooms || []).filter(r => r.floor === f.id).map(r => ({ id: r.id, name: r.name, x: r.x, y: r.y, w: r.w, h: r.h, color: r.color ?? 0 })), doors: (m.doors || []).filter(d => d.floor === f.id), assets: assets.filter(a => a.map && a.map.floor === f.id).map(a => ({ id: a.id, name: a.name, parts: assets.filter(c => c.parent === a.id).map(c => c.name), room: a.map.room || ((m.rooms || []).find(r => r.floor === f.id && a.map.x >= r.x && a.map.x <= r.x + r.w && a.map.y >= r.y && a.map.y <= r.y + r.h) || {}).name || null, pinned: a.map.x != null ? [a.map.x, a.map.y] : null })) })), unplaced: assets.filter(a => !a.map && !(a.parent && assets.some(p => p.id === a.parent && p.map))).map(a => a.name) };
+  return { floors: floors.map(f => ({ ...f, rooms: (m.rooms || []).filter(r => r.floor === f.id).map(r => ({ id: r.id, name: r.name, x: r.x, y: r.y, w: r.w, h: r.h, color: r.color ?? 0 })), doors: (m.doors || []).filter(d => d.floor === f.id), assets: assets.filter(a => a.map && a.map.floor === f.id).map(a => ({ id: a.id, name: a.name, parts: assets.filter(c => c.parent === a.id).map(c => c.name), room: a.map.room || ((m.rooms || []).find(r => r.floor === f.id && a.map.x >= r.x && a.map.x <= r.x + r.w && a.map.y >= r.y && a.map.y <= r.y + r.h) || {}).name || null, pinned: a.map.x != null ? [a.map.x, a.map.y] : null, ...(a.map.stored ? { stored: true } : {}) })) })), unplaced: assets.filter(a => !a.map && !(a.parent && assets.some(p => p.id === a.parent && p.map))).map(a => a.name) };
 }
 export async function dump() { const out = {}; for (const c of COLLS) out[c] = await all(c); out.map = await layout(); return out; }
 

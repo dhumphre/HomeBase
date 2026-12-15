@@ -117,17 +117,21 @@ const SPICE_CATS = [...Object.keys(SPICE_LIFE), 'Salt & Sugar', 'Pantry Item'];
 const GAME_PLATFORMS = ['PC', 'PlayStation 5', 'PlayStation 4', 'Xbox Series X|S', 'Xbox One', 'Nintendo Switch 2', 'Nintendo Switch', 'Mac', 'iOS', 'Android'];
 const GAME_SERVICES = ['Steam', 'Epic Games Store', 'GOG', 'Microsoft Store', 'EA app', 'Ubisoft Connect', 'Battle.net', 'itch.io', 'PlayStation Store', 'PS5 disc', 'PS4 disc', 'Xbox Store', 'Xbox disc', 'Nintendo eShop', 'Switch cartridge'];
 const GAME_STATUS = ['Playing', 'Backlog', 'Finished', 'Dropped'];
+// To Sell: an asset being sold carries one of these in sale (none: not for sale), and the To Sell section lists it under it.
+// For sale is decided but not listed anywhere yet. The connector (tools/lib.mjs, remote/src/lib.ts) names the same fields.
+const SALE_STATUS = ['For sale', 'Listed', 'Pending', 'Sold'];
 // Released: a whole date, or just the month or the year when that is all that is known.
 const GAME_RELEASED = '\\d{4}(-(0[1-9]|1[0-2])(-(0[1-9]|[12]\\d|3[01]))?)?';
 const SCHEMA = {
   // g: the small heading an asset field sits under in the editor, in the order groups lists them
   // on a pet (area Pets, not part of something): noPet fields hide while empty, and petL / petPh are the names the pet's page uses
-  assets: { one: 'Asset', many: 'Assets', title: 'name', blurb: 'A furnace, a car, a mower: anything you maintain.', groups: ['Basics', 'Where it is', 'Purchase and life', 'Reference', 'Notes'], fields: [
+  assets: { one: 'Asset', many: 'Assets', title: 'name', blurb: 'A furnace, a car, a mower: anything you maintain.', groups: ['Basics', 'Where it is', 'Purchase and life', 'Reference', 'Notes', 'For sale'], fields: [
     { k: 'name', l: 'Name', t: 'text', req: true, wide: true, g: 'Basics' },
     { k: 'area', l: 'Area', t: 'select', opts: AREAS, g: 'Basics' },
     { k: 'room', l: 'Room on the map', t: 'room', noPet: true, g: 'Where it is' },
     { k: 'parent', l: 'Installed in / part of', t: 'asset', g: 'Where it is' },
     { k: 'facing', l: 'Facing', t: 'facing', g: 'Where it is' },
+    { k: 'stored', l: 'In the room', t: 'stored', noPet: true, g: 'Where it is' }, // drawn, or kept in its storage (map.stored)
     { k: 'type', l: 'Type', t: 'text', ph: 'Furnace, water heater, sedan', petL: 'Species', petPh: 'Cat, dog', g: 'Basics' },
     { k: 'make', l: 'Make / model', t: 'text', petL: 'Breed', g: 'Basics' },
     { k: 'serial', l: 'Serial / VIN', t: 'text', wide: true, noPet: true, g: 'Reference' },
@@ -145,7 +149,14 @@ const SCHEMA = {
     { k: 'specs', l: 'Specs', t: 'long', ph: 'Filter size, oil spec, tire size', petPh: 'Food, litter, collar size', wide: true, g: 'Reference' },
     { k: 'contact', l: 'Contact', t: 'text', ph: 'Plumber, dealer, warranty line', petL: 'Vet', petPh: 'Clinic and phone', wide: true, g: 'Reference' },
     { k: 'manual', l: 'Manual URL', t: 'url', wide: true, noPet: true, g: 'Reference' },
-    { k: 'notes', l: 'Notes (markdown)', t: 'md', wide: true, g: 'Notes' } ] },
+    { k: 'notes', l: 'Notes (markdown)', t: 'md', wide: true, g: 'Notes' },
+    // sale: the rest of the group shows once a status is picked (or while one of them holds something), so every other asset's editor keeps one line for it
+    { k: 'sale', l: 'Status', t: 'select', opts: ['', ...SALE_STATUS], noPet: true, g: 'For sale' },
+    { k: 'condition', l: 'Condition', t: 'text', ph: 'Works great, a few scratches', sale: true, wide: true, g: 'For sale' },
+    { k: 'asking', l: 'Asking ($)', t: 'number', min: 0, sale: true, g: 'For sale' },
+    { k: 'listedAt', l: 'Listed on', t: 'text', ph: 'Craigslist, Facebook Marketplace', sale: true, g: 'For sale' },
+    { k: 'soldFor', l: 'Sold for ($)', t: 'number', min: 0, sale: true, g: 'For sale' },
+    { k: 'soldOn', l: 'Sold on', t: 'date', sale: true, g: 'For sale' } ] },
   log: { one: 'Log entry', many: 'Maintenance log', title: 'item', blurb: 'Something you did or had done.', fields: [
     { k: 'item', l: 'What was done', t: 'text', req: true, wide: true },
     { k: 'date', l: 'Date', t: 'date', req: true, def: today },
@@ -545,7 +556,7 @@ function settleRoute(view, id) {
 // The tab says where you are: a record's own name on its page ("Furnace · Home Base"), a list's name on a list.
 function pageTitle(view, id) {
   const s = SCHEMA[view]; if (view === 'home') return 'Home Base';
-  let name = view === 'help' && id === 'connect' ? 'Connect your AI agent' : s ? s.many : view[0].toUpperCase() + view.slice(1);
+  let name = view === 'help' && id === 'connect' ? 'Connect your AI agent' : s ? s.many : navLabel(view); // the sidebar's name: To Sell, not "Sell"
   if (id && s) { const d = view === 'pages' ? pageBySlug(id) : store[view][id]; name = d ? String(d[s.title] || '').trim() || s.one : view === 'pages' ? id.replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase()) : state.ready ? 'Not found' : name; } // a wiki link to a page not yet written is named as its page is
   return `${name} · Home Base`;
 }
@@ -576,7 +587,7 @@ scrollMemo.pending = scrollMemo.at[scrollMemo.key] ?? null; // a reload: back wh
 
 const NAV = [
   ['home', 'Home', '⌂'], ['map', 'Map', 'M'], ['log', 'Log', 'L'], ['schedule', 'Schedule', 'S'], ['todos', 'To-dos', 'T'],
-  ['assets', 'Assets', 'A'], ['spices', 'Spices', 'I'], ['projects', 'Projects', 'P'], ['pages', 'Pages', 'W'], ['games', 'Game Shelf', 'V'], ['settings', 'Settings', '⚙'], ['help', 'Help', 'E']
+  ['assets', 'Assets', 'A'], ['sell', 'To Sell', 'O'], ['spices', 'Spices', 'I'], ['projects', 'Projects', 'P'], ['pages', 'Pages', 'W'], ['games', 'Game Shelf', 'V'], ['settings', 'Settings', '⚙'], ['help', 'Help', 'E']
 ];
 
 // ---------------------------------------------------------------- render
@@ -598,7 +609,7 @@ function render() {
   drawnDay = today(); catFresh();
   renderNav();
   const { view, id } = state.route;
-  const views = { home, map, log, costs, schedule, todos, assets, meds, spices, projects, pages, games, settings, help };
+  const views = { home, map, log, costs, schedule, todos, assets, meds, sell, spices, projects, pages, games, settings, help };
   const fn = views[view] || home;
   const main = $('#main'); let html, broke = false;
   try { html = state.ready || view === 'help' ? fn(id) : skeleton(view, id); }
@@ -692,7 +703,7 @@ function restoreState(main, kept) {
 
 // On a phone (760 px and below) the sidebar's links give way to a tab bar for the four places used most, and More opens a sheet
 // with the rest. Line icons, drawn in currentColor so they follow the theme.
-const TABS = ['home', 'map', 'schedule', 'todos'], MORE = ['log', 'costs', 'assets', 'spices', 'projects', 'pages', 'games', 'settings', 'help']; // costs: not in the sidebar, where the Log's header links to it
+const TABS = ['home', 'map', 'schedule', 'todos'], MORE = ['log', 'costs', 'assets', 'sell', 'spices', 'projects', 'pages', 'games', 'settings', 'help']; // costs: not in the sidebar, where the Log's header links to it
 const NAV_ICO = {
   home: '<path d="M4 10.5 12 4l8 6.5V20h-5.5v-5.5h-5V20H4z"/>',
   map: '<path d="M9 4.5 3.5 6.8v12.7L9 17.2l6 2.3 5.5-2.3V4.5L15 6.8zM9 4.5v12.7M15 6.8v12.7"/>',
@@ -703,6 +714,7 @@ const NAV_ICO = {
   costs: '<path d="M4 20h16M6.5 20v-6M11 20V9M15.5 20v-8.5M20 20V5"/>',
   assets: '<path d="M12 3.5 20 8v8l-8 4.5L4 16V8zM4 8l8 4.5L20 8M12 12.5v8"/>',
   spices: '<path d="M8.5 3.5h7v3h-7zM7.5 6.5h9l1.5 3.5v8.5a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V10zM9.5 14h5"/>', // a jar with its label
+  sell: '<path d="M3.5 4.8v6.4a1.5 1.5 0 0 0 .44 1.06l8 8a1.5 1.5 0 0 0 2.12 0l6.4-6.4a1.5 1.5 0 0 0 0-2.12l-8-8A1.5 1.5 0 0 0 11.2 3.3H5a1.5 1.5 0 0 0-1.5 1.5z"/><circle cx="8" cy="7.8" r="1.4"/>', // a price tag
   projects: '<path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.5h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>',
   pages: '<path d="M7 3.5h7l4.5 4.5v11a1.5 1.5 0 0 1-1.5 1.5H7A1.5 1.5 0 0 1 5.5 19V5A1.5 1.5 0 0 1 7 3.5zM14 3.5V8h4.5"/>',
   games: '<path d="M7.5 7.5h9a4 4 0 0 1 4 4v3.2a2.8 2.8 0 0 1-5 1.7l-1.2-1.4h-4.6l-1.2 1.4a2.8 2.8 0 0 1-5-1.7v-3.2a4 4 0 0 1 4-4zM8 10v3.5M6.25 11.75h3.5"/><circle cx="15.5" cy="11" r=".9" fill="currentColor"/><circle cx="17.25" cy="13" r=".9" fill="currentColor"/>', // a controller
@@ -724,12 +736,13 @@ function renderNav() {
   const todoOpen = list('todos').filter(t => t.status !== 'done'), openTodos = todoOpen.length, lateTodos = todoOpen.filter(t => daysUntil(t.due) < 0).length; // undated: null, never late
   let dueSoon = 0, overdue = 0; for (const s of list('schedule')) { const n = dueInfo(s).eff; if (n != null && n <= 30) { dueSoon++; if (n < 0) overdue++; } }
   const cur = state.route.view, toBuy = list('spices').filter(s => spiceBuy(spiceState(s))).length; // running low or out
+  const selling = list('assets').filter(onSale).length; // for sale and not sold yet
   const sec = cur === 'meds' ? 'assets' : cur; // Medications has no link of its own: it lives under Assets, as a pet's do
   // A count is red while anything in it is overdue, and is spelled out for screen readers, in the sidebar and the tab bar alike
   const late = v => v === 'schedule' ? overdue : v === 'todos' ? lateTodos : 0;
-  const say = (v, label, n) => !n ? '' : v === 'todos' ? `${label}, ${n} open${lateTodos ? `, ${lateTodos} overdue` : ''}` : v === 'spices' ? `${label}, ${n} to buy` : `${label}, ${n} due within 30 days${overdue ? `, ${overdue} overdue` : ''}`;
+  const say = (v, label, n) => !n ? '' : v === 'todos' ? `${label}, ${n} open${lateTodos ? `, ${lateTodos} overdue` : ''}` : v === 'spices' ? `${label}, ${n} to buy` : v === 'sell' ? `${label}, ${n} not sold yet` : `${label}, ${n} due within 30 days${overdue ? `, ${overdue} overdue` : ''}`;
   setHtml($('#nav'), NAV.map(([v, label, k]) => {
-    const count = v === 'todos' ? openTodos : v === 'schedule' ? dueSoon : v === 'spices' ? toBuy : 0, s = say(v, label, count);
+    const count = v === 'todos' ? openTodos : v === 'schedule' ? dueSoon : v === 'spices' ? toBuy : v === 'sell' ? selling : 0, s = say(v, label, count);
     // the link is named by its label (and count): the key letter beside it is for the G shortcut, which shows it on its own
     return `<a href="#/${v === 'home' ? '' : v}" ${sec === v || (cur === 'costs' && v === 'log') ? 'aria-current="page"' : ''}${s ? ` aria-label="${s}"` : ''}><span class="k" aria-hidden="true"${goKey(v, k) ? ` data-go="${goKey(v, k)}"` : ''}>${k}</span>${label}${count ? `<span class="count${late(v) ? ' over' : ''}">${count}</span>` : ''}</a>`;
   }).join(''));
@@ -1402,6 +1415,30 @@ function newHere() {
   const b = !state.route.id && $('#main [data-action="new"][data-coll="games"]'); if (b) b.click(); else openEditor('games'); // the list's own button carries its filters
 }
 
+// ----- To Sell
+// Things being sold are assets with a sale status (SALE_STATUS), set in the editor's For sale fields, so each keeps its specs,
+// history and files while it is sold and after. The list groups them by status; sold ones fold away under the rest with what
+// they went for. The sidebar counts the ones not sold yet.
+const onSale = a => !!a.sale && a.sale !== 'Sold';
+const SALE_GROUP = { 'For sale': 'Not listed yet', Listed: 'Listed', Pending: 'Sale pending' };
+function saleRow(a) {
+  const sold = a.sale === 'Sold', what = [a.condition, sold ? '' : a.listedAt].filter(Boolean).join(' · ') || [a.type, a.make].filter(Boolean).join(' · ');
+  const price = money(sold ? a.soldFor : a.asking, true);
+  return `<li><a class="t" href="#/assets/${a.id}">${esc(a.name)}${what ? `<span class="sub">${esc(what)}</span>` : ''}</a>${price ? `<span class="m">${sold ? '' : 'asking '}${price}</span>` : ''}${sold && a.soldOn ? `<span class="m">${fmtDate(a.soldOn)}</span>` : ''}</li>`;
+}
+function sell() {
+  const all = list('assets').filter(a => a.sale), open = all.filter(onSale), sold = all.filter(a => a.sale === 'Sold').sort(by('soldOn', -1));
+  const asking = open.reduce((t, a) => t + (finiteOf(a.asking) || 0), 0), got = sold.reduce((t, a) => t + (finiteOf(a.soldFor) || 0), 0);
+  const byName = (x, y) => String(x.name || '').localeCompare(String(y.name || ''), undefined, { sensitivity: 'base', numeric: true });
+  const groups = [...Object.keys(SALE_GROUP).map(k => [SALE_GROUP[k], open.filter(a => a.sale === k)]), ['Other', open.filter(a => !SALE_GROUP[a.sale])]].filter(g => g[1].length); // Other: a status the connector was given by hand
+  const eyebrow = [`${open.length} for sale`, asking ? `asking ${money(asking)}` : '', got ? `${money(got)} sold` : ''].filter(Boolean).join(' · ');
+  return `
+    ${head('To Sell', { eyebrow, actions: btn('+ Item', 'new', 'data-coll="assets" data-sale="For sale"', 'btn primary small') })}
+    ${groups.length ? groups.map(([label, rows]) => `<section class="section sched-group"><h2>${esc(label)} <span class="n">${rows.length}</span></h2><div class="card"><ul class="rows wrap">${rows.sort(byName).map(saleRow).join('')}</ul></div></section>`).join('')
+      : `<div class="card"><div class="empty">Nothing for sale${sold.length ? ' just now' : ''}. Add something with + Item, or open an asset, choose Edit and give it a status under For sale.</div></div>`}
+    ${sold.length ? `<details class="section sold-past" data-keep="sell-sold"><summary>Sold <span class="more">${sold.length}</span></summary><div class="card"><ul class="rows wrap">${sold.map(saleRow).join('')}</ul></div></details>` : ''}`;
+}
+
 // ----- assets
 // A row per top-level thing with a status dot and what is next (assetStatusDeep: the worst of the thing and its parts); its parts
 // fold away beneath it. Filters (state.filters.assets): q searches name, type, make, serial and specs (every word, on the thing or
@@ -1485,7 +1522,9 @@ function assetDetail(id) {
   const open = list('todos').filter(t => mine.has(t.asset) && t.status !== 'done').sort(todoOrder);
   const spent = history.reduce((s, l) => s + (Number(l.cost) || 0), 0);
   const room = assetRoom(a); const host = a.parent ? store.assets[a.parent] : null; const inside = parts(id); const carrier = hostOf(a); const carrierRoom = carrier && assetRoom(carrier);
-  const props = [['Area', chip(a.area)], ['Installed in', host ? `<a href="#/assets/${host.id}">${esc(host.name)}</a>` : ''], ['Type', esc(a.type)], ['Make / model', esc(a.make)], ['Year', esc(a.year)], ['Color', isCar(a) ? esc(a.color) : ''], ['Purchased', fmtDate(a.purchased)], ['Age', (() => { const age = ageOf(a), lf = lifespan(a); return age ? `${ageText(age)} · ${esc(age.since)}${lf ? `${lifeBar(lf)}<span class="sub">${esc(lf.text)}</span>` : ''}` : ''; })()], ['Contact', esc(a.contact)], ['Manual', a.manual ? `<a href="${esc(a.manual)}" target="_blank" rel="noopener">${/\.pdf(\?|$)/i.test(a.manual) ? 'PDF' : 'open'} ↗</a>` : ''], ['On map', isPet(a) ? '' : a.map && (room || a.map.x != null) ? `<a href="#/map" data-action="map-goto" data-floor="${esc(a.map.floor)}" data-focus="${esc(room ? roomKey(room) : '')}">${esc(room ? room.name : floorName(a.map.floor))}</a>` : carrier ? `<a href="#/map" data-action="map-goto" data-floor="${esc(carrier.map.floor)}" data-focus="${esc(carrierRoom ? roomKey(carrierRoom) : '')}">with ${esc(carrier.name)}${carrierRoom ? ` in ${esc(carrierRoom.name)}` : ''}</a>` : btn('Place on map', 'map-place', `data-id="${id}"`, 'btn small')], ['Spent', spent ? money(spent) : '']].filter(([, v]) => v);
+  const props = [['Area', chip(a.area)], ['Installed in', host ? `<a href="#/assets/${host.id}">${esc(host.name)}</a>` : ''], ['Type', esc(a.type)], ['Make / model', esc(a.make)], ['Year', esc(a.year)], ['Color', isCar(a) ? esc(a.color) : ''], ['Purchased', fmtDate(a.purchased)], ['Age', (() => { const age = ageOf(a), lf = lifespan(a); return age ? `${ageText(age)} · ${esc(age.since)}${lf ? `${lifeBar(lf)}<span class="sub">${esc(lf.text)}</span>` : ''}` : ''; })()], ['Contact', esc(a.contact)], ['Manual', a.manual ? `<a href="${esc(a.manual)}" target="_blank" rel="noopener">${/\.pdf(\?|$)/i.test(a.manual) ? 'PDF' : 'open'} ↗</a>` : ''], ['On map', isPet(a) ? '' : isStored(a) && room ? `<a href="#/map" data-action="map-goto" data-floor="${esc(a.map.floor)}" data-focus="${esc(roomKey(room))}">in ${esc(room.name)}'s storage</a>` : a.map && (room || a.map.x != null) ? `<a href="#/map" data-action="map-goto" data-floor="${esc(a.map.floor)}" data-focus="${esc(room ? roomKey(room) : '')}">${esc(room ? room.name : floorName(a.map.floor))}</a>` : carrier ? `<a href="#/map" data-action="map-goto" data-floor="${esc(carrier.map.floor)}" data-focus="${esc(carrierRoom ? roomKey(carrierRoom) : '')}">with ${esc(carrier.name)}${carrierRoom ? ` in ${esc(carrierRoom.name)}` : ''}</a>` : btn('Place on map', 'map-place', `data-id="${id}"`, 'btn small')], ['Spent', spent ? money(spent) : ''],
+    ['For sale', a.sale ? `<a href="#/sell">${esc(a.sale)}</a>${a.sale !== 'Sold' && finiteOf(a.asking) != null ? ` · asking ${money(a.asking, true)}` : ''}` : ''], ['Condition', a.sale ? esc(a.condition) : ''], ['Listed on', a.sale && a.sale !== 'Sold' ? esc(a.listedAt) : ''],
+    ['Sold', a.sale === 'Sold' ? [money(a.soldFor, true), fmtDate(a.soldOn)].filter(Boolean).join(' · ') : '']].filter(([, v]) => v); // what it is selling for, and where, while it is on To Sell
   const car = isCar(a), pet = isPet(a);
   const doing = pet && COATS[a.coat] && mapData().rooms.length ? (catShown = catSig(catScene()), catDoing(a.id)) : null; // what it is up to on the map, which a click shows
   if (pet) props.splice(0, props.length, ...[['Area', chip(a.area)], ['Right now', doing ? `<a href="#/map" data-action="map-goto" data-floor="${esc(doing.floor)}" data-focus="${esc(doing.room ? roomKey(doing.room) : '')}">${esc(doing.text)}</a>` : ''], ['Species', esc(a.type)], ['Breed', esc(a.make)], ['Coat', esc(a.coat)], ['Sex', esc(a.sex)], ['Age', (() => { const age = ageOf(a); return age ? `${ageText(age)} · ${esc(age.since)}` : ''; })()], ['Weight', esc(a.weight)], ['Microchip', esc(a.chip)], ['Vet', esc(a.contact)], ['Vet bills', spent ? money(spent) : '']].filter(([, v]) => v));
@@ -1978,7 +2017,8 @@ function helpHome() {
         <li><a href="#/todos">To-dos</a>: one-off work still to do</li>
         <li><a href="#/log">Log</a>: work that was done, with its <a href="#/costs">costs</a></li>
         <li><a href="#/assets">Assets</a>: the things themselves, with specs, serials and files</li>
-        <li><a href="#/map">Map</a>: the house drawn room by room, and where each asset is</li>
+        <li><a href="#/sell">To Sell</a>: things you are getting rid of, with condition, asking price and where they are listed. Set <b>For sale</b> in an asset's editor, or add one from To Sell</li>
+        <li><a href="#/map">Map</a>: the house drawn room by room, and where each asset is. Small things with no spot of their own (a hose, a tarp, spares) can be kept in a room's storage instead: set <b>In the room</b> in the asset's editor, or <b>Put in storage</b> on the map. The map's list shows them under the room</li>
         <li><a href="#/spices">Spices</a>: the jars, when they expire and what to buy</li>
         <li>Pets: add each one under <a href="#/assets">Assets</a> with the area Pets. Its page holds its medications, vet visits, care schedule and files (records, vaccine certificates, lab results); a cat with a coat chosen walks the <a href="#/map">map</a></li>
         <li><a href="#/projects">Projects</a> and <a href="#/pages">Pages</a>: longer notes; link them with <code>[[Title]]</code></li>
@@ -2057,6 +2097,11 @@ function floorName(id) { const f = mapData().floors.find(f => f.id === id); retu
 function roomAt(pos) { return mapData().rooms.find(r => r.floor === pos.floor && pos.x >= r.x && pos.x <= r.x + r.w && pos.y >= r.y && pos.y <= r.y + r.h) || null; }
 // A component is either assigned to a room (map:{floor, room}) and laid out automatically, or pinned by hand (map:{floor, x, y}).
 function assetRoom(a) { if (!a || !a.map) return null; if (a.map.room) return mapData().rooms.find(r => r.floor === a.map.floor && roomKey(r) === a.map.room) || null; return a.map.x != null ? roomAt(a.map) : null; }
+// A room's storage: small things with no place of their own on the drawing (a hose, a tarp, a spare part) keep their room as
+// map.room with map.stored set. They are not drawn or laid out (resolvePlaced passes them over); the map's list shows them under
+// their room, folded, and their page says where they are kept. Anything installed in one goes along with it, as parts do.
+const isStored = a => !!(a && a.map && a.map.stored && a.map.room);
+const storedOn = floorId => list('assets').filter(a => isStored(a) && a.map.floor === floorId && !hostOf(a));
 function roomValue(a) { if (!a || !a.map) return ''; if (a.map.room) return `${a.map.floor}|${a.map.room}`; const r = assetRoom(a); return r ? `${r.floor}|${roomKey(r)}` : ''; }
 function roomOptions(cur) {
   const m = mapData(); const seen = new Set(); const opts = [];
@@ -2069,7 +2114,7 @@ function resolvePlaced(floorId) {
   const m = mapData(); const rooms = m.rooms.filter(r => r.floor === floorId); const groups = roomGroups(rooms);
   const out = [], byRoom = new Map();
   for (const a of list('assets')) {
-    if (!a.map || a.map.floor !== floorId || hostOf(a)) continue;
+    if (!a.map || a.map.floor !== floorId || hostOf(a) || isStored(a)) continue; // in a room's storage: listed with the room (storedOn), not drawn
     if (a.map.room) { if (!byRoom.has(a.map.room)) byRoom.set(a.map.room, []); byRoom.get(a.map.room).push(a); }
     else if (a.map.x != null) out.push({ a, shape: assetShape(a, roomAt(a.map)), x: a.map.x, y: a.map.y, auto: false });
   }
@@ -2440,6 +2485,14 @@ async function turnThing(id, by = 1, to = null) {
   await save('assets', { ...a, map: { ...a.map, facing: next } });
 }
 // Take a component off the map; the toast's Undo (or Ctrl+Z) puts it back where it stood
+// Into its room's storage (on: listed with the room, not drawn) or back out of it, laid out in the room with its other things.
+// A thing pinned by hand goes into the room it stands in. Undo puts its map back as it was.
+async function storeThing(as, on) {
+  const r = assetRoom(as); if (!as.map || !r) return;
+  const step = pushUndo({ assets: [{ id: as.id, map: as.map }] }); if (mapState.thing === as.id) mapState.thing = null;
+  const map = { floor: r.floor, room: roomKey(r), ...keepOnMove(as.map) }; if (on) map.stored = true;
+  const saving = save('assets', { ...as, map }); undoToast(on ? `${as.name} put in ${r.name}'s storage` : `${as.name} drawn in ${r.name}`, step); await saving;
+}
 async function unplaceThing(as) {
   const step = pushUndo({ assets: [{ id: as.id, map: as.map || null }] }); const copy = { ...as }; delete copy.map; store.assets[as.id] = copy;
   if (mapState.thing === as.id) mapState.thing = null;
@@ -2582,7 +2635,7 @@ function thingCard(p) {
     <div class="field"><span>Facing</span><div class="seg face" role="group" aria-label="Facing">${byCompass().map(f => `<button type="button" data-action="map-face" data-value="${f}" aria-pressed="${shape.facing === f}" aria-label="${faceName(f)}" title="${faceName(f)}"><span aria-hidden="true">${arrow[f]}</span> ${compassOf(f)[0]}</button>`).join('')}</div></div>
     <div class="row">${btn('⟲ Turn left', 'map-turn', `data-value="-1" title="Turn left${touch ? '' : ' (Shift+R)'}" aria-keyshortcuts="Shift+R"`)}${btn('⟳ Turn right', 'map-turn', `data-value="1" title="Turn right${touch ? '' : ' (R)'}" aria-keyshortcuts="R"`)}</div>
     <p class="hint">${a.map.room ? `Laid out in ${esc(room ? room.name : 'its room')} with the room's other things; drag it to pin it by hand.` : `Pinned by hand${room ? ` in ${esc(room.name)}` : ''}; drag it to move it.`}</p>
-    <div class="row">${btn('Take off the map', 'map-unplace', `data-id="${a.id}"`)}<a class="btn small ghost" href="#/assets/${a.id}">Open page ↗</a></div>
+    <div class="row">${room ? btn('Put in storage', 'map-store', `data-id="${a.id}" title="Keep it in ${esc(room.name)}'s storage: listed with the room, not drawn"`) : ''}${btn('Take off the map', 'map-unplace', `data-id="${a.id}"`)}<a class="btn small ghost" href="#/assets/${a.id}">Open page ↗</a></div>
   </section>`;
 }
 
@@ -2650,6 +2703,7 @@ function map() {
       <section class="card"><header><h2>Place components</h2><span class="more">${unplaced.length}</span></header>
         ${unplaced.length ? `<ul class="rows">${unplaced.map(a => `<li class="place-row"><span class="t">${assetIcon(a)} ${esc(a.name)}<span class="sub">${esc(a.area || '')}</span></span><span class="row place-ctl"><select class="mini" data-map="place-room" data-id="${a.id}" aria-label="Room for ${esc(a.name)}"><option value="">Room…</option>${roomOptions('').replace(/^<option[^>]*>[^<]*<\/option>/, '')}</select>${btn(mapState.placing === a.id ? 'Pinning…' : 'Pin', 'map-place', `data-id="${a.id}" aria-pressed="${mapState.placing === a.id}"`, mapState.placing === a.id ? 'btn small primary' : 'btn small ghost')}</span></li>`).join('')}</ul>` : `<div class="empty">Every asset is on the map. Add more under Assets.</div>`}
       </section>
+      ${(st => st.length ? `<section class="card"><header><h2>In storage</h2><span class="more">${st.length}</span></header><ul class="rows">${st.sort(by('name')).map(a => `<li><span class="t">${assetIcon(a)} ${esc(a.name)}<span class="sub">${esc((assetRoom(a) || {}).name || '')}</span></span>${btn('Draw it', 'map-unstore', `data-id="${a.id}" aria-label="Draw ${esc(a.name)} on the map"`, 'btn small ghost')}</li>`).join('')}</ul></section>` : '')(storedOn(floor.id))}
       ${placed.length ? `<section class="card"><header><h2>On this floor</h2></header><ul class="rows">${placed.map(p => p.a).sort(by('name')).map(a => `<li><span class="t"><button type="button" class="link pick" data-action="map-pick" data-id="${a.id}" aria-pressed="${mapState.thing === a.id}">${assetIcon(a)} ${esc(a.name)}</button><span class="sub">${a.map.room ? esc((assetRoom(a) || {}).name || '') : 'pinned'}</span></span>${btn('Unplace', 'map-unplace', `data-id="${a.id}"`, 'btn small ghost')}</li>`).join('')}</ul></section>` : ''}`
     : mapList(floor, statusRows);
 
@@ -2726,10 +2780,22 @@ function mapList(floor, rows) {
     if (look) { const due = st.parts.filter(c => needsLook(assetStatus(c.id).cls)); return `<li class="host" data-hl="${a.id}"><div class="host-line">${line}<i class="dot ${st.cls}"></i></div>${due.length ? `<ul class="rows keyed">${due.map(c => partRow(c, a)).join('')}</ul>` : ''}</li>`; } // parts nest under their host, so the count is of rows
     return `<li class="host" data-hl="${a.id}"><details data-keep="parts-${a.id}" ${partsLook.get(a.id) ? 'open' : ''}><summary>${line}<span class="twist" aria-hidden="true"></span><i class="dot ${st.cls}"></i></summary><ul class="rows keyed">${st.parts.map(c => partRow(c, a)).join('')}</ul></details></li>`;
   };
+  // each room's storage, after the drawn things: one fold per room, its things linked. Stored things needing a look show while only those are listed
+  const byRoom = new Map(); for (const a of storedOn(floor.id)) { const k = a.map.room; if (!byRoom.has(k)) byRoom.set(k, []); byRoom.get(k).push(a); }
+  const stores = [...byRoom].map(([k, items]) => { const r = mapData().rooms.find(x => x.floor === floor.id && roomKey(x) === k); return { k, name: r ? r.name : k, items: items.sort(by('name')) }; }).sort((x, y) => x.name.localeCompare(y.name));
+  const storeRow = ({ k, name, items }) => {
+    const sts = items.map(a => ({ a, st: assetStatusDeep(a.id) })), want = look ? sts.filter(x => needsLook(x.st.cls)) : sts; if (!want.length) return '';
+    const worst = sts.map(x => x.st.cls).sort((x, y) => WORST.indexOf(x) - WORST.indexOf(y))[0];
+    const item = ({ a, st }) => `<li class="part"><span class="key dim">↳</span><a class="t" href="#/assets/${a.id}"><span class="nm">${assetIcon(a)} ${esc(a.name)}</span><span class="sub">${esc(st.label)}</span></a><i class="dot ${st.cls}"></i></li>`;
+    const line = `<span class="key icon">📦</span><span class="t"><span class="nm">${esc(name)} storage</span><span class="sub">${items.length} thing${items.length === 1 ? '' : 's'} kept here</span></span>`;
+    return look ? `<li class="host"><div class="host-line">${line}<i class="dot ${worst}"></i></div><ul class="rows keyed">${want.map(item).join('')}</ul></li>`
+      : `<li class="host stored"><details data-keep="stored-${esc(floor.id)}-${esc(k)}"><summary>${line}<span class="twist" aria-hidden="true"></span><i class="dot ${worst}"></i></summary><ul class="rows keyed">${want.map(item).join('')}</ul></details></li>`;
+  };
+  const storeHtml = stores.map(storeRow).join('');
   const shown = look ? hits : rows;
-  const body = !rows.length ? `<div class="empty">Nothing on this floor yet. Give an asset a room (edit the asset, or Edit layout here) and it appears.</div>`
-    : !shown.length ? `<div class="empty">Nothing on ${esc(floor.name)} needs attention.</div>` : `<ul class="rows keyed">${shown.map(row).join('')}</ul>`;
-  return `<section class="card map-list"><header><h2>On ${esc(floor.name)}</h2>${rows.length ? seg : ''}</header><div class="map-list-scroll" data-keep-scroll="map-rail">${body}</div></section>`;
+  const body = !rows.length && !stores.length ? `<div class="empty">Nothing on this floor yet. Give an asset a room (edit the asset, or Edit layout here) and it appears.</div>`
+    : !shown.length && !storeHtml ? `<div class="empty">Nothing on ${esc(floor.name)} needs attention.</div>` : `<ul class="rows keyed">${shown.map(row).join('')}${storeHtml}</ul>`;
+  return `<section class="card map-list"><header><h2>On ${esc(floor.name)}</h2>${rows.length || stores.length ? seg : ''}</header><div class="map-list-scroll" data-keep-scroll="map-rail">${body}</div></section>`;
 }
 // The list filter, the Labels toggle, the eyebrow's worst line (selects it on the drawing) and the "?" popover. The popover also
 // closes when a card opens (selectAsset) and when the map is left (map()), so it never stays open unseen.
@@ -5306,6 +5372,7 @@ document.addEventListener('click', async e => {
   else if (a === 'map-place') { mapState.placing = el.dataset.id; mapState.tool = null; mapState.mode = 'edit'; if (state.route.view !== 'map') location.hash = '#/map'; else { render(); const w = $('.map-wrap'), r = w && w.getBoundingClientRect(); if (r && (r.top < 0 || r.bottom > innerHeight)) w.scrollIntoView({ block: 'center' }); } } // Pin, in the list under the drawing, brings the drawing back into view to click on
   else if (a === 'map-place-cancel') { mapState.placing = null; render(); }
   else if (a === 'map-unplace') { const as = store.assets[el.dataset.id]; if (as) await unplaceThing(as); }
+  else if (a === 'map-store' || a === 'map-unstore') { const as = store.assets[el.dataset.id]; if (as) await storeThing(as, a === 'map-store'); }
   else if (a === 'map-turn') { if (mapState.thing) await turnThing(mapState.thing, Number(el.dataset.value) || 1); } // focus stays on the button (refocusTool)
   else if (a === 'map-face') { if (mapState.thing) await turnThing(mapState.thing, 0, el.dataset.value); }
   else if (a === 'map-pick') { const id = el.dataset.id, off = mapState.thing === id; if (document.activeElement !== el) el.focus({ preventScroll: true }); Object.assign(mapState, { thing: off ? null : id, selected: null, tool: null, placing: null, refocus: off ? null : { a: 'map-turn', v: '1' } }); render(); if (off) { const b = $(`[data-action="map-pick"][data-id="${CSS.escape(id)}"]`); if (b) b.focus(); } } // from the list beside the drawing: the thing's card opens with focus on Turn right; picked again, it is let go
@@ -5354,15 +5421,16 @@ function openEditor(coll, data = {}, presets = {}) {
     if (f.t === 'select') input = `<select id="${id}" name="${f.k}">${f.opts.map(o => `<option value="${esc(o)}" ${String(v) === String(o) ? 'selected' : ''}>${esc(o) || '—'}</option>`).join('')}${v && !f.opts.some(o => String(o) === String(v)) ? `<option value="${esc(v)}" selected>${esc(v)}</option>` : ''}</select>`;
     else if (f.t === 'asset') input = assetBox(id, f, store.assets[v] ? v : '', data.id); // a deleted asset starts empty, as the select it replaced did
     else if (f.t === 'room') { const cur = roomValue(data); input = `<select id="${id}" name="${f.k}" data-initial="${esc(cur)}">${roomOptions(cur)}</select>`; }
+    else if (f.t === 'stored') { const cur = isStored(data) ? '1' : ''; input = `<select id="${id}" name="${f.k}" data-initial="${cur}"><option value="" ${cur ? '' : 'selected'}>Drawn on the map</option><option value="1" ${cur ? 'selected' : ''}>Kept in its storage, not drawn</option></select>`; }
     else if (f.t === 'facing') { const cur = (data.map && data.map.facing) || ''; input = `<select id="${id}" name="${f.k}" data-initial="${esc(cur)}">${[['', 'Default'], ...['s', 'n', 'e', 'w'].map(f => [f, faceName(f)])].map(([v, l]) => `<option value="${v}" ${cur === v ? 'selected' : ''}>${l}</option>`).join('')}</select>`; } // short enough not to clip; syncFacing names the default
     else if (f.t === 'md') input = mdBox(id, f, v);
     else if (f.t === 'long') input = `<textarea id="${id}" name="${f.k}" class="grow" rows="2" spellcheck="false" ${f.ph ? `placeholder="${esc(f.ph)}"` : ''}>${esc(v)}</textarea>`; // plain text that may run to lines (Specs): grows with it
     else if (f.t === 'tags') input = tagsBox(id, f, v); // a game's platforms or services: ticks, and a box for more
     else input = `<input id="${id}" name="${f.k}" type="${f.t === 'md' ? 'text' : f.t}" value="${esc(v)}" ${f.req ? 'required' : ''} ${f.ph ? `placeholder="${esc(f.ph)}"` : ''} ${f.pat ? `pattern="${esc(f.pat)}" title="${esc(f.patMsg || '')}"` : ''} ${f.t === 'number' ? `step="${f.step ?? 'any'}" inputmode="decimal"${f.min != null ? ` min="${f.min}"` : ''}${f.max != null ? ` max="${f.max}"` : ''}` : ''}>`; // pat: the form will not save what does not fit (a game's Released)
     // a house-only field hides on a pet unless it already holds something, decided here so it never vanishes while being cleared
-    const held = f.t === 'room' ? !!roomValue(data) : v !== '' && v != null;
+    const held = f.t === 'room' ? !!roomValue(data) : f.t === 'stored' ? isStored(data) : v !== '' && v != null;
     const petNames = f.petL || f.petPh ? ` data-l="${esc(f.l)}" data-pet-l="${esc(f.petL || f.l)}"${f.petPh ? ` data-ph="${esc(f.ph || '')}" data-pet-ph="${esc(f.petPh)}"` : ''}` : ''; // syncCar swaps these in and out
-    return `<div class="field ${f.wide ? 'wide' : ''} ${f.car ? 'car-only' : ''} ${f.pet ? 'pet-only' : ''} ${f.noPet && !held ? 'not-pet' : ''} ${f.t === 'md' ? 'md-field' : ''}"${petNames}><label for="${f.t === 'asset' ? `${id}-q` : id}"${f.t === 'tags' ? ` id="${id}-l"` : ''}${solo ? ' class="vh"' : ''}>${esc(f.l)}</label>${input}</div>`; // an asset field's label names its text box; a list field's names its ticks too
+    return `<div class="field ${f.wide ? 'wide' : ''} ${f.car ? 'car-only' : ''} ${f.sale ? 'sale-only' : ''} ${f.pet ? 'pet-only' : ''} ${f.noPet && !held ? 'not-pet' : ''} ${f.t === 'md' ? 'md-field' : ''}"${petNames}><label for="${f.t === 'asset' ? `${id}-q` : id}"${f.t === 'tags' ? ` id="${id}-l"` : ''}${solo ? ' class="vh"' : ''}>${esc(f.l)}</label>${input}</div>`; // an asset field's label names its text box; a list field's names its ticks too
   };
   // under headings: a field with no (known) group still shows, under More, or saving would look for an input that is not there;
   // a heading over a single field reads that field's label, so "(markdown)" stays in sight
@@ -5376,8 +5444,9 @@ function openEditor(coll, data = {}, presets = {}) {
     fields.classList.toggle('car', !!(isCar(chosen) || (ar && ar.value === 'Car' && !notACar) || holds));
     const pet = !!((ar && ar.value === 'Pets' && !(pa && pa.value)) || [...fields.querySelectorAll('.pet-only input, .pet-only select')].some(i => i.value !== ''));
     fields.classList.toggle('pet', pet); // a pet's own fields: born, sex, weight, coat, microchip
+    const sl = $('#f-sale'); fields.classList.toggle('sale', !!((sl && sl.value) || [...fields.querySelectorAll('.sale-only input')].some(i => i.value !== ''))); // an asset being sold: condition, asking, where listed, sold for and on
     for (const d of fields.querySelectorAll('[data-pet-l]')) { d.querySelector('label').textContent = pet ? d.dataset.petL : d.dataset.l; const i = d.querySelector('input, textarea'); if (i && d.dataset.petPh) i.placeholder = pet ? d.dataset.petPh : d.dataset.ph; } }; // and the pet page's names: Species, Breed, Vet
-  fields._syncCar = syncCar; if (!fields._carBound) { fields._carBound = true; fields.addEventListener('change', e => { if (e.target.id === 'f-area' || e.target.id === 'f-asset' || e.target.id === 'f-parent') fields._syncCar(); }); } syncCar(); // #editor-fields outlives every editor: bound once, to the open one's check
+  fields._syncCar = syncCar; if (!fields._carBound) { fields._carBound = true; fields.addEventListener('change', e => { if (e.target.id === 'f-area' || e.target.id === 'f-asset' || e.target.id === 'f-parent' || e.target.id === 'f-sale') fields._syncCar(); }); } syncCar(); // #editor-fields outlives every editor: bound once, to the open one's check
   const dlg = $('#editor');
   dlg.dataset.coll = coll; dlg.dataset.id = data.id || '';
   dlg._base = data; dlg._odoLive = false; dlg._after = null; editorOdoNote(null); editorDateNote(); editorDueNote(); syncFacing(); editorDirty(false); // _after: a cancelled Done sheet's roll must not ride on this one (openDoneSheet sets its own after this)
@@ -5580,6 +5649,7 @@ $('#editor-form').addEventListener('submit', async e => {
     if (f.pet && !$('#editor-fields').classList.contains('pet')) continue; // the same for a pet's fields on anything else
     if (theirs(f.k)) continue; // not edited here, changed elsewhere since it opened: the newer value stays
     if (f.t === 'room') { if (v !== el.dataset.initial) { const [floor, ...rest] = v.split('|'); out.map = v ? { floor, room: rest.join('|'), ...keepOnMove(cur.map) } : null; } continue; }
+    if (f.t === 'stored') { const m = out.map; if (m && (m.room || v)) { const r = !m.room && assetRoom({ map: m }); out.map = r ? { floor: r.floor, room: roomKey(r), ...keepOnMove(m) } : { ...m }; if (v && out.map.room) out.map.stored = true; else delete out.map.stored; } continue; } // follows the room chosen above; a pinned thing goes into the room it stands in
     if (f.t === 'facing') { if (v !== el.dataset.initial) { const m = out.map; if (m) { out.map = { ...m }; if (v) out.map.facing = v; else delete out.map.facing; } } continue; }
     if (f.t === 'tags') { const vals = gameTags(f.k, [...[...$('#editor-fields').querySelectorAll(`.tags input[name="${f.k}"]:checked`)].map(i => i.value), ...v.split(',')]); out[f.k] = vals.length ? vals : null; continue; } // ticked, then typed
     if (f.t === 'number') v = v === '' ? null : Number(v);
@@ -5588,6 +5658,7 @@ $('#editor-form').addEventListener('submit', async e => {
   }
   if (coll === 'pages') { const wanted = dlg._base.slug || slugify(out.title); out.slug = wanted; const clash = list('pages').find(p => p.slug === wanted && p.id !== out.id); if (clash) out.slug = `${wanted}-${uid().slice(0, 4)}`; }
   if (coll === 'assets' && out.odometer != null && !out.odometerOn) out.odometerOn = today(); // a reading needs a date to count
+  if (coll === 'assets' && out.sale === 'Sold' && !parseDate(out.soldOn)) out.soldOn = today(); // marked Sold here: today, unless it says when
   if (coll === 'todos') out.doneOn = out.status !== 'done' ? null : cur.status === 'done' ? cur.doneOn ?? null : today(); // done here: today, as its tick says; already done: its own date, or none; reopened: no date
   if (coll === 'schedule' && out.unit === 'miles') { if (out.everyMiles == null) out.everyMiles = out.every; out.every = null; out.unit = 'months'; } // an old miles-only row becomes a mileage interval
   if (coll === 'schedule' && !parseDate(out.nextDue) && parseDate(out.lastDone) && Number(out.every) > 0) out.nextDue = addInterval(out.lastDone, Number(out.every), out.unit || 'months'); // a last-done date and an interval give the next date, as a Done would
@@ -5993,7 +6064,7 @@ document.addEventListener('click', async e => {
   const a = el.dataset.action;
   if (a === 'new') {
     $('#picker').open && $('#picker').close();
-    const presets = {}; if (el.dataset.asset) presets.asset = el.dataset.asset; if (el.dataset.area) presets.area = el.dataset.area; if (el.dataset.doneBy) presets.doneBy = el.dataset.doneBy; if (el.dataset.title) presets.title = el.dataset.title;
+    const presets = {}; if (el.dataset.asset) presets.asset = el.dataset.asset; if (el.dataset.area) presets.area = el.dataset.area; if (el.dataset.doneBy) presets.doneBy = el.dataset.doneBy; if (el.dataset.title) presets.title = el.dataset.title; if (el.dataset.sale) presets.sale = el.dataset.sale;
     if (el.dataset.gamePlatform) presets.platforms = [el.dataset.gamePlatform]; if (el.dataset.gameService) presets.services = [el.dataset.gameService]; if (el.dataset.gameStatus) presets.status = el.dataset.gameStatus; // the Game Shelf's filters
     const base = el.dataset.slug ? { slug: el.dataset.slug } : {};
     openEditor(el.dataset.coll, base, presets);
@@ -6258,6 +6329,7 @@ function finderGo(it, alt = false) {
   }
   if (it.kind === 'asset') {
     const a = store.assets[it.id]; const carrier = a && (hostOf(a) || (a.map ? a : null));
+    if (!alt && isStored(carrier) && assetRoom(carrier)) { Object.assign(mapState, { floor: carrier.map.floor, mode: 'view', focus: carrier.map.room, sel: null, cam: null, placing: null, tool: null }); goMap(); return; } // kept in a room's storage: the room it is in
     const there = carrier && resolvePlaced(carrier.map.floor).some(p => !p.lost && p.a.id === carrier.id);
     if (alt || !there) { location.hash = `#/assets/${it.id}`; return; }
     Object.assign(mapState, { floor: carrier.map.floor, mode: 'view', sel: it.id, focusAsset: it.id, cam: null, placing: null, tool: null, cardKey: 'card' }); goMap(); // cardKey: focus goes into the card, as from map-show
