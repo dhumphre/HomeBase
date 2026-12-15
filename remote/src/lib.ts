@@ -422,7 +422,7 @@ export class HomeBase {
     const rooms = m.rooms || [], doors = m.doors || []; const at = (a: Doc) => a.map as MapRef;
     const roomAt = (f: Floor, p: MapRef) => { const { x, y } = p; return x != null && y != null ? rooms.find(r => r.floor === f.id && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h)?.name : undefined; }; // the room a hand-pinned asset stands in
     return {
-      floors: floors.map(f => ({ ...f, rooms: rooms.filter(r => r.floor === f.id).map(r => ({ id: r.id, name: r.name, x: r.x, y: r.y, w: r.w, h: r.h, color: r.color ?? 0 })), doors: doors.filter(d => d.floor === f.id), assets: assets.filter(a => a.map && at(a).floor === f.id).map(a => ({ id: a.id, name: a.name, parts: assets.filter(c => c.parent === a.id).map(c => c.name), room: at(a).room || roomAt(f, at(a)) || null, pinned: at(a).x != null ? [at(a).x, at(a).y] : null })) })),
+      floors: floors.map(f => ({ ...f, rooms: rooms.filter(r => r.floor === f.id).map(r => ({ id: r.id, name: r.name, x: r.x, y: r.y, w: r.w, h: r.h, color: r.color ?? 0 })), doors: doors.filter(d => d.floor === f.id), assets: assets.filter(a => a.map && at(a).floor === f.id).map(a => ({ id: a.id, name: a.name, parts: assets.filter(c => c.parent === a.id).map(c => c.name), room: at(a).room || roomAt(f, at(a)) || null, pinned: at(a).x != null ? [at(a).x, at(a).y] : null, ...(at(a).stored ? { stored: true } : {}) })) })), // stored: in the room's storage, not drawn
       unplaced: assets.filter(a => !a.map && !(a.parent && assets.some(p => p.id === a.parent && p.map))).map(a => a.name),
     };
   }

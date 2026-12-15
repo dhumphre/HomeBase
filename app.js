@@ -556,7 +556,7 @@ function settleRoute(view, id) {
 // The tab says where you are: a record's own name on its page ("Furnace · Home Base"), a list's name on a list.
 function pageTitle(view, id) {
   const s = SCHEMA[view]; if (view === 'home') return 'Home Base';
-  let name = view === 'help' && id === 'connect' ? 'Connect your AI agent' : s ? s.many : view[0].toUpperCase() + view.slice(1);
+  let name = view === 'help' && id === 'connect' ? 'Connect your AI agent' : s ? s.many : navLabel(view); // the sidebar's name: To Sell, not "Sell"
   if (id && s) { const d = view === 'pages' ? pageBySlug(id) : store[view][id]; name = d ? String(d[s.title] || '').trim() || s.one : view === 'pages' ? id.replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase()) : state.ready ? 'Not found' : name; } // a wiki link to a page not yet written is named as its page is
   return `${name} · Home Base`;
 }
