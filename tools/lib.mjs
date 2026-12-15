@@ -401,7 +401,10 @@ export async function turn(assetQ, facing) {
   await coll('assets').doc(a.id).update({ map: { ...a.map, facing }, updated: Date.now() }); return { asset: a.name, facing };
 }
 export async function mapSummary() {
-  const m = await layout(); const assets = await all('assets'); const floors = m.floors || [{ id: 'main', name: 'Main floor' }];
+  const m = await layout(); const every = await all('assets'); const floors = m.floors || [{ id: 'main', name: 'Main floor' }];
+  // sold, or installed in something sold: gone from the house and off the site's map (its map field kept, in case the sale falls through)
+  const byId = new Map(every.map(a => [a.id, a])); const gone = a => { for (let x = a, i = 0; x && i < 12; x = x.parent ? byId.get(x.parent) : null, i++) if (x.sale === 'Sold') return true; return false; };
+  const assets = every.filter(a => !gone(a));
   return { floors: floors.map(f => ({ ...f, rooms: (m.rooms || []).filter(r => r.floor === f.id).map(r => ({ id: r.id, name: r.name, x: r.x, y: r.y, w: r.w, h: r.h, color: r.color ?? 0 })), doors: (m.doors || []).filter(d => d.floor === f.id), assets: assets.filter(a => a.map && a.map.floor === f.id).map(a => ({ id: a.id, name: a.name, parts: assets.filter(c => c.parent === a.id).map(c => c.name), room: a.map.room || ((m.rooms || []).find(r => r.floor === f.id && a.map.x >= r.x && a.map.x <= r.x + r.w && a.map.y >= r.y && a.map.y <= r.y + r.h) || {}).name || null, pinned: a.map.x != null ? [a.map.x, a.map.y] : null, ...(a.map.stored ? { stored: true } : {}) })) })), unplaced: assets.filter(a => !a.map && !(a.parent && assets.some(p => p.id === a.parent && p.map))).map(a => a.name) };
 }
 export async function dump() { const out = {}; for (const c of COLLS) out[c] = await all(c); out.map = await layout(); return out; }

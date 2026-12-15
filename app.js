@@ -1420,6 +1420,9 @@ function newHere() {
 // history and files while it is sold and after. The list groups them by status; sold ones fold away under the rest with what
 // they went for. The sidebar counts the ones not sold yet.
 const onSale = a => !!a.sale && a.sale !== 'Sold';
+// A sold thing has left the house, so it leaves the map, and so does anything installed in it: not drawn, stored, counted or
+// offered for placing. Its map field stays, so a sale that falls through (the status set back) puts it back where it stood.
+const goneWith = a => { for (let x = a, i = 0; x && i < 12; x = x.parent ? store.assets[x.parent] : null, i++) if (x.sale === 'Sold') return true; return false; };
 const SALE_GROUP = { 'For sale': 'Not listed yet', Listed: 'Listed', Pending: 'Sale pending' };
 function saleRow(a) {
   const sold = a.sale === 'Sold', what = [a.condition, sold ? '' : a.listedAt].filter(Boolean).join(' · ') || [a.type, a.make].filter(Boolean).join(' · ');
@@ -1492,7 +1495,7 @@ function assets(id) {
   // By area in the app's order; by room floor by floor, then the things pinned outside any room, then those not on the map.
   const groupOf = a => { if (!byRoom) { const ar = assetArea(a); return { key: ar, label: ar, rank: AREAS.indexOf(ar) }; }
     const pl = placeOf(a); if (pl.room) return { key: pl.key, label: pl.path.join(' › '), room: pl.room, rank: m.floors.findIndex(x => x.id === pl.room.floor) };
-    return a.map ? { key: '~pinned', label: 'Pinned on the map', rank: 1e6 } : { key: '~none', label: 'Not on the map', rank: 1e7 }; };
+    return goneWith(a) ? { key: '~sold', label: 'Sold', rank: 1e8 } : a.map ? { key: '~pinned', label: 'Pinned on the map', rank: 1e6 } : { key: '~none', label: 'Not on the map', rank: 1e7 }; }; // sold: off the map, last
   const groups = new Map(); for (const r of rows) { const g = groupOf(r.a); if (!groups.has(g.key)) groups.set(g.key, { ...g, rows: [] }); groups.get(g.key).rows.push(r); }
   const hostRow = ({ a, inside, found }) => {
     if (!inside.length) return assetRow(a, cx);
@@ -1522,7 +1525,7 @@ function assetDetail(id) {
   const open = list('todos').filter(t => mine.has(t.asset) && t.status !== 'done').sort(todoOrder);
   const spent = history.reduce((s, l) => s + (Number(l.cost) || 0), 0);
   const room = assetRoom(a); const host = a.parent ? store.assets[a.parent] : null; const inside = parts(id); const carrier = hostOf(a); const carrierRoom = carrier && assetRoom(carrier);
-  const props = [['Area', chip(a.area)], ['Installed in', host ? `<a href="#/assets/${host.id}">${esc(host.name)}</a>` : ''], ['Type', esc(a.type)], ['Make / model', esc(a.make)], ['Year', esc(a.year)], ['Color', isCar(a) ? esc(a.color) : ''], ['Purchased', fmtDate(a.purchased)], ['Age', (() => { const age = ageOf(a), lf = lifespan(a); return age ? `${ageText(age)} · ${esc(age.since)}${lf ? `${lifeBar(lf)}<span class="sub">${esc(lf.text)}</span>` : ''}` : ''; })()], ['Contact', esc(a.contact)], ['Manual', a.manual ? `<a href="${esc(a.manual)}" target="_blank" rel="noopener">${/\.pdf(\?|$)/i.test(a.manual) ? 'PDF' : 'open'} ↗</a>` : ''], ['On map', isPet(a) ? '' : isStored(a) && room ? `<a href="#/map" data-action="map-goto" data-floor="${esc(a.map.floor)}" data-focus="${esc(roomKey(room))}">in ${esc(room.name)}'s storage</a>` : a.map && (room || a.map.x != null) ? `<a href="#/map" data-action="map-goto" data-floor="${esc(a.map.floor)}" data-focus="${esc(room ? roomKey(room) : '')}">${esc(room ? room.name : floorName(a.map.floor))}</a>` : carrier ? `<a href="#/map" data-action="map-goto" data-floor="${esc(carrier.map.floor)}" data-focus="${esc(carrierRoom ? roomKey(carrierRoom) : '')}">with ${esc(carrier.name)}${carrierRoom ? ` in ${esc(carrierRoom.name)}` : ''}</a>` : btn('Place on map', 'map-place', `data-id="${id}"`, 'btn small')], ['Spent', spent ? money(spent) : ''],
+  const props = [['Area', chip(a.area)], ['Installed in', host ? `<a href="#/assets/${host.id}">${esc(host.name)}</a>` : ''], ['Type', esc(a.type)], ['Make / model', esc(a.make)], ['Year', esc(a.year)], ['Color', isCar(a) ? esc(a.color) : ''], ['Purchased', fmtDate(a.purchased)], ['Age', (() => { const age = ageOf(a), lf = lifespan(a); return age ? `${ageText(age)} · ${esc(age.since)}${lf ? `${lifeBar(lf)}<span class="sub">${esc(lf.text)}</span>` : ''}` : ''; })()], ['Contact', esc(a.contact)], ['Manual', a.manual ? `<a href="${esc(a.manual)}" target="_blank" rel="noopener">${/\.pdf(\?|$)/i.test(a.manual) ? 'PDF' : 'open'} ↗</a>` : ''], ['On map', isPet(a) || goneWith(a) ? '' : isStored(a) && room ? `<a href="#/map" data-action="map-goto" data-floor="${esc(a.map.floor)}" data-focus="${esc(roomKey(room))}">in ${esc(room.name)}'s storage</a>` : a.map && (room || a.map.x != null) ? `<a href="#/map" data-action="map-goto" data-floor="${esc(a.map.floor)}" data-focus="${esc(room ? roomKey(room) : '')}">${esc(room ? room.name : floorName(a.map.floor))}</a>` : carrier ? `<a href="#/map" data-action="map-goto" data-floor="${esc(carrier.map.floor)}" data-focus="${esc(carrierRoom ? roomKey(carrierRoom) : '')}">with ${esc(carrier.name)}${carrierRoom ? ` in ${esc(carrierRoom.name)}` : ''}</a>` : btn('Place on map', 'map-place', `data-id="${id}"`, 'btn small')], ['Spent', spent ? money(spent) : ''],
     ['For sale', a.sale ? `<a href="#/sell">${esc(a.sale)}</a>${a.sale !== 'Sold' && finiteOf(a.asking) != null ? ` · asking ${money(a.asking, true)}` : ''}` : ''], ['Condition', a.sale ? esc(a.condition) : ''], ['Listed on', a.sale && a.sale !== 'Sold' ? esc(a.listedAt) : ''],
     ['Sold', a.sale === 'Sold' ? [money(a.soldFor, true), fmtDate(a.soldOn)].filter(Boolean).join(' · ') : '']].filter(([, v]) => v); // what it is selling for, and where, while it is on To Sell
   const car = isCar(a), pet = isPet(a);
@@ -2017,7 +2020,7 @@ function helpHome() {
         <li><a href="#/todos">To-dos</a>: one-off work still to do</li>
         <li><a href="#/log">Log</a>: work that was done, with its <a href="#/costs">costs</a></li>
         <li><a href="#/assets">Assets</a>: the things themselves, with specs, serials and files</li>
-        <li><a href="#/sell">To Sell</a>: things you are getting rid of, with condition, asking price and where they are listed. Set <b>For sale</b> in an asset's editor, or add one from To Sell</li>
+        <li><a href="#/sell">To Sell</a>: things you are getting rid of, with condition, asking price and where they are listed. Set <b>For sale</b> in an asset's editor, or add one from To Sell. Once it is <b>Sold</b> it leaves the map, and comes back if the sale falls through</li>
         <li><a href="#/map">Map</a>: the house drawn room by room, and where each asset is. Small things with no spot of their own (a hose, a tarp, spares) can be kept in a room's storage instead: set <b>In the room</b> in the asset's editor, or <b>Put in storage</b> on the map. The map's list shows them under the room</li>
         <li><a href="#/spices">Spices</a>: the jars, when they expire and what to buy</li>
         <li>Pets: add each one under <a href="#/assets">Assets</a> with the area Pets. Its page holds its medications, vet visits, care schedule and files (records, vaccine certificates, lab results); a cat with a coat chosen walks the <a href="#/map">map</a></li>
@@ -2101,7 +2104,7 @@ function assetRoom(a) { if (!a || !a.map) return null; if (a.map.room) return ma
 // map.room with map.stored set. They are not drawn or laid out (resolvePlaced passes them over); the map's list shows them under
 // their room, folded, and their page says where they are kept. Anything installed in one goes along with it, as parts do.
 const isStored = a => !!(a && a.map && a.map.stored && a.map.room);
-const storedOn = floorId => list('assets').filter(a => isStored(a) && a.map.floor === floorId && !hostOf(a));
+const storedOn = floorId => list('assets').filter(a => isStored(a) && a.map.floor === floorId && !hostOf(a) && !goneWith(a));
 function roomValue(a) { if (!a || !a.map) return ''; if (a.map.room) return `${a.map.floor}|${a.map.room}`; const r = assetRoom(a); return r ? `${r.floor}|${roomKey(r)}` : ''; }
 function roomOptions(cur) {
   const m = mapData(); const seen = new Set(); const opts = [];
@@ -2114,7 +2117,7 @@ function resolvePlaced(floorId) {
   const m = mapData(); const rooms = m.rooms.filter(r => r.floor === floorId); const groups = roomGroups(rooms);
   const out = [], byRoom = new Map();
   for (const a of list('assets')) {
-    if (!a.map || a.map.floor !== floorId || hostOf(a) || isStored(a)) continue; // in a room's storage: listed with the room (storedOn), not drawn
+    if (!a.map || a.map.floor !== floorId || hostOf(a) || isStored(a) || goneWith(a)) continue; // in a room's storage: listed with the room (storedOn), not drawn; sold: gone
     if (a.map.room) { if (!byRoom.has(a.map.room)) byRoom.set(a.map.room, []); byRoom.get(a.map.room).push(a); }
     else if (a.map.x != null) out.push({ a, shape: assetShape(a, roomAt(a.map)), x: a.map.x, y: a.map.y, auto: false });
   }
@@ -2647,7 +2650,7 @@ function map() {
   const rooms = m.rooms.filter(r => r.floor === floor.id);
   const doors = m.doors.filter(d => d.floor === floor.id), windows = m.windows.filter(w => w.floor === floor.id && windowRoom(rooms, w));
   const entries = resolvePlaced(floor.id); const placed = entries.filter(p => !p.lost); placed.forEach((p, i) => { p.n = i + 1; });
-  const unplaced = list('assets').filter(a => !hostOf(a) && !isPet(a) && (!a.map || entries.some(p => p.lost && p.a.id === a.id))).sort(by('name'));
+  const unplaced = list('assets').filter(a => !hostOf(a) && !isPet(a) && !goneWith(a) && (!a.map || entries.some(p => p.lost && p.a.id === a.id))).sort(by('name'));
   const summary = roomSummary(placed, rooms);
   const edit = mapState.mode === 'edit';
   const sel = edit && mapState.selected ? rooms.find(r => r.id === mapState.selected) : null;
@@ -2731,7 +2734,7 @@ function map() {
         </svg>`;
 
   return `
-    ${head('Map', { eyebrow: `${new Set(m.rooms.map(r => `${r.floor}|${roomKey(r)}`)).size} rooms · ${list('assets').filter(a => (a.map && (a.map.x != null || m.rooms.some(r => r.floor === a.map.floor && roomKey(r) === a.map.room))) || hostOf(a)).length} of ${list('assets').filter(a => !isPet(a)).length} components placed${edit ? '' : worstLine}`, actions: floorTabs + viewTabs + (edit ? btn('Done editing', 'map-mode', 'data-value="view"', 'btn primary small') : btn('Edit layout', 'map-mode', 'data-value="edit"', 'btn small')) })}
+    ${head('Map', { eyebrow: `${new Set(m.rooms.map(r => `${r.floor}|${roomKey(r)}`)).size} rooms · ${list('assets').filter(a => !goneWith(a) && ((a.map && (a.map.x != null || m.rooms.some(r => r.floor === a.map.floor && roomKey(r) === a.map.room))) || hostOf(a))).length} of ${list('assets').filter(a => !isPet(a) && !goneWith(a)).length} components placed${edit ? '' : worstLine}`, actions: floorTabs + viewTabs + (edit ? btn('Done editing', 'map-mode', 'data-value="view"', 'btn primary small') : btn('Edit layout', 'map-mode', 'data-value="edit"', 'btn small')) })}
     ${!rooms.length && !edit ? `<div class="callout"><p><b>No rooms on ${esc(floor.name)} yet.</b> Draw a few rooms, or upload a floor plan image as the background, then place components. Rough is fine; this is a stage, not a survey.</p><div class="row">${btn('Load my house', 'map-load-house', '', 'btn primary small')}${btn('Edit layout', 'map-mode', 'data-value="edit"', 'btn small')}</div></div>` : ''}
     <div class="map-layout ${edit ? '' : 'railed'}">
       <div class="map-wrap ${edit ? 'edit' : ''} ${placingAsset || mapState.tool === 'door' || mapState.tool === 'wide' || mapState.tool === 'window' ? 'placing' : ''} ${iso ? 'iso' : 'plan'} ${labels ? 'labels' : ''}"${iso && !edit ? ` style="${skyAt(Date.now(), m.north).sheet}"` : ''}>
@@ -6203,7 +6206,7 @@ const whyLine = (why, words) => why ? `<span class="why">${hl(why, words)}</span
 function placeOf(a) {
   const chain = []; let p = a.parent ? store.assets[a.parent] : null;
   for (let i = 0; p && i < 12; i++) { chain.unshift(p.name); p = p.parent ? store.assets[p.parent] : null; }
-  const carrier = hostOf(a) || (a.map ? a : null); const r = carrier ? assetRoom(carrier) : null;
+  const carrier = goneWith(a) ? null : hostOf(a) || (a.map ? a : null); const r = carrier ? assetRoom(carrier) : null; // sold: in no room any more
   const floor = carrier && carrier.map && mapData().floors.length > 1 ? floorName(carrier.map.floor) : '';
   return { room: r, key: r ? `${r.floor}|${roomKey(r)}` : '', path: [floor, r ? r.name : (carrier && carrier.map ? 'Pinned on the map' : ''), ...chain].filter(Boolean) };
 }
@@ -6256,10 +6259,10 @@ function finderSearch() {
     // say why it matched when the name and the path do not show it
     const miss = words.filter(w => !wordScore(fnorm(a.name), w, true) && !wordScore(fnorm(pl.path.join(' ')), w, false));
     const extra = whyMatched([a.type, a.make, a.specs, a.serial, a.contact, plainText(a.notes), a.area, a.notes], miss); // the raw notes last: a word only in a link's address
-    const st = assetStatus(a.id); const onMap = !!(pl.room || hostOf(a) || (a.map && a.map.x != null));
+    const st = assetStatus(a.id); const onMap = !goneWith(a) && !!(pl.room || hostOf(a) || (a.map && a.map.x != null));
     things.push({ s: m.s + (a.parent ? 0 : 0.5), raw: m.s, fz: m.fz, name: words.length ? a.name : [...pl.path, a.name].join(' › '), kind: 'asset', id: a.id, // unfiltered, a part lists right under what it is in
       go: onMap ? 'show on map' : 'open', alt: onMap ? 'open page' : '',
-      html: `<span class="glyph">${assetIcon(a)}</span><span class="t"><span class="nm">${hl(a.name, words, true)}</span><span class="sub">${pl.path.length ? `<span class="path">${pl.path.map(x => hl(x, words)).join('<i>›</i>')}</span>` : '<span class="path dim">Not on the map</span>'}</span>${whyLine(extra, words)}</span><i class="dot ${st.cls}" title="${esc(st.label)}"></i><span class="go">${onMap ? 'Show on map' : 'Open'}</span>` });
+      html: `<span class="glyph">${assetIcon(a)}</span><span class="t"><span class="nm">${hl(a.name, words, true)}</span><span class="sub">${pl.path.length ? `<span class="path">${pl.path.map(x => hl(x, words)).join('<i>›</i>')}</span>` : `<span class="path dim">${goneWith(a) ? 'Sold' : 'Not on the map'}</span>`}</span>${whyLine(extra, words)}</span><i class="dot ${st.cls}" title="${esc(st.label)}"></i><span class="go">${onMap ? 'Show on map' : 'Open'}</span>` });
   }
   things = realFirst(things).sort((x, y) => (words.length ? y.s - x.s : 0) || String(x.name).localeCompare(String(y.name)));
   if (things.length) groups.push([scope ? `In ${(rooms.find(r => r.key === scope) || {}).name || 'this room'}` : 'Things', things.slice(0, words.length ? 12 : 80), Math.max(...things.map(t => t.raw)), !!scope]);
@@ -6328,7 +6331,7 @@ function finderGo(it, alt = false) {
     it.run(); return;
   }
   if (it.kind === 'asset') {
-    const a = store.assets[it.id]; const carrier = a && (hostOf(a) || (a.map ? a : null));
+    const a = store.assets[it.id]; const carrier = a && !goneWith(a) && (hostOf(a) || (a.map ? a : null)); // sold: its page, not the map
     if (!alt && isStored(carrier) && assetRoom(carrier)) { Object.assign(mapState, { floor: carrier.map.floor, mode: 'view', focus: carrier.map.room, sel: null, cam: null, placing: null, tool: null }); goMap(); return; } // kept in a room's storage: the room it is in
     const there = carrier && resolvePlaced(carrier.map.floor).some(p => !p.lost && p.a.id === carrier.id);
     if (alt || !there) { location.hash = `#/assets/${it.id}`; return; }

@@ -418,7 +418,10 @@ export class HomeBase {
     await this.setOnAsset(a.id, { map: { ...(a.map as MapRef), facing } }); return { asset: a.name, facing };
   }
   async mapSummary() {
-    const m = await this.layout(); const assets = await this.all('assets'); const floors: Floor[] = m.floors || [{ id: 'main', name: 'Main floor' }];
+    const m = await this.layout(); const every = await this.all('assets'); const floors: Floor[] = m.floors || [{ id: 'main', name: 'Main floor' }];
+    // sold, or installed in something sold: gone from the house and off the site's map (its map field kept, in case the sale falls through)
+    const byId = new Map(every.map(a => [a.id, a])); const gone = (a: Doc) => { let x: Doc | undefined = a; for (let i = 0; x && i < 12; x = x.parent ? byId.get(x.parent) : undefined, i++) if (x.sale === 'Sold') return true; return false; };
+    const assets = every.filter(a => !gone(a));
     const rooms = m.rooms || [], doors = m.doors || []; const at = (a: Doc) => a.map as MapRef;
     const roomAt = (f: Floor, p: MapRef) => { const { x, y } = p; return x != null && y != null ? rooms.find(r => r.floor === f.id && x >= r.x && x <= r.x + r.w && y >= r.y && y <= r.y + r.h)?.name : undefined; }; // the room a hand-pinned asset stands in
     return {
